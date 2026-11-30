@@ -1218,6 +1218,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.lastActive = player.lastSeen;
 
         output += "S^LG" + guestName + "--^S";
+        runtape("Vi");
         break;
       }
 
@@ -1394,6 +1395,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
           await upstashSaveUser(drive, userKey);
 
           output += "S^LI" + exactName + "--^S";
+          runtape("Vi");
+          
         } finally {
           inFlightUsers.delete(lockKey);
         }
@@ -1637,25 +1640,48 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   if (!driveObj) {
     return sendDev(false, 'Error: [.4]Drive "' + drive + '" is not mounted.[.]');
   }
-  if (driveObj.readOnly) {
-    return sendDev(false, 'Error: [.4]Drive ' + drive + ':/ is read-only (ROM mode).[.]');
+
+  // Parse command before authorization so read-only `GFX:code <target>` is permitted
+  var trimmed = String(rawCmd || '').trim();
+  if (!trimmed) return sendDev(false, 'Error: [.4]Empty GFX command.[.]');
+
+  var spIdx  = trimmed.search(/\s/);
+  var sub    = (spIdx === -1 ? trimmed : trimmed.substring(0, spIdx)).toLowerCase();
+  var argStr = spIdx === -1 ? '' : trimmed.substring(spIdx + 1).trim();
+  var args   = argStr ? argStr.split(/\s+/) : [];
+
+  var isCodeRead = false;
+  if (sub === 'code') {
+    var preCodeMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+    if (preCodeMatch && preCodeMatch[2] === undefined) {
+      isCodeRead = true;
+    }
   }
 
-  // 2. Sysop authorization check: /a/ must exist and /a/playerDevTeam must list player.userKey
-  if (!DOS.dirExists(drive, 'a')) {
-    return sendDev(false, 'Error: [.4]/a/ directory does not exist on ' + drive + ':/ (devteam not authorized).[.]');
+  // 2. Sysop authorization check for writes and all other dev commands
+  if (!isCodeRead) {
+    if (driveObj.readOnly) {
+      return sendDev(false, 'Error: [.4]Drive ' + drive + ':/ is read-only (ROM mode).[.]');
+    }
+
+    if (!DOS.dirExists(drive, 'a')) {
+      return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
+        reason: 'devteam_required'
+      });
+    }
+
+    var devLoad = DOS.fileLoad(drive, '/', 'a/playerDevTeam', 'system');
+    var devMembers = (devLoad.success && devLoad.content)
+      ? devLoad.content.split(/\r?\n/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean)
+      : [];
+
+    if (devMembers.indexOf(player.userKey) === -1) {
+      return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
+        reason: 'devteam_required'
+      });
+    }
   }
 
-  var devLoad = DOS.fileLoad(drive, '/', 'a/playerDevTeam', 'system');
-  var devMembers = (devLoad.success && devLoad.content)
-    ? devLoad.content.split(/\r?\n/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean)
-    : [];
-
-  if (devMembers.indexOf(player.userKey) === -1) {
-    return sendDev(false, 'Error: [.4]Permission denied: "' + player.username + '" is not in /a/playerDevTeam.[.]');
-  }
-
-  player.lastSeen = Date.now();
   player.lastSeen   = Date.now();
   player.lastActive = player.lastSeen;
 

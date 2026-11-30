@@ -51,7 +51,6 @@
     <div id="kb-input-lines">
         <div id="kb-line1"><span id="kb-prompt"></span><span id="kb-input-render1"></span></div>
         <div id="kb-line2"><span id="kb-line2-indent"></span><span id="kb-input-render2"></span></div>
-        <div id="kb-textarea-view"></div> <!-- NEW -->
     </div>
 
     <div id="app-taskbar">
@@ -115,15 +114,13 @@ const LIVECD = Object.freeze(new Set([
     'cylon.htm',
     'cylon.cfg',
     'cylon-theme.htm',
-    'cylon-command.htm',
     'cylon-desktop.htm',
     'cylon-desktop.gfx',
     'cylon-files.gfx',
     'cylon-calc.htm',
     'cylon-gfx.js',
     'cylon-gfx-itemid.js',
-    'cylon-gfx-compiler.js',
-    'cylon-capflag.htm',
+    'cylon-gfx-compiler.htm',
     'cylon-queville.htm',
     'cylon-queville.b64',
     'a/',
@@ -342,6 +339,7 @@ function updatePrompt() {
 window.updatePrompt = updatePrompt; // Expose globally for the virtual keyboard
 
 // ==== STATE & VIRTUAL KEY DISPATCH ====
+window.proxyInputMetrics = null;
 window.setOSMode = function(mode, promptText) {
     osMode = mode;
     inputBuffer = "";
@@ -353,6 +351,7 @@ window.setOSMode = function(mode, promptText) {
         window.proxyInputMask = false;
         window.proxyInputType = 'text';
         window.proxyInputMaxLen = null;
+        window.proxyInputMetrics = null;
         proxyInputId = null;
     }
 
@@ -523,7 +522,10 @@ window.applyProxyInputToTarget = function(type, id, value, extra) {
         activeFrame.contentWindow.postMessage(Object.assign({
             type: type,
             id: id,
-            value: value
+            value: value,
+            cursorPos: cursorPos,
+            selAnchor: selAnchor,
+            insertMode: insertMode
         }, extra || {}), (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
     }
 };
@@ -632,15 +634,45 @@ window.addEventListener('message', function(e) {
         );
         proxyInputId = e.data.id;
         window.proxyInputMaxLen = e.data.maxLength || null;
+        window.proxyInputMetrics = e.data.metrics || null;
 
         inputBuffer = e.data.value || "";
-        cursorPos = inputBuffer.length;
-        selAnchor = null;
+        if (typeof e.data.cursorPos === 'number' && !isNaN(e.data.cursorPos)) {
+            cursorPos = Math.max(0, Math.min(inputBuffer.length, e.data.cursorPos));
+        } else {
+            cursorPos = inputBuffer.length;
+        }
+        selAnchor = (typeof e.data.selAnchor === 'number' && !isNaN(e.data.selAnchor))
+            ? Math.max(0, Math.min(inputBuffer.length, e.data.selAnchor))
+            : null;
+        if (selAnchor === cursorPos) selAnchor = null;
 
         window.showFullKeyboard();
         window.updateOverlayInput();
 
+        if (e.data.isMultiline) {
+            window.applyProxyInputToTarget('QANDY_UPDATE_INPUT', proxyInputId, inputBuffer);
+        }
+
         if (e.data.rect) window.panToRect(e.data.rect);
+    } else if (e.data.type === 'QANDY_INPUT_RECT') {
+        if (e.data.id === proxyInputId && e.data.metrics) {
+            window.proxyInputMetrics = e.data.metrics;
+        }
+    } else if (e.data.type === 'QANDY_SET_CURSOR') {
+        if ((osMode === 'app-edit' || osMode === 'app-textarea') && (!e.data.id || e.data.id === proxyInputId)) {
+            if (typeof e.data.cursorPos === 'number' && !isNaN(e.data.cursorPos)) {
+                cursorPos = Math.max(0, Math.min(inputBuffer.length, e.data.cursorPos));
+            }
+            if (e.data.selAnchor === null) {
+                selAnchor = null;
+            } else if (typeof e.data.selAnchor === 'number' && !isNaN(e.data.selAnchor)) {
+                selAnchor = Math.max(0, Math.min(inputBuffer.length, e.data.selAnchor));
+                if (selAnchor === cursorPos) selAnchor = null;
+            }
+            if (window.renderInputLine) window.renderInputLine();
+            window.applyProxyInputToTarget('QANDY_UPDATE_INPUT', proxyInputId, inputBuffer);
+        }
     } else if (e.data.type === 'CYLON_PRINT') {
         if (typeof print === 'function') print(e.data.text);
     } else if (e.data.type === 'QANDY_SET_MODE') {
@@ -653,18 +685,6 @@ window.addEventListener('message', function(e) {
             if (osMode === 'app-edit' || osMode === 'app-textarea') {
                 window.applyProxyInputToTarget('QANDY_COMMIT_INPUT', proxyInputId, inputBuffer);
             }
-            // Automatically commit data back to the iframe on click-away
-            if (osMode === 'app-edit' || osMode === 'app-textarea') {
-                var activeFrame = document.querySelector('.page-frame.active');
-                if (activeFrame) {
-                    activeFrame.contentWindow.postMessage({
-                        type: 'QANDY_COMMIT_INPUT',
-                        id: proxyInputId,
-                        value: inputBuffer
-                    }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-                }
-            }
-            
             window.setOSMode('app');
             if (typeof window.hideFullKeyboard === 'function') window.hideFullKeyboard();
         }
@@ -680,9 +700,8 @@ window.addEventListener('message', function(e) {
         var activeFrame = document.querySelector('.page-frame.active');
         if (activeFrame && document.activeElement !== activeFrame) activeFrame.focus();
     } else if (e.data.type === 'QANDY_PREFILL') {
-        // Route SDK prefill requests to the terminal
         if (window.prefillTerminal) window.prefillTerminal(e.data.cmd);
-    } 
+    }
 });
 
 window.addEventListener('copy', function(e) {
@@ -1211,14 +1230,21 @@ function loadNext() {
         } else if (e.key === 'Escape') {
             e.preventDefault();
             if (window.press) window.press({id: 'esc'});
-        } else if (e.key.length === 1) { 
-            // Bypass preventDefault for native OS clipboard shortcuts (Ctrl/Cmd + C, X, V, A)
+        } else if (e.key.length === 1) {
             if (e.ctrlKey || e.metaKey) {
                 let k = e.key.toLowerCase();
-                if (['c', 'x', 'v', 'a'].includes(k)) return; 
+                if (k === 'a' && (osMode === 'app-edit' || osMode === 'app-textarea') && window.getSelection().toString() === "") {
+                    selAnchor = 0;
+                    cursorPos = inputBuffer.length;
+                    if (window.renderInputLine) window.renderInputLine();
+                    window.applyProxyInputToTarget('QANDY_UPDATE_INPUT', proxyInputId, inputBuffer);
+                    e.preventDefault();
+                    return;
+                }
+                if (['c', 'x', 'v', 'a'].includes(k)) return;
             }
-            window.press({char: e.key}); 
-            e.preventDefault(); 
+            window.press({char: e.key});
+            e.preventDefault();
         }
         
     });

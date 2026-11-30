@@ -212,11 +212,9 @@
     #editor-notice {
         display: none;
         padding: 6px 10px;
-        border: 1px solid var(--text-fg2, #ff0);
-        background: var(--menu-bg, #111);
-        color: var(--text-fg2, #ff0);
+        background: var(--sel-bg, #111);
+        color: var(--sel-fg, #ff0);
         font-size: 13px;
-        border-radius: 3px;
         flex-shrink: 0;
     }
 
@@ -229,8 +227,71 @@
         flex: 1;
         overflow-y: auto;
         display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    /* Collapsible Logic Blocks */
+    .punchcode-block {
+        border: 1px solid var(--sel-bg, #333);
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.02);
+        cursor: pointer;
+        transition: border-color 0.1s, background 0.1s;
+    }
+    .punchcode-block:hover {
+        border-color: var(--fg-color, #0f0);
+    }
+    .punchcode-block-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 6px;
+    }
+    .punchcode-block-toggle {
+        width: 20px;
+        height: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: bold;
+        color: var(--fg-color, #0f0);
+        opacity: 0.75;
+        flex-shrink: 0;
+        user-select: none;
+    }
+    .punchcode-block-sprites {
+        display: flex;
         flex-wrap: wrap;
+        align-items: center;
         align-content: flex-start;
+        flex: 1;
+        min-width: 0;
+    }
+    .punchcode-human {
+        display: none;
+        border-top: 1px dashed var(--sel-bg, #333);
+        padding: 6px 10px 8px 12px;
+        background: rgba(0, 0, 0, 0.35);
+        font-family: monospace;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--fg-color, #0f0);
+        user-select: text;
+    }
+    .punchcode-block.is-expanded > .punchcode-human {
+        display: block;
+    }
+    .punchcode-human-line {
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+    .punchcode-human-line.is-warn {
+        color: var(--text-fg3, #ff4444);
+    }
+    .punchcode-human-line.is-tag {
+        color: var(--text-fg2, #ffff00);
     }
 
     textarea#punchcodeInput {
@@ -247,11 +308,41 @@
         flex-shrink: 0;
     }
 
-    .punchcode-space { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; background: transparent; }
+    .punchcode-space { width: 14px; height: 32px; display: inline-flex; align-items: center; justify-content: center; background: transparent; }
     .punchcode-text { display: inline-flex; align-items: center; justify-content: center; background-color: var(--sel-bg, #006600); color: var(--sel-fg, #fff); font-family: monospace; font-size: 16px; font-weight: bold; border-radius: 4px; width: 32px; height: 32px; vertical-align: middle; margin: 1px; }
     .punchcode-img { width: 32px; height: 32px; display: inline-block; vertical-align: middle; margin: 1px; background-size: cover; box-sizing: border-box; }
     .punchcode-img img { width: 32px; height: 32px; display: block; image-rendering: pixelated; }
     .punchcode-not-fallback { outline: 1px solid var(--text-fg3, #ff4444); outline-offset: -1px; }
+
+    /* Cohesive String Text Block (uses themeTextBg6 / themeTextFg1) */
+    .punchcode-text-block {
+        display: inline-flex;
+        align-items: center;
+        min-height: 32px;
+        padding: 2px 8px;
+        margin: 1px;
+        background-color: var(--text-bg6, var(--sel-bg, #ffffff));
+        color: var(--text-fg1, var(--sel-fg, #000000));
+        border: 1px solid var(--fg-color, #0f0);
+        border-radius: 4px;
+        font-family: monospace;
+        font-size: 15px;
+        font-weight: bold;
+        line-height: 1.25;
+        vertical-align: middle;
+        box-sizing: border-box;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-width: 100%;
+    }
+    .punchcode-text-block.is-blank {
+        opacity: 0.7;
+        font-style: italic;
+        font-size: 12px;
+    }
+    .punchcode-text-block.has-space-warn {
+        outline: 1px dashed var(--text-fg3, #ff4444);
+    }
 
     /* Half-width (16px = 2 chars per 32px punch code) text & numerals */
     .punchcode-half-group {
@@ -388,14 +479,15 @@
 <div id="editor-view">
     <div class="toolbar">
         <div class="toolbar-title" id="target-file">None Selected</div>
+        <button id="toggle-all-btn" onclick="toggleAllBlocks()">EXPAND ALL</button>
         <button id="back-btn" onclick="showTreeView()">FILES</button>
         <button id="cancel-btn" onclick="cancelEdit()">CANCEL</button>
         <button id="save-btn" onclick="saveLogic()" disabled>SAVE TO DISK</button>
     </div>
     <div id="main-editor">
         <div id="editor-notice"></div>
+        <textarea id="punchcodeInput" placeholder="Enter Punch Code or [tag] here..." oninput="onCodeChange(event)" onchange="onCodeChange(event)"></textarea>
         <div id="decompiler-view"></div>
-        <textarea id="punchcodeInput" placeholder="Enter Punch Code or [tag] here..." oninput="onCodeChange()" onchange="onCodeChange()"></textarea>
     </div>
 </div>
 
@@ -413,6 +505,9 @@ let driveItemOverrides = {};
 let currentTargetPath = null;
 let originalCode = '';
 let remoteTarget = null;
+let isReadOnly = false;
+const expandedBlocks = new Set();
+let totalBlockCount = 0;
 
 // Strict QPC tag rule: >= 3 chars, lowercase letters and numerals only
 const VALID_QPC_TAG_RE = /^[a-z0-9]{3,}$/;
@@ -440,6 +535,16 @@ async function applyExtendedTheme() {
         themeInputBG: '--input-bg',
         themeCaseBG: '--case-bg',
         themeCaseFG: '--case-fg',
+        themeTextFg0: '--text-fg0',
+        themeTextFg1: '--text-fg1',
+        themeTextFg2: '--text-fg2',
+        themeTextFg3: '--text-fg3',
+        themeTextFg4: '--text-fg4',
+        themeTextBg5: '--text-bg5',
+        themeTextBg6: '--text-bg6',
+        themeTextBg7: '--text-bg7',
+        themeTextBg8: '--text-bg8',
+        themeTextBg9: '--text-bg9',
         htmlLink: '--html-link',
         htmlVisited: '--html-visited',
         htmlHover: '--html-hover',
@@ -524,6 +629,18 @@ async function checkEditTarget() {
                 await openRemoteTargetInEditor(parsed);
                 return true;
             }
+            if (parsed && parsed.mode === 'readonly' && parsed.path) {
+                const colonIdx = parsed.path.indexOf(':');
+                if (colonIdx > 0) {
+                    const driveName = parsed.path.substring(0, colonIdx);
+                    if (window.activeDrive !== driveName) {
+                        await selectDrive(driveName, { skipRender: false });
+                    }
+                }
+                await openFileInEditor(parsed.path, { readOnly: true });
+                return true;
+            }
+
         }
 
         const colonIdx = targetRaw.indexOf(':');
@@ -1002,8 +1119,10 @@ function formatTargetHeadline(targetPath) {
 
 async function openRemoteTargetInEditor(target) {
     await preloadQpcTags();
+    expandedBlocks.clear();
 
     remoteTarget = target;
+    isReadOnly = false;
     currentTargetPath = target.path || (`${target.sector}/${target.filename}`);
     document.getElementById('target-file').textContent =
         formatTargetHeadline(currentTargetPath) + ' [REMOTE]';
@@ -1025,25 +1144,23 @@ async function openRemoteTargetInEditor(target) {
     decompilepunchcode(content);
 }
 
-async function openFileInEditor(targetPath) {
+async function openFileInEditor(targetPath, opts) {
     remoteTarget = null;
+    isReadOnly = !!(opts && opts.readOnly);
+    expandedBlocks.clear();
     const dos = getDos();
     if (!dos) return;
 
     await preloadQpcTags();
 
     currentTargetPath = targetPath;
-    document.getElementById('target-file').textContent = formatTargetHeadline(targetPath);
+    document.getElementById('target-file').textContent =
+        formatTargetHeadline(targetPath) + (isReadOnly ? ' [VIEW ONLY]' : '');
 
     const noticeEl = document.getElementById('editor-notice');
-    if (isPathInQDir(targetPath)) {
-        const tagName = targetPath.substring(targetPath.lastIndexOf('/') + 1);
-        if (!VALID_QPC_TAG_RE.test(tagName)) {
-            noticeEl.textContent = `Security Warning: "${tagName}" is invalid for QPC (must be 3+ lowercase a-z or 0-9). UNIVAC will not load this file.`;
-            noticeEl.style.display = 'block';
-        } else {
-            noticeEl.style.display = 'none';
-        }
+    if (isReadOnly) {
+        noticeEl.textContent = 'View Mode';
+        noticeEl.style.display = 'block';
     } else {
         noticeEl.style.display = 'none';
     }
@@ -1077,8 +1194,10 @@ function showTreeView() {
 
 function cancelEdit() {
     remoteTarget = null;
+    isReadOnly = false;
     currentTargetPath = null;
     originalCode = '';
+    expandedBlocks.clear();
     document.getElementById('punchcodeInput').value = '';
     document.getElementById('save-btn').disabled = true;
     document.getElementById('decompiler-view').innerHTML = '';
@@ -1086,16 +1205,198 @@ function cancelEdit() {
     showTreeView();
 }
 
-function onCodeChange() {
-    const currentCode = document.getElementById('punchcodeInput').value;
-    document.getElementById('save-btn').disabled = (currentCode === originalCode);
+function updateToggleAllButton() {
+    const btn = document.getElementById('toggle-all-btn');
+    if (!btn) return;
+    if (totalBlockCount > 0 && expandedBlocks.size >= totalBlockCount) {
+        btn.textContent = 'COLLAPSE ALL';
+    } else {
+        btn.textContent = 'EXPAND ALL';
+    }
+}
+
+function toggleAllBlocks() {
+    if (totalBlockCount === 0) return;
+    const shouldExpand = expandedBlocks.size < totalBlockCount;
+    expandedBlocks.clear();
+    if (shouldExpand) {
+        for (let i = 0; i < totalBlockCount; i++) expandedBlocks.add(i);
+    }
+    document.querySelectorAll('#decompiler-view .punchcode-block').forEach((el, idx) => {
+        el.classList.toggle('is-expanded', expandedBlocks.has(idx));
+        const tog = el.querySelector('.punchcode-block-toggle');
+        if (tog) tog.textContent = expandedBlocks.has(idx) ? '▾' : '▸';
+    });
+    updateToggleAllButton();
+}
+
+// Converts spaces inside Vh/Vb string payloads (after first non-space char) to '_'.
+// Leaves inter-opcode spaces and optional leading spaces immediately after Vh/Vb untouched.
+function normalizePunchSpaces(src) {
+    if (!src) return src;
+    let out = '';
+    let col = 0;
+
+    function skipWS() {
+        while (col < src.length && /\s/.test(src.charAt(col))) {
+            out += src.charAt(col++);
+        }
+    }
+
+    function consumeOperand() {
+        skipWS();
+        if (col >= src.length) return null;
+        if (src.startsWith('--', col) || src.startsWith('^S', col) || src.charAt(col) === '[') return null;
+        const len = Math.min(2, src.length - col);
+        const tok = src.substring(col, col + len);
+        out += tok;
+        col += len;
+        return tok;
+    }
+
+    function normalizeTextPayload() {
+        const start = col;
+        let end = src.length;
+        const dashIdx = src.indexOf('--', start);
+        const nlIdx = src.indexOf('\n', start);
+        if (dashIdx !== -1 && (nlIdx === -1 || dashIdx < nlIdx)) end = dashIdx;
+        else if (nlIdx !== -1) end = nlIdx;
+
+        const payload = src.substring(start, end);
+        let seenNonSpace = false;
+        let normalized = '';
+        for (let i = 0; i < payload.length; i++) {
+            const ch = payload.charAt(i);
+            if (ch === ' ' || ch === '\t') {
+                normalized += seenNonSpace ? '_' : ch;
+            } else {
+                seenNonSpace = true;
+                normalized += ch;
+            }
+        }
+        out += normalized;
+        col = end;
+
+        if (dashIdx !== -1 && col === dashIdx) {
+            out += '--';
+            col += 2;
+        }
+    }
+
+    while (col < src.length) {
+        const ch = src.charAt(col);
+        if (/\s/.test(ch)) {
+            out += ch;
+            col++;
+            continue;
+        }
+
+        if (ch === '[') {
+            const closeIdx = src.indexOf(']', col + 1);
+            if (closeIdx !== -1) {
+                out += src.substring(col, closeIdx + 1);
+                col = closeIdx + 1;
+                continue;
+            }
+        }
+
+        const len = Math.min(2, src.length - col);
+        const word = src.substring(col, col + len);
+        out += word;
+        col += len;
+        if (len < 2) continue;
+
+        if (word === '%%' || word === '$$' || word === '##') {
+            consumeOperand();
+            continue;
+        }
+        if (word === 'Xn' || /^\d{2}$/.test(word)) {
+            continue;
+        }
+
+        switch (word) {
+            case 'Xi': case 'Vd': case 'Vm': case 'Vr': case 'Vu': case 'Vp': case 'Vx':
+            case 'Vy': case 'Vz': case 'Xh': case 'Vo':
+                consumeOperand();
+                break;
+            case 'Xo':
+                consumeOperand();
+                consumeOperand();
+                consumeOperand();
+                consumeOperand();
+                break;
+            case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Vt':
+            case 'Xt':
+                consumeOperand();
+                consumeOperand();
+                break;
+            case 'Xz':
+                consumeOperand();
+                consumeOperand();
+                consumeOperand();
+                break;
+            case 'Vh':
+            case 'Vb':
+                normalizeTextPayload();
+                break;
+            case 'Va':
+            case 'Xa': {
+                if (word === 'Xa') consumeOperand();
+                const termIdx = src.indexOf('--', col);
+                const end = (termIdx !== -1) ? termIdx + 2 : src.length;
+                out += src.substring(col, end);
+                col = end;
+                break;
+            }
+            case 'S^': {
+                const endIdx = src.indexOf('^S', col);
+                const innerEnd = (endIdx !== -1) ? endIdx : src.length;
+                out += normalizePunchSpaces(src.substring(col, innerEnd));
+                if (endIdx !== -1) {
+                    out += '^S';
+                    col = endIdx + 2;
+                } else {
+                    col = innerEnd;
+                }
+                break;
+            }
+        }
+    }
+
+    return out;
+}
+
+function onCodeChange(ev) {
+    const ta = document.getElementById('punchcodeInput');
+    let currentCode = ta.value;
+
+    // When editing natively (not under CylonSDK's transparent mirror), rewrite spaces
+    // inside Vh/Vb payloads immediately while preserving caret position.
+    // On 'change' (including Cylon virtual keyboard commit), always normalize.
+    const isProxyMirror = (ta.style.color === 'transparent');
+    if (!isProxyMirror || (ev && ev.type === 'change')) {
+        const normalized = normalizePunchSpaces(currentCode);
+        if (normalized !== currentCode) {
+            const selStart = ta.selectionStart;
+            const selEnd = ta.selectionEnd;
+            ta.value = normalized;
+            if (!isProxyMirror && typeof selStart === 'number' && typeof selEnd === 'number') {
+                ta.setSelectionRange(selStart, selEnd);
+            }
+            currentCode = normalized;
+        }
+    }
+
+    document.getElementById('save-btn').disabled = isReadOnly || (currentCode === originalCode);
     decompilepunchcode(currentCode);
 }
 
 async function saveLogic() {
-    if (!currentTargetPath) return;
+    if (isReadOnly || !currentTargetPath) return;
     const dos = getDos();
-    const currentCode = document.getElementById('punchcodeInput').value;
+    const ta = document.getElementById('punchcodeInput');
+    const currentCode = normalizePunchSpaces(ta.value);
+    if (ta.value !== currentCode) ta.value = currentCode;
 
     if (remoteTarget) {
         try {
@@ -1136,13 +1437,24 @@ async function saveLogic() {
                 setTimeout(() => { if (window.hpop) window.hpop(); }, 900);
             }
         } catch (err) {
-            const msg = err && err.message ? err.message : String(err);
+            const rawMsg = err && err.message ? err.message : String(err);
+            const cleanMsg = rawMsg.replace(/\[\.[0-9]?\]/g, '').replace(/^Error:\s*/i, '');
             if (window.parent && window.parent.printDOS) {
-                window.parent.printDOS(`Error saving remote ${currentTargetPath}: [.4]${msg}[.]\n`);
+                window.parent.printDOS(`Error saving remote ${currentTargetPath}: [.4]${cleanMsg}[.]\n`);
             }
             const noticeEl = document.getElementById('editor-notice');
-            noticeEl.textContent = msg.replace(/\[\.[0-9]?\]/g, '');
+            noticeEl.textContent = cleanMsg;
             noticeEl.style.display = 'block';
+
+            if (window.popHtm) {
+                const safeMsg = cleanMsg.replace(/[&<>'"]/g, c => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+                }[c]));
+                window.popHtm(
+                    `<div style="padding:12px 18px; background:var(--menu-bg,#111); border:1px solid var(--text-fg3,#f44); color:var(--text-fg3,#f44); text-align:center;"><b>${safeMsg}</b></div>`,
+                    'center'
+                );
+            }
         }
         return;
     }
@@ -1176,7 +1488,7 @@ async function saveLogic() {
 }
 
 // ============================================================================
-// MINI-VAC SEQUENTIAL DECOMPILER ENGINE (with [tag] QPC Macro Resolution)
+// MINI-VAC SEQUENTIAL DECOMPILER ENGINE (with Text Blocks & Collapsible Logic)
 // ============================================================================
 
 function getCodeDescription(code) {
@@ -1195,10 +1507,30 @@ function resolveNotBranch(desc, isNot) {
     return (isNot && !hasBranch) ? ("If Not: " + resolved) : resolved;
 }
 
+function formatHumanOperand(tok, kind) {
+    if (!tok) return '?';
+    if (tok.charAt(0) === 'W' || /^\d{2}$/.test(tok)) return tok;
+    if (kind === 'sector' || kind === 'z' || kind === 'tile') return tok;
+    const itemName = resolveItemName(tok);
+    if (itemName && itemName !== 'Unknown' && itemName !== 'Item ' + tok) {
+        return `${tok} (${itemName})`;
+    }
+    return tok;
+}
+
+function formatHumanText(rawText) {
+    // UNIVAC strips whitespace on load and replaces '_' with ' ' on display
+    return String(rawText || '').replace(/\s+/g, '').replace(/_/g, ' ');
+}
+
 function decompilepunchcode(initialCode) {
     const container = document.getElementById('decompiler-view');
     container.innerHTML = "";
-    if (!initialCode) return;
+    if (!initialCode) {
+        totalBlockCount = 0;
+        updateToggleAllButton();
+        return;
+    }
 
     const editingQpc = currentTargetPath ? isPathInQDir(currentTargetPath) : false;
 
@@ -1207,25 +1539,101 @@ function decompilepunchcode(initialCode) {
         element.addEventListener('mousemove', (e) => {
             e.stopPropagation();
             const ta = document.getElementById('punchcodeInput');
-            if (document.activeElement === ta && startIdx != null && endIdx != null) {
-                ta.setSelectionRange(startIdx, endIdx);
+            if (startIdx != null && endIdx != null) {
+                if (window.CylonSDK && typeof window.CylonSDK.setPreviewSelection === 'function') {
+                    window.CylonSDK.setPreviewSelection(ta, startIdx, endIdx);
+                } else if (document.activeElement === ta) {
+                    ta.setSelectionRange(startIdx, endIdx);
+                }
             }
             const tooltip = document.getElementById('tooltip');
             tooltip.style.display = 'block';
             tooltip.innerText = desc;
-            tooltip.style.left = Math.min(window.innerWidth - 180, e.clientX + 14) + 'px';
+            tooltip.style.left = Math.min(window.innerWidth - 220, e.clientX + 14) + 'px';
             tooltip.style.top = Math.min(window.innerHeight - 40, e.clientY + 14) + 'px';
         });
         element.addEventListener('mouseleave', () => {
             document.getElementById('tooltip').style.display = 'none';
+            const ta = document.getElementById('punchcodeInput');
+            if (window.CylonSDK && typeof window.CylonSDK.setPreviewSelection === 'function') {
+                window.CylonSDK.setPreviewSelection(ta, null, null);
+            }
         });
     }
 
-    function renderSequence(srcString, targetEl, opts) {
+    // Visual + Human Block State
+    let blocks = [];
+    let currentBlock = null;
+
+    function ensureBlock() {
+        if (!currentBlock) {
+            const idx = blocks.length;
+            const blockEl = document.createElement('div');
+            blockEl.className = 'punchcode-block' + (expandedBlocks.has(idx) ? ' is-expanded' : '');
+
+            const rowEl = document.createElement('div');
+            rowEl.className = 'punchcode-block-row';
+
+            const toggleEl = document.createElement('div');
+            toggleEl.className = 'punchcode-block-toggle';
+            toggleEl.textContent = expandedBlocks.has(idx) ? '▾' : '▸';
+
+            const spritesEl = document.createElement('div');
+            spritesEl.className = 'punchcode-block-sprites';
+
+            const humanEl = document.createElement('div');
+            humanEl.className = 'punchcode-human';
+
+            rowEl.appendChild(toggleEl);
+            rowEl.appendChild(spritesEl);
+            blockEl.appendChild(rowEl);
+            blockEl.appendChild(humanEl);
+
+            blockEl.addEventListener('click', (e) => {
+                const sel = window.getSelection ? window.getSelection().toString() : '';
+                if (sel && e.target.closest('.punchcode-human')) return;
+
+                if (expandedBlocks.has(idx)) expandedBlocks.delete(idx);
+                else expandedBlocks.add(idx);
+
+                const isExp = expandedBlocks.has(idx);
+                blockEl.classList.toggle('is-expanded', isExp);
+                toggleEl.textContent = isExp ? '▾' : '▸';
+                updateToggleAllButton();
+            });
+
+            currentBlock = {
+                idx,
+                blockEl,
+                spritesEl,
+                humanEl,
+                indent: 0,
+                humanLines: [],
+                hasTokens: false
+            };
+            blocks.push(currentBlock);
+            container.appendChild(blockEl);
+        }
+        return currentBlock;
+    }
+
+    function closeBlock() {
+        currentBlock = null;
+    }
+
+    function addHumanLine(block, text, levelOverride, extraClass) {
+        const lvl = (typeof levelOverride === 'number') ? levelOverride : block.indent;
+        const pad = ' '.repeat(Math.max(0, lvl) + 1);
+        block.humanLines.push({ text: '|' + pad + text, cls: extraClass || '' });
+    }
+
+    function renderSequence(srcString, opts) {
         const allowTags = !!(opts && opts.allowTags);
         const mapIndices = !(opts && opts.fixedRange);
         const fixedStart = opts && opts.fixedRange ? opts.fixedRange[0] : null;
         const fixedEnd = opts && opts.fixedRange ? opts.fixedRange[1] : null;
+        const customMount = opts && opts.mountEl ? opts.mountEl : null;
+        const sharedBlock = opts && opts.block ? opts.block : null;
 
         let col = 0;
         let ifnot = false;
@@ -1234,13 +1642,22 @@ function decompilepunchcode(initialCode) {
         function spanStart(idx) { return mapIndices ? idx : fixedStart; }
         function spanEnd(idx)   { return mapIndices ? idx : fixedEnd; }
 
+        function getMountAndBlock() {
+            const blk = sharedBlock || ensureBlock();
+            return { blk, targetEl: customMount || blk.spritesEl };
+        }
+
         function appendSpace() {
+            if (!sharedBlock && !currentBlock) return;
+            const { targetEl } = getMountAndBlock();
             const spacer = document.createElement('div');
             spacer.className = 'punchcode-space';
             targetEl.appendChild(spacer);
         }
 
         function appendLineBreak() {
+            if (!sharedBlock && !currentBlock) return;
+            const { targetEl } = getMountAndBlock();
             const br = document.createElement('div');
             br.style.flexBasis = '100%';
             br.style.height = '0';
@@ -1263,7 +1680,9 @@ function decompilepunchcode(initialCode) {
             }
         }
 
-        function renderHalfText(textVal, startIdx, endIdx, desc, extraClass, mountEl) {
+        function renderHalfText(textVal, startIdx, endIdx, desc, extraClass, mountOverride) {
+            const { blk, targetEl } = getMountAndBlock();
+            blk.hasTokens = true;
             const wrap = document.createElement('div');
             wrap.className = 'punchcode-half-group';
             for (let i = 0; i < textVal.length; i++) {
@@ -1278,11 +1697,13 @@ function decompilepunchcode(initialCode) {
                 bindHover(cell, desc, s, e);
                 wrap.appendChild(cell);
             }
-            (mountEl || targetEl).appendChild(wrap);
+            (mountOverride || targetEl).appendChild(wrap);
             return wrap;
         }
 
         function renderSpriteBox(code, imgDir, desc, startIdx, endIdx, isNot) {
+            const { blk, targetEl } = getMountAndBlock();
+            blk.hasTokens = true;
             const box = document.createElement('div');
             box.className = 'punchcode-img';
             box.style.backgroundImage = `url('${driveTileDir}Za.png')`;
@@ -1311,7 +1732,6 @@ function decompilepunchcode(initialCode) {
             return box;
         }
 
-        // Read next 2-char token (for opcode operands) without crossing '--', '^S', or '['
         function readOperand2() {
             consumeLayoutBetweenTokens();
             if (col >= srcString.length) return null;
@@ -1326,18 +1746,18 @@ function decompilepunchcode(initialCode) {
         }
 
         function renderOperand(op, kind) {
-            if (!op) return;
+            if (!op) return '?';
             const { tok, start, end } = op;
 
             if (tok.length < 2) {
                 renderHalfText(tok, start, end, `Incomplete operand "${tok}"`, 'is-unterminated');
-                return;
+                return tok;
             }
             if (tok === '%%' || tok === '$$' || tok === '##') {
                 const param = readOperand2();
                 if (!param) {
                     renderHalfText(tok, start, end, 'Parameter Marker', '');
-                    return;
+                    return tok;
                 }
                 if (tok === '##') {
                     renderHalfText(param.tok, start, param.end, `Number: ${param.tok}`, '');
@@ -1346,7 +1766,7 @@ function decompilepunchcode(initialCode) {
                 } else {
                     renderSpriteBox(param.tok, driveIconDir, (tok === '%%' ? 'Param: ' : 'Item: ') + getCodeDescription(param.tok), spanStart(start), spanEnd(param.end), false);
                 }
-                return;
+                return formatHumanOperand(param.tok, kind);
             }
 
             const s = spanStart(start);
@@ -1354,7 +1774,7 @@ function decompilepunchcode(initialCode) {
 
             if (kind === 'tile') {
                 renderSpriteBox(tok, driveTileDir, `Tile: ${tok}`, s, e, false);
-                return;
+                return tok;
             }
 
             if (kind === 'sector') {
@@ -1363,7 +1783,7 @@ function decompilepunchcode(initialCode) {
                 } else {
                     renderHalfText(tok, start, end, `Sector: ${tok}`, '');
                 }
-                return;
+                return tok;
             }
 
             if (kind === 'z') {
@@ -1372,7 +1792,7 @@ function decompilepunchcode(initialCode) {
                 } else {
                     renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
                 }
-                return;
+                return tok;
             }
 
             if (kind === 'zOrItem') {
@@ -1388,41 +1808,60 @@ function decompilepunchcode(initialCode) {
                         renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
                     }
                 }
-                return;
+                return formatHumanOperand(tok, kind);
             }
 
-            // Default: 'value' / 'item' / 'reg'
             if (/^\d{2}$/.test(tok) || /^\d/.test(tok)) {
                 renderHalfText(tok, start, end, `Number: ${tok}`, '');
-                return;
+                return tok;
             }
 
             if (kind === 'opt' && resolveItemName(tok) === 'Unknown') {
                 renderHalfText(tok, start, end, `Option: ${tok}`, '');
-                return;
+                return tok;
             }
 
             renderSpriteBox(tok, driveIconDir, getCodeDescription(tok), s, e, false);
+            return formatHumanOperand(tok, kind);
         }
 
-        // Read '--'-terminated raw text in half-width boxes (Vh, Vb)
-        function readTextUntilDash() {
+        // Render '--'-terminated text as a cohesive themed block (text-bg6 / text-fg1)
+        function readTextUntilDash(verbName) {
+            const { blk, targetEl } = getMountAndBlock();
+            blk.hasTokens = true;
+
             const strStart = col;
             const termIdx = srcString.indexOf('--', strStart);
             const strEnd = (termIdx !== -1) ? termIdx : srcString.length;
-            const textVal = srcString.substring(strStart, strEnd);
+            const rawVal = srcString.substring(strStart, strEnd);
 
-            if (textVal.length > 0) {
-                renderHalfText(textVal, strStart, strEnd, `Text: "${textVal}"`, '');
-            }
+            const trimmedLead = rawVal.replace(/^\s+/, '');
+            const hasInternalRawSpace = /\s/.test(trimmedLead);
+            const displayText = formatHumanText(rawVal);
+            const renderedText = (verbName === 'pop') ? displayText.replace(/;/g, '\n') : displayText;
+
+            const textBlock = document.createElement('div');
+            textBlock.className = 'punchcode-text-block' +
+                (displayText.length === 0 ? ' is-blank' : '') +
+                (hasInternalRawSpace ? ' has-space-warn' : '');
+            textBlock.textContent = renderedText.length > 0 ? renderedText : '(blank)';
+
+            let tip = `${verbName}: "${displayText}"`;
+            if (rawVal.indexOf('_') !== -1) tip += ` (raw: ${rawVal.trim()})`;
+            if (hasInternalRawSpace) tip += ' — Warning: raw spaces inside text are stripped by UNIVAC (use _)';
+
+            bindHover(textBlock, tip, spanStart(strStart), spanEnd(strEnd));
+            targetEl.appendChild(textBlock);
 
             if (termIdx !== -1) {
-                renderHalfText('--', termIdx, termIdx + 2, `End text: "${textVal}"`, 'is-end');
+                renderHalfText('--', termIdx, termIdx + 2, `End text: "${displayText}"`, 'is-end');
                 col = termIdx + 2;
             } else {
                 renderHalfText('?', strEnd, strEnd, 'Missing "--" terminator', 'is-unterminated');
                 col = strEnd;
             }
+
+            return { displayText, missingTerm: termIdx === -1, hasInternalRawSpace };
         }
 
         while (col < srcString.length) {
@@ -1444,6 +1883,8 @@ function decompilepunchcode(initialCode) {
             if (ch === '[') {
                 const closeIdx = srcString.indexOf(']', col + 1);
                 if (closeIdx !== -1) {
+                    const { blk, targetEl } = getMountAndBlock();
+                    blk.hasTokens = true;
                     const tagStart = col;
                     const tagName = srcString.substring(col + 1, closeIdx);
                     const tagEnd = closeIdx + 1;
@@ -1455,6 +1896,7 @@ function decompilepunchcode(initialCode) {
                         badBadge.textContent = `[${tagName}]`;
                         bindHover(badBadge, `Invalid QPC tag "[${tagName}]" (must be 3+ lowercase a-z / 0-9)`, spanStart(tagStart), spanEnd(tagEnd));
                         targetEl.appendChild(badBadge);
+                        addHumanLine(blk, `[!] invalid tag [${tagName}]`, blk.indent, 'is-warn');
                         ifnot = false;
                         continue;
                     }
@@ -1465,6 +1907,7 @@ function decompilepunchcode(initialCode) {
                         nestedBadge.textContent = `[${tagName}]`;
                         bindHover(nestedBadge, `Nested tag "[${tagName}]" (UNIVAC expands tags single-pass only)`, spanStart(tagStart), spanEnd(tagEnd));
                         targetEl.appendChild(nestedBadge);
+                        addHumanLine(blk, `[${tagName}] (nested tag)`, blk.indent, 'is-tag');
                         ifnot = false;
                         continue;
                     }
@@ -1475,6 +1918,7 @@ function decompilepunchcode(initialCode) {
                         missBadge.textContent = `[${tagName}]`;
                         bindHover(missBadge, `Missing QPC tag: /q/${tagName} not found`, spanStart(tagStart), spanEnd(tagEnd));
                         targetEl.appendChild(missBadge);
+                        addHumanLine(blk, `[!] missing macro [${tagName}] (/q/${tagName})`, blk.indent, 'is-warn');
                         ifnot = false;
                         continue;
                     }
@@ -1488,13 +1932,18 @@ function decompilepunchcode(initialCode) {
                     badge.textContent = `[${tagName}]`;
                     bindHover(badge, `QPC Macro /q/${tagName}: ${macroCode || '(empty)'}`, spanStart(tagStart), spanEnd(tagEnd));
                     macroGroup.appendChild(badge);
-
-                    renderSequence(macroCode, macroGroup, {
-                        allowTags: false,
-                        fixedRange: [spanStart(tagStart), spanEnd(tagEnd)]
-                    });
-
                     targetEl.appendChild(macroGroup);
+
+                    addHumanLine(blk, `[${tagName}]:`, blk.indent, 'is-tag');
+                    blk.indent++;
+                    renderSequence(macroCode, {
+                        allowTags: false,
+                        fixedRange: [spanStart(tagStart), spanEnd(tagEnd)],
+                        mountEl: macroGroup,
+                        block: blk
+                    });
+                    blk.indent = Math.max(0, blk.indent - 1);
+
                     ifnot = false;
                     continue;
                 }
@@ -1506,8 +1955,11 @@ function decompilepunchcode(initialCode) {
             const word = srcString.substring(col, col + wordLen);
             col += wordLen;
 
+            const { blk } = getMountAndBlock();
+
             if (wordLen < 2) {
                 renderHalfText(word, wordStart, col, `Incomplete code "${word}"`, 'is-unterminated');
+                addHumanLine(blk, `[!] incomplete code "${word}"`, blk.indent, 'is-warn');
                 ifnot = false;
                 continue;
             }
@@ -1517,10 +1969,13 @@ function decompilepunchcode(initialCode) {
                 const param = readOperand2();
                 if (!param) {
                     renderHalfText(word, wordStart, col, 'Parameter Marker', '');
+                    addHumanLine(blk, `param ${word}`);
                 } else if (word === '##') {
                     renderHalfText(param.tok, wordStart, param.end, `Number: ${param.tok}`, '');
+                    addHumanLine(blk, `number ${param.tok}`);
                 } else {
                     renderSpriteBox(param.tok, driveIconDir, (word === '%%' ? 'Param: ' : 'Item: ') + getCodeDescription(param.tok), spanStart(wordStart), spanEnd(param.end), false);
+                    addHumanLine(blk, `${word === '%%' ? 'param' : 'item'} ${formatHumanOperand(param.tok, 'item')}`);
                 }
                 ifnot = false;
                 continue;
@@ -1529,6 +1984,7 @@ function decompilepunchcode(initialCode) {
             // Pure 2-digit numeral outside an opcode operand
             if (/^\d{2}$/.test(word)) {
                 renderHalfText(word, wordStart, col, `Number: ${word}`, '');
+                addHumanLine(blk, `number ${word}`);
                 ifnot = false;
                 continue;
             }
@@ -1544,118 +2000,282 @@ function decompilepunchcode(initialCode) {
             const opEnd = col;
             const rawDesc = getCodeDescription(word);
             const opDesc = resolveNotBranch(rawDesc, ifnot);
+            const wasNot = ifnot;
 
             switch (word) {
                 case 'Xc':
                     renderSpriteBox('Xc', driveIconDir, rawDesc, spanStart(wordStart), spanEnd(opEnd), false);
                     ifnot = false;
+                    if (sharedBlock) {
+                        blk.indent = 0;
+                        addHumanLine(blk, 'end if (Xc)', 0);
+                    } else {
+                        closeBlock();
+                    }
                     break;
 
                 case 'Xx':
+                    renderSpriteBox('Xx', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, 'exit punch card');
+                    if (!sharedBlock) closeBlock();
+                    break;
+
                 case 'Xg':
-                case 'Vc':
+                    renderSpriteBox('Xg', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, wasNot ? 'if not guest:' : 'if guest:');
+                    blk.indent++;
+                    break;
+
                 case 'Vg':
+                    renderSpriteBox('Vg', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, 'display guest modal');
+                    break;
+
+                case 'Vc':
+                    renderSpriteBox('Vc', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, wasNot ? 'exit city' : 'enter city');
+                    break;
+
                 case 'Vi':
+                    renderSpriteBox('Vi', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, 'send inventory to client');
+                    break;
+
                 case 'Vl':
+                    renderSpriteBox('Vl', driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    addHumanLine(blk, 'look around');
+                    break;
+
                 case 'Vn':
                 case 'Vs':
                 case 'Ve':
-                case 'Vw':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vw': {
+                    const dirMap = { Vn: 'north', Vs: 'south', Ve: 'east', Vw: 'west' };
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
+                    addHumanLine(blk, `move ${dirMap[word]}`);
                     break;
+                }
 
-                // 1-operand opcodes
-                case 'Xi':
-                case 'Vd':
-                case 'Vm':
-                case 'Vr':
-                case 'Vu':
-                case 'Vp':
-                case 'Vx':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Xi': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'item');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot
+                        ? `if ${itemStr} is not in inventory:`
+                        : `if ${itemStr} is in inventory:`);
+                    blk.indent++;
                     break;
+                }
 
-                case 'Vy':
-                case 'Vz':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vd': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'z');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot ? `pick up ${itemStr}` : `drop ${itemStr}`);
                     break;
+                }
 
-                case 'Xh':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vm': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'opt');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot ? `remove item ${itemStr} at cursor` : `spawn item ${itemStr} at cursor`);
                     break;
+                }
 
-                // 2-operand opcodes
-                case 'Xs':
-                case 'Xd':
-                case 'Xm':
-                case 'Xl':
-                case 'Xe':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vr': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'value');
-                    renderOperand(readOperand2(), 'value');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, `hide object ${itemStr} on client`);
                     break;
+                }
 
-                case 'Xr':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vu': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'item');
-                    renderOperand(readOperand2(), 'item');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, `toggle wear ${itemStr}`);
                     break;
+                }
 
-                // Teleport: Vt <sector> <zOrItem>
-                case 'Vt':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vp': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'sector');
-                    renderOperand(readOperand2(), 'zOrItem');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, `show ${itemStr} overhead`);
                     break;
+                }
 
-                // Tag: Xt <4-char playerId>
+                case 'Vo': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot ? `pop item name ${itemStr}` : `pop item image ${itemStr}`);
+                    break;
+                }
+
+                case 'Xo': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const objId = renderOperand(readOperand2(), 'item');
+                    const objZ  = renderOperand(readOperand2(), 'z');
+                    const opt   = renderOperand(readOperand2(), 'opt');
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, (wasNot ? 'href item name ' : 'href item image ') + `${itemStr} -> ${objId}@${objZ} (${opt})`);
+                    break;
+                }
+
+                case 'Vx': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const valStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot ? `save object ID into ${valStr}` : `set object ID to ${valStr}`);
+                    break;
+                }
+
+                case 'Vy': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const zStr = renderOperand(readOperand2(), 'z');
+                    addHumanLine(blk, wasNot ? `save object Z into ${zStr}` : `set object Z to ${zStr}`);
+                    break;
+                }
+
+                case 'Vz': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const zStr = renderOperand(readOperand2(), 'z');
+                    addHumanLine(blk, wasNot ? `save player Z into ${zStr}` : `move player to Z:${zStr}`);
+                    break;
+                }
+
+                case 'Xh': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const optStr = renderOperand(readOperand2(), 'opt');
+                    addHumanLine(blk, `href ${optStr}`);
+                    break;
+                }
+
+                case 'Xs': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, `set ${a} = ${b}`);
+                    break;
+                }
+
+                case 'Xd': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, `roll random ${a}..${b} into ${a}`);
+                    break;
+                }
+
+                case 'Xm': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot ? `subtract ${b} from ${a}` : `add ${b} to ${a}`);
+                    break;
+                }
+
+                case 'Xl': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot ? `if ${a} is greater than or equal to ${b}:` : `if ${a} is less than ${b}:`);
+                    blk.indent++;
+                    break;
+                }
+
+                case 'Xe': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot ? `if ${a} does not equal ${b}:` : `if ${a} equals ${b}:`);
+                    blk.indent++;
+                    break;
+                }
+
+                case 'Xr': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'item');
+                    const b = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, `replace inventory item ${a} with ${b}`);
+                    break;
+                }
+
+                case 'Vt': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const sec = renderOperand(readOperand2(), 'sector');
+                    const dest = renderOperand(readOperand2(), 'zOrItem');
+                    addHumanLine(blk, wasNot ? `force teleport to ${sec} at ${dest}` : `teleport to ${sec} at ${dest}`);
+                    break;
+                }
+
                 case 'Xt': {
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
                     const p1 = readOperand2();
                     const p2 = readOperand2();
                     if (p1 && p2) {
                         const pid = p1.tok + p2.tok;
                         renderHalfText(pid, p1.start, p2.end, `Player ID: ${pid}`, '');
+                        addHumanLine(blk, `tag player ${pid}`);
                     } else if (p1) {
                         renderHalfText(p1.tok, p1.start, p1.end, `Incomplete Player ID: ${p1.tok}`, 'is-unterminated');
+                        addHumanLine(blk, `[!] incomplete tag player ID "${p1.tok}"`, blk.indent, 'is-warn');
                     }
                     break;
                 }
 
-                // Modify tile: Xz <sector> <z> <tile>
-                case 'Xz':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Xz': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'sector');
-                    renderOperand(readOperand2(), 'z');
-                    renderOperand(readOperand2(), 'tile');
+                    const sec = renderOperand(readOperand2(), 'sector');
+                    const z = renderOperand(readOperand2(), 'z');
+                    const tile = renderOperand(readOperand2(), 'tile');
+                    addHumanLine(blk, `set tile at ${sec} Z:${z} to ${tile}`);
                     break;
+                }
 
-                // Text string until '--'
                 case 'Vh':
-                case 'Vb':
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                case 'Vb': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    readTextUntilDash();
+                    const label = (word === 'Vh') ? 'pop' : 'chat';
+                    const txtRes = readTextUntilDash(label);
+                    const humanStr = (word === 'Vh') ? txtRes.displayText.replace(/;/g, '\\n') : txtRes.displayText;
+                    addHumanLine(blk, `${label} "${humanStr}"`);
+                    if (txtRes.missingTerm) {
+                        addHumanLine(blk, '[!] missing "--" string terminator', blk.indent, 'is-warn');
+                    }
                     break;
+                }
 
-                // Avatar string until '--'
                 case 'Va': {
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
                     const termIdx = srcString.indexOf('--', col);
                     const limit = (termIdx !== -1) ? termIdx : srcString.length;
+                    const parts = [];
                     while (col < limit) {
                         consumeLayoutBetweenTokens();
                         if (col >= limit) break;
@@ -1663,9 +2283,11 @@ function decompilepunchcode(initialCode) {
                         const partLen = Math.min(2, limit - col);
                         const part = srcString.substring(col, col + partLen);
                         col += partLen;
+                        parts.push(part);
                         if (partLen < 2) {
                             renderHalfText(part, pStart, col, `Incomplete avatar part "${part}"`, 'is-unterminated');
                         } else {
+                            const { targetEl } = getMountAndBlock();
                             const box = document.createElement('div');
                             box.className = 'punchcode-img';
                             box.style.backgroundImage = `url('${driveTileDir}Za.png')`;
@@ -1685,16 +2307,17 @@ function decompilepunchcode(initialCode) {
                     } else {
                         renderHalfText('?', col, col, 'Missing "--" terminator', 'is-unterminated');
                     }
+                    addHumanLine(blk, `set avatar ${parts.join('')}`);
                     break;
                 }
 
-                // Claim player item + inventory until '--'
                 case 'Xa': {
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
-                    renderOperand(readOperand2(), 'item');
+                    const playerItemStr = renderOperand(readOperand2(), 'item');
                     const termIdx = srcString.indexOf('--', col);
                     const limit = (termIdx !== -1) ? termIdx : srcString.length;
+                    const invTokens = [];
                     while (col < limit) {
                         consumeLayoutBetweenTokens();
                         if (col >= limit) break;
@@ -1702,6 +2325,7 @@ function decompilepunchcode(initialCode) {
                         const iLen = Math.min(2, limit - col);
                         const tok = srcString.substring(col, col + iLen);
                         col += iLen;
+                        invTokens.push(tok);
                         if (iLen < 2) {
                             renderHalfText(tok, iStart, col, `Incomplete inventory item "${tok}"`, 'is-unterminated');
                         } else if (/^\d{2}$/.test(tok) || /^\d/.test(tok)) {
@@ -1716,11 +2340,12 @@ function decompilepunchcode(initialCode) {
                     } else {
                         renderHalfText('?', col, col, 'Missing "--" terminator', 'is-unterminated');
                     }
+                    addHumanLine(blk, `claim player ${playerItemStr}` + (invTokens.length ? ` with inventory [${invTokens.join(' ')}]` : ''));
                     break;
                 }
 
-                // Server plug wrapper: S^ ... ^S
                 case 'S^': {
+                    const { targetEl } = getMountAndBlock();
                     const endIdx = srcString.indexOf('^S', col);
                     const innerEnd = (endIdx !== -1) ? endIdx : srcString.length;
                     const inner = srcString.substring(col, innerEnd);
@@ -1728,30 +2353,38 @@ function decompilepunchcode(initialCode) {
                     const plugWrap = document.createElement('div');
                     plugWrap.className = 'punchcode-plug';
                     renderHalfText('S^', wordStart, opEnd, 'Server Plug Start', 'is-end', plugWrap);
+                    targetEl.appendChild(plugWrap);
 
+                    addHumanLine(blk, 'server plug:');
+                    blk.indent++;
                     if (inner.length > 0) {
-                        renderSequence(inner, plugWrap, {
+                        renderSequence(inner, {
                             allowTags: false,
-                            fixedRange: [spanStart(col), spanEnd(innerEnd)]
+                            fixedRange: [spanStart(col), spanEnd(innerEnd)],
+                            mountEl: plugWrap,
+                            block: blk
                         });
                     }
+                    blk.indent = Math.max(0, blk.indent - 1);
 
                     if (endIdx !== -1) {
                         renderHalfText('^S', endIdx, endIdx + 2, 'Server Plug End', 'is-end', plugWrap);
                         col = endIdx + 2;
                     } else {
                         renderHalfText('?', innerEnd, innerEnd, 'Missing "^S" terminator', 'is-unterminated', plugWrap);
+                        addHumanLine(blk, '[!] missing "^S" terminator', blk.indent, 'is-warn');
                         col = innerEnd;
                     }
 
-                    targetEl.appendChild(plugWrap);
                     ifnot = false;
                     break;
                 }
 
                 default: {
-                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), ifnot);
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
+                    const resolved = getCodeDescription(word);
+                    addHumanLine(blk, (resolved && resolved !== `code "${word}"`) ? `${word} (${resolved})` : `unknown code "${word}"`);
                     break;
                 }
             }
@@ -1759,12 +2392,43 @@ function decompilepunchcode(initialCode) {
 
         // Dangling Xn at the very end while user is still typing
         if (ifnot && ifnotStartIdx != null) {
+            const blk = getMountAndBlock().blk;
             renderSpriteBox('Xn', driveIconDir, 'NOT (waiting for next code)', spanStart(ifnotStartIdx), spanEnd(ifnotStartIdx + 2), false);
+            addHumanLine(blk, 'NOT (waiting for next opcode...)');
         }
     }
 
-    renderSequence(initialCode, container, { allowTags: !editingQpc });
+    renderSequence(initialCode, { allowTags: !editingQpc });
+
+    // Populate human-readable DOM lines for each block
+    blocks.forEach((blk) => {
+        if (!blk.hasTokens) {
+            blk.blockEl.remove();
+            return;
+        }
+        blk.humanEl.innerHTML = '';
+        if (blk.humanLines.length === 0) {
+            const emptyLine = document.createElement('div');
+            emptyLine.className = 'punchcode-human-line';
+            emptyLine.textContent = '| (empty block)';
+            blk.humanEl.appendChild(emptyLine);
+        } else {
+            blk.humanLines.forEach((entry) => {
+                const lineEl = document.createElement('div');
+                lineEl.className = 'punchcode-human-line' + (entry.cls ? (' ' + entry.cls) : '');
+                lineEl.textContent = entry.text;
+                blk.humanEl.appendChild(lineEl);
+            });
+        }
+    });
+
+    totalBlockCount = container.querySelectorAll('.punchcode-block').length;
+    for (const k of Array.from(expandedBlocks)) {
+        if (k >= totalBlockCount) expandedBlocks.delete(k);
+    }
+    updateToggleAllButton();
 }
+
 </script>
 </body>
 </html>

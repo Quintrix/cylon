@@ -42,22 +42,28 @@ function loadPunchCode(driveName, objfile) {
 
   // Single-pass expansion of [tag] macros from /q/<tag>.
   // Tags must be >= 3 chars and contain only lowercase letters and numerals.
-  var expanded = String(raw).replace(/\[([^\]]*)\]/g, function (fullMatch, tagName) {
-    if (!VALID_QPC_TAG_RE.test(tagName)) {
+  var expanded = String(raw);
+  for (var pass = 0; pass < 8; pass++) {
+    var changed = false;
+    expanded = expanded.replace(/\[([^\]]*)\]/g, function (fullMatch, tagName) {
+      if (!VALID_QPC_TAG_RE.test(tagName)) {
+        return fullMatch;
+      }
+      var tagLoad = _deps.fileLoad(driveName, '/', 'q/' + tagName, 'UNIVAC');
+      if (tagLoad && tagLoad.success && tagLoad.content) {
+        changed = true;
+        return tagLoad.content;
+      }
       return '';
-    }
-    var tagLoad = _deps.fileLoad(driveName, '/', 'q/' + tagName, 'UNIVAC');
-    if (tagLoad && tagLoad.success && tagLoad.content) {
-      return tagLoad.content;
-    }
-    return '';
-  });
+    });
+    if (!changed) break;
+  }
 
   // Strip whitespace and line markers so UNIVAC only sees packed 2-char opcodes
   return expanded
     .replace(/_NL_/g, '')
     .replace(/\\n|\\r/g, '')
-    .replace(/\\\\/g, '\\')
+    .replace(/\\\\/g, '\\') //
     .replace(/\s+/g, '');
 }
 
@@ -392,7 +398,6 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
       case 'Xc':
         ifnot = false;
         switchopen = false;
-        linkOpt = null;
         break;
 
       case 'Xa': {
@@ -619,8 +624,28 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           } else {
             output += "S^Vh" + textStr + "--^S";
           }
-        } else {
-          linkOpt = null;
+        }
+        ifnot = false;
+        break;
+      }
+
+      case 'Vo': {
+        var noun = tape.slice(column, column + 2);
+        column += 2;
+
+        if (!switchopen && noun.length === 2) {
+          var itemCode = (noun.charAt(0) === 'W') ? (register[noun] || 'Za') : noun;
+          var notPrefix = ifnot ? 'Xn' : '';
+
+          if (linkOpt !== null) {
+            var objMeta = _parseObjPath(objfile, zBase);
+            var targetId = objMeta ? objMeta.id : state.id;
+            var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+            output += "S^" + notPrefix + "Xo" + targetId + targetZ + linkOpt + itemCode + "^S";
+            linkOpt = null;
+          } else {
+            output += "S^" + notPrefix + "Vo" + itemCode + "^S";
+          }
         }
         ifnot = false;
         break;
@@ -631,24 +656,6 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           var cleanInv = state.content.replace(/\s+/g, '');
           output += "S^Vi" + cleanInv + "--^S";
         }
-        break;
-      }
-
-      case 'Vh': {
-        var textStr = "";
-        var endCol = tape.indexOf('--', column);
-        if (endCol !== -1) {
-          textStr = tape.slice(column, endCol);
-          column = endCol + 2;
-        } else {
-          textStr = tape.slice(column);
-          column = tape.length;
-        }
-
-        if (!switchopen && textStr) {
-          output += "Vh" + textStr + "--";
-        }
-        ifnot = false;
         break;
       }
 
@@ -687,6 +694,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
           }
         }
+        ifnot = false;
         break;
       }
 
@@ -720,6 +728,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           }
           output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";
         }
+        ifnot = false;
         break;
       }
 
@@ -1349,8 +1358,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   // ── 4. Save and Cleanup ───────────────────────────────────────────────────
 
+  state.content = state.content.replace(/W@[0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@]/g, '');
   for (var _rk in register) {
-    if (!/^W[a-z@]$/.test(_rk)) continue;
+    if (!/^W[a-z]$/.test(_rk)) continue;
     var _rv = register[_rk];
     var _re = new RegExp(_rk + '[0-9A-Za-z][0-9A-Za-z_()\\[\\]{}^,:;+\\-=%@]');
     if (!_rv || _rv === '00') {

@@ -265,30 +265,16 @@ function keyboard() {
         var render1 = document.getElementById('kb-input-render1');
         var render2 = document.getElementById('kb-input-render2');
         var indent = document.getElementById('kb-line2-indent');
-        var taView = document.getElementById('kb-textarea-view');
         if (!render1 || !render2) return;
 
         var text = (window.proxyInputMask && (osMode === 'app-edit' || osMode === 'app-textarea'))
             ? '*'.repeat(inputBuffer.length)
             : inputBuffer;
 
-        // Render multi-line logic
-        if (osMode === 'app-textarea') {
+        // Multiline text & cursor are rendered directly inside the app's mirrored <textarea>
+        if (osMode === 'app-textarea' && !window.proxyInputInPopup) {
             document.body.classList.add('textarea-mode');
-            if (taView) {
-                taView.innerHTML = '';
-                taView.appendChild(buildLineSpans(text, true, cursorPos, 0));
-                
-                // Ensure scroll tracks cursor exactly
-                let cursorEl = taView.querySelector('.kb-cursor-bar, .kb-cursor-block');
-                if (cursorEl) {
-                    let top = cursorEl.offsetTop;
-                    if (top < taView.scrollTop || top > taView.scrollTop + taView.clientHeight - 30) {
-                        taView.scrollTop = Math.max(0, top - taView.clientHeight / 2);
-                    }
-                }
-            }
-            return; // Skip drawing single lines 1 and 2 text output (but leave line 1's prompt visually intact!)
+            return;
         } else {
             document.body.classList.remove('textarea-mode');
         }
@@ -344,7 +330,10 @@ function keyboard() {
             activeFrame.contentWindow.postMessage(Object.assign({
                 type: type,
                 id: proxyInputId,
-                value: inputBuffer
+                value: inputBuffer,
+                cursorPos: cursorPos,
+                selAnchor: selAnchor,
+                insertMode: insertMode
             }, extra || {}), (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
         }
     }
@@ -495,23 +484,24 @@ function keyboard() {
     
     var taMirror = null;
 
-    function getTextareaMirror(taView) {
+    function getTextareaMirror(metrics) {
         if (!taMirror) {
             taMirror = document.createElement('div');
-            taMirror.style.cssText = 'position:fixed;left:-99999px;top:-99999px;visibility:hidden;pointer-events:none;white-space:pre-wrap;word-wrap:break-word;box-sizing:border-box;';
+            taMirror.style.cssText = 'position:fixed;left:-99999px;top:-99999px;visibility:hidden;pointer-events:none;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;box-sizing:border-box;border:0;';
             document.body.appendChild(taMirror);
         }
-        var cs = getComputedStyle(taView);
-        taMirror.style.width = taView.clientWidth + 'px';
-        taMirror.style.padding = cs.padding;
-        taMirror.style.border = cs.border;
-        taMirror.style.fontFamily = cs.fontFamily;
-        taMirror.style.fontSize = cs.fontSize;
-        taMirror.style.fontWeight = cs.fontWeight;
-        taMirror.style.fontStyle = cs.fontStyle;
-        taMirror.style.lineHeight = cs.lineHeight;
-        taMirror.style.letterSpacing = cs.letterSpacing;
-        taMirror.style.wordSpacing = cs.wordSpacing;
+        taMirror.style.width = metrics.width + 'px';
+        taMirror.style.paddingTop = metrics.paddingTop || '0px';
+        taMirror.style.paddingRight = metrics.paddingRight || '0px';
+        taMirror.style.paddingBottom = metrics.paddingBottom || '0px';
+        taMirror.style.paddingLeft = metrics.paddingLeft || '0px';
+        taMirror.style.fontFamily = metrics.fontFamily || 'monospace';
+        taMirror.style.fontSize = metrics.fontSize || '16px';
+        taMirror.style.fontWeight = metrics.fontWeight || 'normal';
+        taMirror.style.fontStyle = metrics.fontStyle || 'normal';
+        taMirror.style.lineHeight = metrics.lineHeight || 'normal';
+        taMirror.style.letterSpacing = metrics.letterSpacing || 'normal';
+        taMirror.style.wordSpacing = metrics.wordSpacing || 'normal';
         return taMirror;
     }
 
@@ -560,9 +550,9 @@ function keyboard() {
         var curEnd = text.indexOf('\n', cursorPos);
         if (curEnd === -1) curEnd = text.length;
 
-        var taView = document.getElementById('kb-textarea-view');
-        if (taView && taView.clientWidth > 0) {
-            var mirror = getTextareaMirror(taView);
+        var metrics = window.proxyInputMetrics;
+        if (metrics && metrics.width > 0) {
+            var mirror = getTextareaMirror(metrics);
             var curRows = getVisualRowsForLine(mirror, text.slice(curStart, curEnd), curStart);
             var rowIdx = 0;
             var curX = curRows[0].pts[0].x;
@@ -605,7 +595,7 @@ function keyboard() {
             }
         }
 
-        // Fallback if #kb-textarea-view is not laid out
+        // Fallback if no layout metrics are available (e.g. popup textarea)
         var col = cursorPos - curStart;
         if (dir < 0) {
             if (curStart === 0) return;

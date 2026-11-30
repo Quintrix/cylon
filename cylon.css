@@ -177,48 +177,10 @@
             justify-content: center;
         }
 
-        /* --- TEXTAREA MULTI-LINE OVERLAY --- */
-        #kb-textarea-view {
-            display: none;
-            position: absolute;
-            bottom: 100%; 
-            left: 0; 
-            right: 0;
-            height: 160px; /* ~5 Rows of text overlay */
-            max-height: calc(100vh - var(--kb-height) - var(--bar-height) - 48px);
-            background: rgba(8, 12, 8, 0.98);
-            border: 1px solid #0a0;
-            border-radius: 4px 4px 0 0;
-
-            padding: 8px 10px;
-            box-sizing: border-box;
-            overflow-y: auto;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            box-shadow: 0 -4px 15px rgba(0,255,0,0.1);
-            z-index: 10;
-            touch-action: pan-y; /* Allow native finger scrolling */
-    
-            /* Mirror terminal styling */
-            color: #c0c0c0;
-            font-family: monospace;
-            font-size: clamp(16px, 4.5vw, 22px);
-            line-height: 1.4;
-            
-            background: var(--bg-color, rgba(8, 12, 8, 0.98));
-            border: 1px solid var(--fg-color, #0a0);
-            color: var(--fg-color, #c0c0c0);
-            font-family: var(--font-face, monospace);
-        }
-
-        /* UPDATED: Only hide the text content on line 1, allow the prompt itself to remain visible! */
+        /* Hide single-line text echo in #input-bar while editing directly in a page's mirrored <textarea> */
         body.textarea-mode #kb-input-render1,
         body.textarea-mode #kb-line2 {
-            display: none; 
-        }
-
-        body.textarea-mode #kb-textarea-view {
-            display: block; /* Reveal multi-line box */
+            display: none;
         }
 
         /* Keep the prompt visible in terminal mode and app mode. */

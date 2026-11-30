@@ -1,333 +1,36 @@
-{
-  "format": "qandy-ramdrive",
-  "version": 2,
-  "drive": "desktop",
-  "created": "2026-11-26T23:08:51.659Z",
-  "entries": [
-    {
-      "name": "a",
-      "type": "directory",
-      "size": 0,
-      "timestamp": "20261016194026",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxAirLock",
-      "type": "file",
-      "content": "false",
-      "size": 5,
-      "timestamp": "20261019113430",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxCharDir",
-      "type": "file",
-      "content": "c/",
-      "size": 2,
-      "timestamp": "20261102192541",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxCommandLog",
-      "type": "file",
-      "content": "false",
-      "size": 5,
-      "timestamp": "20261116090107",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxCursorZ",
-      "type": "file",
-      "content": "00",
-      "size": 2,
-      "timestamp": "20261019200036",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxCycle",
-      "type": "file",
-      "content": ".075",
-      "size": 4,
-      "timestamp": "20261019112509",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxGridStretch",
-      "type": "file",
-      "content": "true",
-      "size": 4,
-      "timestamp": "20261019130309",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxGridTall",
-      "type": "file",
-      "content": "4",
-      "size": 1,
-      "timestamp": "20261018194906",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxGridWide",
-      "type": "file",
-      "content": "8",
-      "size": 1,
-      "timestamp": "20261018194858",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxIconDir",
-      "type": "file",
-      "content": "i/",
-      "size": 2,
-      "timestamp": "20261102192526",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxIconSize",
-      "type": "file",
-      "content": "64",
-      "size": 2,
-      "timestamp": "20261019114232",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxItemID",
-      "type": "file",
-      "content": "{\"Se\":\"capflag.htm\",\"Zm\":\"queville.htm\",\"Zh\":\"Queville\",\"Ay\":\"Theme\"}",
-      "size": 69,
-      "timestamp": "20261118090140",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxLowerBound",
-      "type": "file",
-      "content": "Ab",
-      "size": 2,
-      "timestamp": "20261019112712",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxMapsDir",
-      "type": "file",
-      "content": "m/",
-      "size": 2,
-      "timestamp": "20261102192536",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxRoundWorld",
-      "type": "file",
-      "content": "true",
-      "size": 4,
-      "timestamp": "20261019095020",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxSector",
-      "type": "file",
-      "content": "Aa",
-      "size": 2,
-      "timestamp": "20261101201459",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxTickRate",
-      "type": "file",
-      "content": "0",
-      "size": 1,
-      "timestamp": "20261029032630",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/gfxTileDir",
-      "type": "file",
-      "content": "t/",
-      "size": 2,
-      "timestamp": "20261102192520",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "a/playerZ",
-      "type": "file",
-      "content": "09",
-      "size": 2,
-      "timestamp": "20261126180846",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "p",
-      "type": "directory",
-      "size": 0,
-      "timestamp": "20261011140253",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w",
-      "type": "directory",
-      "size": 0,
-      "timestamp": "20261011133202",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa",
-      "type": "directory",
-      "size": 0,
-      "timestamp": "20261011140408",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Aq12Za",
-      "type": "file",
-      "content": "exit\n",
-      "size": 5,
-      "timestamp": "20261118090237",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Au13Za",
-      "type": "file",
-      "content": "cylon-files.htm",
-      "size": 15,
-      "timestamp": "20261118090528",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Ax21Za",
-      "type": "file",
-      "content": "cylon-calc.htm",
-      "size": 14,
-      "timestamp": "20261118090201",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Ay20Za",
-      "type": "file",
-      "content": "cylon-theme.htm\n",
-      "size": 16,
-      "timestamp": "20261118090240",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Az22Za",
-      "type": "file",
-      "content": "pop center <div style='padding:20px; text-align:center; font-weight:bold; line-height:1.6;'>There is no trash<br>on a Qandy Pocket Computer!</div>",
-      "size": 146,
-      "timestamp": "20261117134412",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/Zh09Za",
-      "type": "file",
-      "content": "cylon-queville.htm",
-      "size": 18,
-      "timestamp": "20261118090616",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/m",
-      "type": "file",
-      "content": "ArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArAr",
-      "size": 64,
-      "timestamp": "20261029032739",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Aa/t",
-      "type": "file",
-      "content": "ArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArAr",
-      "size": 64,
-      "timestamp": "20261019125804",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Ab",
-      "type": "directory",
-      "size": 0,
-      "timestamp": "20261019085342",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Ab/m",
-      "type": "file",
-      "content": "AsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAs",
-      "size": 64,
-      "timestamp": "20261101201453",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    },
-    {
-      "name": "w/Ab/t",
-      "type": "file",
-      "content": "AsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAs",
-      "size": 64,
-      "timestamp": "20261019111027",
-      "owner": "",
-      "session": "",
-      "readOnly": false
-    }
-  ]
-}
+{"format":"qandy-ramdrive","version":2,"drive":"desktop","created":"2026-11-30T02:53:15.678Z","entries":[
+{"name":"a","type":"directory","size":0,"timestamp":"20261016194026","owner":"","session":"","readOnly":false},
+{"name":"a/gfxAirLock","type":"file","content":"false","size":5,"timestamp":"20261019113430","owner":"","session":"","readOnly":false},
+{"name":"a/gfxCharDir","type":"file","content":"c/","size":2,"timestamp":"20261102192541","owner":"","session":"","readOnly":false},
+{"name":"a/gfxCommandLog","type":"file","content":"false","size":5,"timestamp":"20261116090107","owner":"","session":"","readOnly":false},
+{"name":"a/gfxCursorZ","type":"file","content":"00","size":2,"timestamp":"20261019200036","owner":"","session":"","readOnly":false},
+{"name":"a/gfxCycle","type":"file","content":".075","size":4,"timestamp":"20261019112509","owner":"","session":"","readOnly":false},
+{"name":"a/gfxGridStretch","type":"file","content":"true","size":4,"timestamp":"20261019130309","owner":"","session":"","readOnly":false},
+{"name":"a/gfxGridTall","type":"file","content":"4","size":1,"timestamp":"20261018194906","owner":"","session":"","readOnly":false},
+{"name":"a/gfxGridWide","type":"file","content":"8","size":1,"timestamp":"20261018194858","owner":"","session":"","readOnly":false},
+{"name":"a/gfxIconDir","type":"file","content":"i/","size":2,"timestamp":"20261102192526","owner":"","session":"","readOnly":false},
+{"name":"a/gfxIconSize","type":"file","content":"64","size":2,"timestamp":"20261019114232","owner":"","session":"","readOnly":false},
+{"name":"a/gfxItemID","type":"file","content":"{\"Se\":\"capflag.htm\",\"Zm\":\"queville.htm\",\"Zh\":\"Queville\",\"Ay\":\"Theme\"}","size":69,"timestamp":"20261118090140","owner":"","session":"","readOnly":false},
+{"name":"a/gfxLowerBound","type":"file","content":"Ab","size":2,"timestamp":"20261019112712","owner":"","session":"","readOnly":false},
+{"name":"a/gfxMapsDir","type":"file","content":"m/","size":2,"timestamp":"20261102192536","owner":"","session":"","readOnly":false},
+{"name":"a/gfxRoundWorld","type":"file","content":"true","size":4,"timestamp":"20261019095020","owner":"","session":"","readOnly":false},
+{"name":"a/gfxSector","type":"file","content":"Aa","size":2,"timestamp":"20261101201459","owner":"","session":"","readOnly":false},
+{"name":"a/gfxTickRate","type":"file","content":"0","size":1,"timestamp":"20261029032630","owner":"","session":"","readOnly":false},
+{"name":"a/gfxTileDir","type":"file","content":"t/","size":2,"timestamp":"20261102192520","owner":"","session":"","readOnly":false},
+{"name":"a/playerZ","type":"file","content":"09","size":2,"timestamp":"20261129215112","owner":"","session":"","readOnly":false},
+{"name":"p","type":"directory","size":0,"timestamp":"20261011140253","owner":"","session":"","readOnly":false},
+{"name":"w","type":"directory","size":0,"timestamp":"20261011133202","owner":"","session":"","readOnly":false},
+{"name":"w/Aa","type":"directory","size":0,"timestamp":"20261011140408","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Aq12Za","type":"file","content":"exit\n","size":5,"timestamp":"20261118090237","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/As10Za","type":"file","content":"cylon:/cylon-gfx-compiler.htm","size":29,"timestamp":"20261128222422","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Au13Za","type":"file","content":"cylon-files.htm","size":15,"timestamp":"20261118090528","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Ax21Za","type":"file","content":"cylon-calc.htm","size":14,"timestamp":"20261118090201","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Ay20Za","type":"file","content":"cylon-theme.htm\n","size":16,"timestamp":"20261118090240","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Az22Za","type":"file","content":"pop center <div style='padding:20px; text-align:center; font-weight:bold; line-height:1.6;'>There is no trash<br>on a Qandy Pocket Computer!</div>","size":146,"timestamp":"20261117134412","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/Zh09Za","type":"file","content":"cylon-queville.htm","size":18,"timestamp":"20261118090616","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/m","type":"file","content":"ArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArAr","size":64,"timestamp":"20261029032739","owner":"","session":"","readOnly":false},
+{"name":"w/Aa/t","type":"file","content":"ArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArArAr","size":64,"timestamp":"20261019125804","owner":"","session":"","readOnly":false},
+{"name":"w/Ab","type":"directory","size":0,"timestamp":"20261019085342","owner":"","session":"","readOnly":false},
+{"name":"w/Ab/m","type":"file","content":"AsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAs","size":64,"timestamp":"20261101201453","owner":"","session":"","readOnly":false},
+{"name":"w/Ab/t","type":"file","content":"AsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAsAs","size":64,"timestamp":"20261019111027","owner":"","session":"","readOnly":false}
+]}

@@ -415,6 +415,7 @@ const SERVER_MESSAGE = 'v.3c Alpha Test Release';
 
 const DEFAULT_INVEN_SLOTS = 16;
 const DEVTEAM_HAT_ID = 'Le';
+const PLAYER_HAT_IDS = ['La', 'Lb', 'Lc', 'Ld'];
 
 async function resolveServerFromOrigin() {
     const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
@@ -526,9 +527,8 @@ function hideHoverTooltip() {
     if (tip) tip.style.display = 'none';
 }
 
-function hasDevTeamHat() {
-    return getWornAvatarParts().includes(DEVTEAM_HAT_ID);
-}
+function hasDevTeamHat() { return getWornAvatarParts().includes(DEVTEAM_HAT_ID); }
+function hasPlayerHat() { const worn = getWornAvatarParts(); return PLAYER_HAT_IDS.some(id => worn.includes(id)); }
 
 async function runGfxAfterWalk(expectedZ, gfxCmd, objId) {
     const gfx = window.CylonGFX;
@@ -984,6 +984,7 @@ function handleTileClick(z, clientX, clientY) {
 
     const zStr = encodeTileZ(z);
     const devMode = hasDevTeamHat();
+    const canViewCode = devMode || hasPlayerHat();
     const menuItems = [];
 
     document.querySelectorAll(`.icon-wrap.static-obj[data-z="${z}"]`).forEach(el => {
@@ -994,29 +995,19 @@ function handleTileClick(z, clientX, clientY) {
             label: label,
             action: () => gfxClick(`OD${objId}${objZStr}`)
         });
-        if (devMode) {
+        if (canViewCode) {
+            const origId = el.getAttribute('data-orig-id') || objId;
             menuItems.push({
-                label: `Edit ${label}`,
-                action: () => walkAndRunGfx(z, 'edit', objId)
+                label: devMode ? `Edit Code ${label}` : `View Code ${label}`,
+                action: () => walkAndRunGfx(z, devMode ? 'edit' : 'view', devMode ? objId : origId)
             });
+        }
+        if (devMode) {
             menuItems.push({
                 label: `Delete ${label}`,
                 action: () => walkAndRunGfx(z, 'del', objId)
             });
         }
-    });
-
-    document.querySelectorAll(`.icon-wrap.dyn-sprite[data-z="${z}"]`).forEach(el => {
-        const code = el.getAttribute('data-code') || '';
-        if (code.length < 4) return;
-        const id = code.substring(0, 2);
-        const itemZStr = code.substring(2, 4);
-        const uniqueId = code.length >= 8 ? code.substring(4, 8) : '';
-        const label = el.getAttribute('data-label') || getItemLabel(id);
-        menuItems.push({
-            label: label,
-            action: () => window.itemdown(`${id}${itemZStr}${uniqueId}`)
-        });
     });
 
     if (z === window.playerZ && window.playerItem) {
@@ -1346,10 +1337,20 @@ window.serverdown = function(code) {
     avatarSubmitTicks = 0;
     const dialogParts = [];
     let pendingLogoutSplash = null;
+    let popNot = false;
     let col = 0;
+
+    function formatPopText(raw) {
+        return escapeAttr(String(raw || '').replace(/_/g, ' ')).replace(/;/g, '<br>');
+    }
+
     while (col < code.length) {
         const verb = code.substring(col, col + 2);
         col += 2;
+        if (verb === 'Xn') {
+            popNot = true;
+            continue;
+        }
         if (verb === 'LI' || verb === 'LG' || verb === 'LC') {
             const endIdx = code.indexOf('--', col);
             const name = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
@@ -1445,12 +1446,13 @@ window.serverdown = function(code) {
                 showSplashPopup(msg);
             }
         } else if (verb === 'Vh') {
+            popNot = false;
             const endIdx = code.indexOf('--', col);
             const rawText = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
-            const text = rawText.replace(/_/g, ' ');
-            dialogParts.push(escapeAttr(text) + '<br>');
+            dialogParts.push(formatPopText(rawText));
         } else if (verb === 'Xh') {
+            popNot = false;
             const objId = code.substring(col, col + 2);
             const objZ = code.substring(col + 2, col + 4);
             const opt = code.substring(col + 4, col + 6);
@@ -1458,9 +1460,37 @@ window.serverdown = function(code) {
             const endIdx = code.indexOf('--', col);
             const rawLabel = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
-            const label = rawLabel.replace(/_/g, ' ');
+            const labelHtml = formatPopText(rawLabel);
             const target = escapeAttr('OC' + objId + objZ + opt);
-            dialogParts.push(`<a href="gfx:${target}" style="color:var(--html-link,#00aaff); text-decoration:underline; cursor:pointer;">${escapeAttr(label)}</a>`);
+            dialogParts.push(`<a href="gfx:${target}" style="color:var(--html-link,#00aaff); text-decoration:underline; cursor:pointer;">${labelHtml}</a> `);
+        } else if (verb === 'Vo') {
+            const itemCode = code.substring(col, col + 2);
+            col += 2;
+            const asName = popNot;
+            popNot = false;
+            if (asName) {
+                dialogParts.push(escapeAttr(getItemLabel(itemCode)));
+            } else {
+                const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
+                const label = escapeAttr(getItemLabel(itemCode));
+                dialogParts.push(`<img src="${iconDir}${escapeAttr(itemCode)}.png" width="32" height="32" alt="${label}" title="${label}" style="vertical-align:middle; image-rendering:pixelated;"> `);
+            }
+        } else if (verb === 'Xo') {
+            const objId = code.substring(col, col + 2);
+            const objZ = code.substring(col + 2, col + 4);
+            const opt = code.substring(col + 4, col + 6);
+            const itemCode = code.substring(col + 6, col + 8);
+            col += 8;
+            const asName = popNot;
+            popNot = false;
+            const target = escapeAttr('OC' + objId + objZ + opt);
+            const label = escapeAttr(getItemLabel(itemCode));
+            if (asName) {
+                dialogParts.push(`<a href="gfx:${target}" style="color:var(--html-link,#00aaff); text-decoration:underline; cursor:pointer;">${label}</a> `);
+            } else {
+                const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
+                dialogParts.push(`<a href="gfx:${target}" title="${label}" style="display:inline-block; vertical-align:middle; text-decoration:none; padding:2px; cursor:pointer;"><img src="${iconDir}${escapeAttr(itemCode)}.png" width="32" height="32" alt="${label}" style="display:block; image-rendering:pixelated;"></a> `);
+            }
         } else if (verb === 'Vi') {
             const endIdx = code.indexOf('--', col);
             const inv = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
@@ -1487,7 +1517,7 @@ window.serverdown = function(code) {
     }
 
     if (dialogParts.length > 0) {
-        const bodyHtml = dialogParts.join('').replace(/<br>$/, '');
+        const bodyHtml = dialogParts.join('').replace(/ +$/, '');
         const html = `<div style="padding:10px 14px; text-align:center; font-family:var(--font-face,monospace); line-height:1.5;">${bodyHtml}</div>`;
         if (typeof setPopForce === 'function') setPopForce('hidden');
         if (typeof pop === 'function') pop(html, getMapPopupPos());

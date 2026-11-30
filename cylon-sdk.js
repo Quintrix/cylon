@@ -140,7 +140,7 @@ window.CylonPrefill = function(cmdStr) {
 };
 
 // ========================================================================
-// 1. INPUT INTERCEPTION (Extensible HTML Input & Textarea Registry)
+// 1. INPUT INTERCEPTION (Extensible HTML Input & Mirrored Textarea)
 // ========================================================================
 const INPUT_TYPES = {
     // Text-entry types routed through Cylon's proxy keyboard/taskbar
@@ -152,7 +152,7 @@ const INPUT_TYPES = {
     search:           { handler: 'proxy',  mask: false, multiline: false },
     number:           { handler: 'proxy',  mask: false, multiline: false },
 
-    // Date/time & specialized pickers (kept native until custom Cylon pickers are added)
+    // Date/time & specialized pickers
     date:             { handler: 'native' },
     time:             { handler: 'native' },
     'datetime-local': { handler: 'native' },
@@ -196,6 +196,428 @@ let autoIdCounter = 0;
 let trackedEl = null;
 let resizeObs = null;
 let lastFocusedEl = null;
+let activeMirrorState = null;
+
+const mirrorStates = new WeakMap();
+
+function injectTextareaMirrorStyles() {
+    if (document.getElementById('qandy-sdk-ta-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'qandy-sdk-ta-styles';
+    style.textContent = `
+        @keyframes qandyTaBlink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+        .qandy-ta-mirror {
+            position: absolute;
+            pointer-events: none;
+            overflow: hidden;
+            box-sizing: border-box;
+            z-index: 0;
+        }
+        .qandy-ta-mirror-inner {
+            box-sizing: border-box;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            margin: 0;
+        }
+        .qandy-ta-cursor-bar {
+            position: relative;
+            display: inline;
+        }
+        .qandy-ta-cursor-bar::after {
+            content: '';
+            position: absolute;
+            left: -1px;
+            top: 0.05em;
+            bottom: 0.05em;
+            width: 2px;
+            background-color: currentColor;
+            animation: qandyTaBlink 1s infinite;
+        }
+        .qandy-ta-cursor-block {
+            display: inline;
+            animation: qandyTaBlink 1s infinite;
+        }
+        .qandy-ta-preview {
+            outline: 1px solid currentColor;
+            background-color: rgba(0, 255, 0, 0.18);
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+}
+
+// Keep mirror text synced if app code assigns textarea.value programmatically while active
+const taValueDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+if (taValueDesc && taValueDesc.get && taValueDesc.set) {
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'value', {
+        configurable: true,
+        get() { return taValueDesc.get.call(this); },
+        set(val) {
+            taValueDesc.set.call(this, val);
+            const st = mirrorStates.get(this);
+            if (st && st.active) {
+                st.cursorPos = Math.min(st.cursorPos, String(val).length);
+                if (st.selAnchor !== null) st.selAnchor = Math.min(st.selAnchor, String(val).length);
+                renderTextareaMirror(this, st);
+            }
+        }
+    });
+}
+
+function getOrCreateMirrorState(ta) {
+    let st = mirrorStates.get(ta);
+    if (!st) {
+        const mirror = document.createElement('div');
+        mirror.className = 'qandy-ta-mirror';
+        mirror.style.display = 'none';
+
+        const mirrorInner = document.createElement('div');
+        mirrorInner.className = 'qandy-ta-mirror-inner';
+        mirror.appendChild(mirrorInner);
+
+        st = {
+            ta,
+            mirror,
+            mirrorInner,
+            active: false,
+            cursorPos: ta.value.length,
+            selAnchor: null,
+            insertMode: true,
+            previewStart: null,
+            previewEnd: null,
+            savedInline: null,
+            origComputed: null,
+            scrollBound: false
+        };
+        mirrorStates.set(ta, st);
+    }
+    return st;
+}
+
+function syncMirrorGeometry(ta, st) {
+    if (!st || !st.active || !ta.isConnected) return;
+
+    const saved = st.savedInline;
+    // Temporarily restore color/background only if we need fresh computed colors
+    const cs = getComputedStyle(ta);
+    const parent = ta.parentElement;
+    if (parent && getComputedStyle(parent).position === 'static') {
+        parent.style.position = 'relative';
+    }
+    if (st.mirror.parentNode !== parent) {
+        parent.insertBefore(st.mirror, ta);
+    }
+
+    const m = st.mirror;
+    const inner = st.mirrorInner;
+
+    m.style.left = ta.offsetLeft + 'px';
+    m.style.top = ta.offsetTop + 'px';
+    m.style.width = ta.offsetWidth + 'px';
+    m.style.height = ta.offsetHeight + 'px';
+    m.style.borderStyle = 'solid';
+    m.style.borderColor = 'transparent';
+    m.style.borderTopWidth = cs.borderTopWidth;
+    m.style.borderRightWidth = cs.borderRightWidth;
+    m.style.borderBottomWidth = cs.borderBottomWidth;
+    m.style.borderLeftWidth = cs.borderLeftWidth;
+    m.style.borderRadius = cs.borderRadius;
+
+    if (st.origComputed) {
+        m.style.backgroundColor = st.origComputed.backgroundColor;
+        m.style.backgroundImage = st.origComputed.backgroundImage;
+        inner.style.color = st.origComputed.color;
+    }
+
+    inner.style.width = ta.clientWidth + 'px';
+    inner.style.paddingTop = cs.paddingTop;
+    inner.style.paddingRight = cs.paddingRight;
+    inner.style.paddingBottom = cs.paddingBottom;
+    inner.style.paddingLeft = cs.paddingLeft;
+    inner.style.fontFamily = cs.fontFamily;
+    inner.style.fontSize = cs.fontSize;
+    inner.style.fontWeight = cs.fontWeight;
+    inner.style.fontStyle = cs.fontStyle;
+    inner.style.lineHeight = cs.lineHeight;
+    inner.style.letterSpacing = cs.letterSpacing;
+    inner.style.wordSpacing = cs.wordSpacing;
+    inner.style.textAlign = cs.textAlign;
+    inner.style.textIndent = cs.textIndent;
+    inner.style.tabSize = cs.tabSize;
+
+    m.scrollTop = ta.scrollTop;
+    m.scrollLeft = ta.scrollLeft;
+}
+
+function renderTextareaMirror(ta, st) {
+    if (!st || !st.active) return;
+
+    const text = ta.value || '';
+    const inner = st.mirrorInner;
+    inner.innerHTML = '';
+
+    const fgColor = (st.origComputed && st.origComputed.color) || 'var(--input-fg, var(--fg-color, #0f0))';
+    const bgColor = (st.origComputed && st.origComputed.backgroundColor && st.origComputed.backgroundColor !== 'rgba(0, 0, 0, 0)')
+        ? st.origComputed.backgroundColor
+        : 'var(--input-bg, var(--bg-color, #000))';
+
+    const cur = Math.max(0, Math.min(text.length, st.cursorPos));
+    const hasSel = (st.selAnchor !== null && st.selAnchor !== cur);
+    const selStart = hasSel ? Math.min(st.selAnchor, cur) : null;
+    const selEnd = hasSel ? Math.max(st.selAnchor, cur) : null;
+
+    const hasPrev = (st.previewStart !== null && st.previewEnd !== null && st.previewEnd > st.previewStart);
+    const pStart = hasPrev ? Math.max(0, Math.min(text.length, st.previewStart)) : null;
+    const pEnd = hasPrev ? Math.max(0, Math.min(text.length, st.previewEnd)) : null;
+
+    function appendPlain(str, cls, styleObj) {
+        if (!str) return;
+        if (!cls && !styleObj) {
+            inner.appendChild(document.createTextNode(str));
+            return;
+        }
+        const span = document.createElement('span');
+        if (cls) span.className = cls;
+        if (styleObj) Object.assign(span.style, styleObj);
+        span.textContent = str;
+        inner.appendChild(span);
+    }
+
+    function appendSegment(str, segStart) {
+        if (!str) return;
+        const segEnd = segStart + str.length;
+
+        // Collect split boundaries within [segStart, segEnd]
+        const cuts = [segStart, segEnd];
+        if (hasSel) {
+            if (selStart > segStart && selStart < segEnd) cuts.push(selStart);
+            if (selEnd > segStart && selEnd < segEnd) cuts.push(selEnd);
+        }
+        if (hasPrev) {
+            if (pStart > segStart && pStart < segEnd) cuts.push(pStart);
+            if (pEnd > segStart && pEnd < segEnd) cuts.push(pEnd);
+        }
+        cuts.sort((a, b) => a - b);
+
+        for (let i = 0; i < cuts.length - 1; i++) {
+            const a = cuts[i], b = cuts[i + 1];
+            if (a === b) continue;
+            const sub = str.slice(a - segStart, b - segStart);
+            const inSel = hasSel && a >= selStart && b <= selEnd;
+            const inPrev = hasPrev && a >= pStart && b <= pEnd;
+
+            if (inSel) {
+                appendPlain(sub, 'qandy-ta-selected', { backgroundColor: fgColor, color: bgColor });
+            } else if (inPrev) {
+                appendPlain(sub, 'qandy-ta-preview', null);
+            } else {
+                appendPlain(sub, null, null);
+            }
+        }
+    }
+
+    if (hasSel) {
+        appendSegment(text, 0);
+    } else {
+        appendSegment(text.slice(0, cur), 0);
+
+        if (st.insertMode) {
+            const bar = document.createElement('span');
+            bar.className = 'qandy-ta-cursor-bar';
+            bar.setAttribute('data-qandy-synthetic', '1');
+            bar.textContent = '\u200B';
+            inner.appendChild(bar);
+            appendSegment(text.slice(cur), cur);
+        } else {
+            const atChar = text.slice(cur, cur + 1);
+            const block = document.createElement('span');
+            block.className = 'qandy-ta-cursor-block';
+            block.style.backgroundColor = fgColor;
+            block.style.color = bgColor;
+
+            if (atChar === '' || atChar === '\n') {
+                block.setAttribute('data-qandy-synthetic', '1');
+                block.textContent = '\u00A0';
+                inner.appendChild(block);
+                appendSegment(text.slice(cur), cur);
+            } else {
+                block.textContent = atChar;
+                inner.appendChild(block);
+                appendSegment(text.slice(cur + 1), cur + 1);
+            }
+        }
+    }
+
+    // Trailing zero-width space guarantees trailing newlines get proper line height
+    const tail = document.createElement('span');
+    tail.setAttribute('data-qandy-synthetic', '1');
+    tail.textContent = '\u200B';
+    inner.appendChild(tail);
+}
+
+function scrollMirrorCursorIntoView(ta, st) {
+    if (!st || !st.active) return;
+    const caretEl = st.mirrorInner.querySelector('.qandy-ta-cursor-bar, .qandy-ta-cursor-block, .qandy-ta-selected');
+    if (caretEl) {
+        const cs = getComputedStyle(ta);
+        const padTop = parseFloat(cs.paddingTop) || 0;
+        const padBottom = parseFloat(cs.paddingBottom) || 0;
+        const caretTop = caretEl.offsetTop;
+        const caretBottom = caretTop + (caretEl.offsetHeight || parseFloat(cs.lineHeight) || 18);
+        if (caretTop < ta.scrollTop + padTop) {
+            ta.scrollTop = Math.max(0, caretTop - padTop);
+        } else if (caretBottom > ta.scrollTop + ta.clientHeight - padBottom) {
+            ta.scrollTop = Math.max(0, caretBottom - ta.clientHeight + padBottom);
+        }
+    }
+    st.mirror.scrollTop = ta.scrollTop;
+    st.mirror.scrollLeft = ta.scrollLeft;
+}
+
+function activateMirror(ta) {
+    injectTextareaMirrorStyles();
+    const st = getOrCreateMirrorState(ta);
+
+    if (activeMirrorState && activeMirrorState !== st) {
+        deactivateMirror(activeMirrorState.ta);
+    }
+
+    if (!st.active) {
+        const cs = getComputedStyle(ta);
+        st.savedInline = {
+            color: ta.style.color,
+            backgroundColor: ta.style.backgroundColor,
+            backgroundImage: ta.style.backgroundImage,
+            caretColor: ta.style.caretColor,
+            position: ta.style.position,
+            zIndex: ta.style.zIndex
+        };
+        st.origComputed = {
+            color: cs.color,
+            backgroundColor: cs.backgroundColor,
+            backgroundImage: cs.backgroundImage
+        };
+
+        st.active = true;
+        st.mirror.style.display = 'block';
+        syncMirrorGeometry(ta, st);
+
+        ta.style.position = 'relative';
+        ta.style.zIndex = '1';
+        ta.style.backgroundColor = 'transparent';
+        ta.style.backgroundImage = 'none';
+        ta.style.color = 'transparent';
+        ta.style.caretColor = 'transparent';
+
+        if (!st.scrollBound) {
+            ta.addEventListener('scroll', () => {
+                if (st.active) {
+                    st.mirror.scrollTop = ta.scrollTop;
+                    st.mirror.scrollLeft = ta.scrollLeft;
+                }
+            });
+            st.scrollBound = true;
+        }
+    }
+
+    activeMirrorState = st;
+    renderTextareaMirror(ta, st);
+    return st;
+}
+
+function deactivateMirror(ta) {
+    const st = mirrorStates.get(ta);
+    if (!st || !st.active) return;
+
+    st.active = false;
+    st.previewStart = null;
+    st.previewEnd = null;
+    st.mirror.style.display = 'none';
+
+    if (st.savedInline) {
+        ta.style.color = st.savedInline.color;
+        ta.style.backgroundColor = st.savedInline.backgroundColor;
+        ta.style.backgroundImage = st.savedInline.backgroundImage;
+        ta.style.caretColor = st.savedInline.caretColor;
+        ta.style.position = st.savedInline.position;
+        ta.style.zIndex = st.savedInline.zIndex;
+        st.savedInline = null;
+    }
+
+    if (activeMirrorState === st) activeMirrorState = null;
+}
+
+function refreshMirrorColors(ta) {
+    const st = mirrorStates.get(ta);
+    if (!st || !st.active) return;
+
+    const saved = st.savedInline || {
+        color: '', backgroundColor: '', backgroundImage: '',
+        caretColor: '', position: '', zIndex: ''
+    };
+    ta.style.color = saved.color;
+    ta.style.backgroundColor = saved.backgroundColor;
+    ta.style.backgroundImage = saved.backgroundImage;
+
+    const cs = getComputedStyle(ta);
+    st.origComputed = {
+        color: cs.color,
+        backgroundColor: cs.backgroundColor,
+        backgroundImage: cs.backgroundImage
+    };
+
+    ta.style.backgroundColor = 'transparent';
+    ta.style.backgroundImage = 'none';
+    ta.style.color = 'transparent';
+
+    syncMirrorGeometry(ta, st);
+    renderTextareaMirror(ta, st);
+}
+
+function computeTextOffsetInMirror(root, targetNode, nodeOffset) {
+    let total = 0;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+        const parentEl = node.parentElement;
+        const isSynthetic = !!(parentEl && parentEl.closest('[data-qandy-synthetic="1"]'));
+        if (node === targetNode) {
+            return total + (isSynthetic ? 0 : Math.min(nodeOffset, node.textContent.length));
+        }
+        if (!isSynthetic) {
+            total += node.textContent.length;
+        }
+    }
+    return total;
+}
+
+function getCharIndexFromPoint(ta, st, clientX, clientY) {
+    const inner = st.mirrorInner;
+    const prevPE = ta.style.pointerEvents;
+    ta.style.pointerEvents = 'none';
+    let idx = null;
+    try {
+        if (document.caretPositionFromPoint) {
+            const pos = document.caretPositionFromPoint(clientX, clientY);
+            if (pos && inner.contains(pos.offsetNode)) {
+                idx = (pos.offsetNode === inner)
+                    ? (ta.value || '').length
+                    : computeTextOffsetInMirror(inner, pos.offsetNode, pos.offset);
+            }
+        } else if (document.caretRangeFromPoint) {
+            const range = document.caretRangeFromPoint(clientX, clientY);
+            if (range && inner.contains(range.startContainer)) {
+                idx = (range.startContainer === inner)
+                    ? (ta.value || '').length
+                    : computeTextOffsetInMirror(inner, range.startContainer, range.startOffset);
+            }
+        }
+    } finally {
+        ta.style.pointerEvents = prevPE;
+    }
+    if (idx === null) idx = (ta.value || '').length;
+    return Math.max(0, Math.min((ta.value || '').length, idx));
+}
 
 function isElementVisible(el) {
     if (!el || !el.isConnected) return false;
@@ -217,12 +639,35 @@ function rectOf(el) {
     return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
 }
 
+function metricsOf(el) {
+    const cs = getComputedStyle(el);
+    return {
+        width: el.clientWidth,
+        paddingTop: cs.paddingTop,
+        paddingRight: cs.paddingRight,
+        paddingBottom: cs.paddingBottom,
+        paddingLeft: cs.paddingLeft,
+        fontFamily: cs.fontFamily,
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        fontStyle: cs.fontStyle,
+        lineHeight: cs.lineHeight,
+        letterSpacing: cs.letterSpacing,
+        wordSpacing: cs.wordSpacing
+    };
+}
+
 function reportRect(el) {
     if (!el || !el.isConnected) return;
+    if (el.tagName === 'TEXTAREA') {
+        const st = mirrorStates.get(el);
+        if (st && st.active) syncMirrorGeometry(el, st);
+    }
     window.parent.postMessage({
         type: 'QANDY_INPUT_RECT',
         id: el.id,
-        rect: rectOf(el)
+        rect: rectOf(el),
+        metrics: el.tagName === 'TEXTAREA' ? metricsOf(el) : null
     }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
 }
 
@@ -242,6 +687,7 @@ function stopTracking() {
 }
 
 function getFieldLabel(el) {
+    if (el.dataset && el.dataset.label) return el.dataset.label;
     if (el.placeholder) return el.placeholder;
     if (el.title) return el.title;
     if (el.name) return el.name;
@@ -249,7 +695,7 @@ function getFieldLabel(el) {
     return el.tagName === 'TEXTAREA' ? 'TEXT' : 'INPUT';
 }
 
-function activateProxyInput(el) {
+function activateProxyInput(el, clientX, clientY) {
     const spec = getInputSpec(el);
     if (!spec || spec.handler !== 'proxy') return false;
 
@@ -267,6 +713,29 @@ function activateProxyInput(el) {
     let maxLen = el.hasAttribute('maxlength') ? parseInt(el.getAttribute('maxlength'), 10) : null;
     if (Number.isNaN(maxLen)) maxLen = null;
 
+    let initialCursor = (el.value || '').length;
+    if (spec.multiline) {
+        const wasActive = !!(mirrorStates.get(el) && mirrorStates.get(el).active);
+        const st = activateMirror(el);
+        if (typeof clientX === 'number' && typeof clientY === 'number') {
+            initialCursor = getCharIndexFromPoint(el, st, clientX, clientY);
+        }
+        st.cursorPos = initialCursor;
+        st.selAnchor = null;
+        renderTextareaMirror(el, st);
+
+        // If already actively editing this same textarea, just move cursor without re-triggering keyboard open
+        if (wasActive && trackedEl === el) {
+            window.parent.postMessage({
+                type: 'QANDY_SET_CURSOR',
+                id: el.id,
+                cursorPos: initialCursor,
+                selAnchor: null
+            }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+            return true;
+        }
+    }
+
     window.parent.postMessage({
         type: 'QANDY_REQ_INPUT',
         id: el.id,
@@ -276,12 +745,17 @@ function activateProxyInput(el) {
         isMultiline: spec.multiline,
         label: getFieldLabel(el),
         rect: rectOf(el),
-        maxLength: maxLen
+        metrics: spec.multiline ? metricsOf(el) : null,
+        maxLength: maxLen,
+        cursorPos: initialCursor,
+        selAnchor: null
     }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
 
     trackElement(el);
     return true;
 }
+
+let pendingTouchTap = null;
 
 function handleInputTap(e) {
     const el = e.target;
@@ -290,9 +764,36 @@ function handleInputTap(e) {
     if (spec && spec.handler === 'proxy') {
         el.setAttribute('inputmode', 'none');
 
-        if (e.type === 'pointerdown' || (e.type === 'mousedown' && e.pointerType === undefined) || e.type === 'touchstart') {
+        if (e.type === 'touchstart') {
             e.preventDefault();
-            activateProxyInput(el);
+            if (typeof window.PointerEvent === 'undefined') {
+                activateProxyInput(el, e.touches[0] && e.touches[0].clientX, e.touches[0] && e.touches[0].clientY);
+            }
+            return;
+        }
+
+        if (e.type === 'mousedown') {
+            e.preventDefault();
+            if (typeof window.PointerEvent === 'undefined') {
+                activateProxyInput(el, e.clientX, e.clientY);
+            }
+            return;
+        }
+
+        if (e.type === 'pointerdown') {
+            e.preventDefault();
+            if (e.pointerType === 'touch' && spec.multiline) {
+                pendingTouchTap = {
+                    el,
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    startScrollTop: el.scrollTop,
+                    moved: false
+                };
+            } else {
+                activateProxyInput(el, e.clientX, e.clientY);
+            }
         }
     } else if (e.type === 'pointerdown') {
         const focusable = el && el.closest ? el.closest(FOCUS_SELECTOR) : null;
@@ -307,6 +808,35 @@ document.addEventListener('pointerdown', handleInputTap, { capture: true, passiv
 document.addEventListener('mousedown', handleInputTap, { capture: true, passive: false });
 document.addEventListener('touchstart', handleInputTap, { capture: true, passive: false });
 
+document.addEventListener('pointermove', (e) => {
+    if (!pendingTouchTap || e.pointerId !== pendingTouchTap.pointerId) return;
+    const dx = e.clientX - pendingTouchTap.startX;
+    const dy = e.clientY - pendingTouchTap.startY;
+    if (!pendingTouchTap.moved && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        pendingTouchTap.moved = true;
+    }
+    if (pendingTouchTap.moved) {
+        pendingTouchTap.el.scrollTop = pendingTouchTap.startScrollTop - dy;
+        const st = mirrorStates.get(pendingTouchTap.el);
+        if (st && st.active) st.mirror.scrollTop = pendingTouchTap.el.scrollTop;
+    }
+}, { capture: true });
+
+document.addEventListener('pointerup', (e) => {
+    if (!pendingTouchTap || e.pointerId !== pendingTouchTap.pointerId) return;
+    const tap = pendingTouchTap;
+    pendingTouchTap = null;
+    if (!tap.moved) {
+        activateProxyInput(tap.el, e.clientX, e.clientY);
+    }
+}, { capture: true });
+
+document.addEventListener('pointercancel', (e) => {
+    if (pendingTouchTap && e.pointerId === pendingTouchTap.pointerId) {
+        pendingTouchTap = null;
+    }
+}, { capture: true });
+
 window.addEventListener('message', (e) => {
     if (window.location.origin !== "null" && e.origin !== window.location.origin) return;
     if (e.source !== window && e.source !== window.parent) return;
@@ -314,6 +844,9 @@ window.addEventListener('message', (e) => {
 
     if (e.data.type === 'QANDY_UPDATE_COLORS' && e.data.colors) {
         window.CylonSDK.applyColors(e.data.colors);
+        if (activeMirrorState && activeMirrorState.active) {
+            refreshMirrorColors(activeMirrorState.ta);
+        }
     }
 
     if (e.data.type === 'QANDY_VKEY') {
@@ -383,8 +916,29 @@ window.addEventListener('message', (e) => {
     if (e.data.type === 'QANDY_UPDATE_INPUT' || e.data.type === 'QANDY_COMMIT_INPUT') {
         const el = document.getElementById(e.data.id);
         if (el) {
-            el.value = e.data.value;
-            el.dispatchEvent(new Event('input', { bubbles: true }));
+            const valueChanged = (el.value !== e.data.value);
+            if (valueChanged) {
+                if (el.tagName === 'TEXTAREA' && taValueDesc && taValueDesc.set) {
+                    taValueDesc.set.call(el, e.data.value);
+                } else {
+                    el.value = e.data.value;
+                }
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            if (el.tagName === 'TEXTAREA') {
+                const st = mirrorStates.get(el);
+                if (e.data.type === 'QANDY_COMMIT_INPUT') {
+                    deactivateMirror(el);
+                } else {
+                    const activeSt = st && st.active ? st : activateMirror(el);
+                    if (typeof e.data.cursorPos === 'number') activeSt.cursorPos = e.data.cursorPos;
+                    activeSt.selAnchor = (typeof e.data.selAnchor === 'number') ? e.data.selAnchor : null;
+                    if (typeof e.data.insertMode === 'boolean') activeSt.insertMode = e.data.insertMode;
+                    renderTextareaMirror(el, activeSt);
+                    scrollMirrorCursorIntoView(el, activeSt);
+                }
+            }
 
             if (e.data.type === 'QANDY_COMMIT_INPUT') {
                 lastFocusedEl = el;
@@ -409,6 +963,18 @@ window.CylonSDK = window.CylonSDK || {};
 window.CylonSDK.focusInput = activateProxyInput;
 window.CylonSDK.apps = {};
 window.CylonSDK.INPUT_TYPES = INPUT_TYPES;
+
+window.CylonSDK.setPreviewSelection = function(el, startIdx, endIdx) {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    const st = mirrorStates.get(el);
+    if (st && st.active) {
+        st.previewStart = (typeof startIdx === 'number') ? startIdx : null;
+        st.previewEnd = (typeof endIdx === 'number') ? endIdx : null;
+        renderTextareaMirror(el, st);
+    } else if (document.activeElement === el && typeof startIdx === 'number' && typeof endIdx === 'number') {
+        el.setSelectionRange(startIdx, endIdx);
+    }
+};
 
 /**
  * Sync ALL Theme CSS Variables from the Parent OS

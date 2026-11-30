@@ -2032,7 +2032,9 @@ window.CylonGFX = {
                 break;
             }
 
+            case 'view':
             case 'edit': {
+                let isViewOnly = (cmd === 'view');
                 let dos = this.getDOS();
                 let zStr = this.encodeZ(window.playerZ, this.gfxZBase || 10);
                 let trimmedEdit = dataStr.trim();
@@ -2041,12 +2043,12 @@ window.CylonGFX = {
                 let newCode = editMatch ? editMatch[2] : undefined;
 
                 if (objId && !/^[A-Z][A-Za-z0-9_()[\]{}^,:;+\-=%@]$/.test(objId)) {
-                    this.printTerminal('Usage: gfx edit <2-char id> [punchcode|null]');
+                    this.printTerminal(`Usage: gfx ${cmd} <2-char id>${isViewOnly ? '' : ' [punchcode|null]'}`);
                     break;
                 }
 
                 // --- REMOTE QANDYLAND MODE ---
-                if (window.remoteQandylandUrl) {
+                if (!isViewOnly && window.remoteQandylandUrl) {
                     if (!window.cylonGfxSession) {
                         this.printTerminal('Error: [.4]Not connected/logged in to server.[.]');
                         break;
@@ -2068,11 +2070,13 @@ window.CylonGFX = {
                         }
                     }
 
+
+
                     // Inline edit: gfx edit <id> <punchcode|null>
                     if (newCode !== undefined) {
                         let res = await this.sendRemoteGfxCommand('code ' + objId + ' ' + newCode);
                         if (res && res.ok && dos && res.sector && res.filename) {
-                            let cacheDrive = window.desktopDrive || this.currentPath.split(':')[0];
+                            let cacheDrive = window.desktopDrive || this.currentPath.split(':')[0] || 'queville';
                             try {
                                 await dos.save(`${cacheDrive}:/w/${res.sector}/${res.filename}`, newCode === 'null' ? '' : newCode);
                             } catch (e) {}
@@ -2161,14 +2165,18 @@ window.CylonGFX = {
 
                 let fullPath = `${localDir}/${matches[0]}`;
 
-                if (newCode !== undefined) {
+                if (!isViewOnly && newCode !== undefined) {
                     let saveVal = (newCode === 'null') ? '' : newCode;
                     await dos.save(fullPath, saveVal);
                     this.printTerminal('Updated punch code for ' + fullPath);
                     break;
                 }
 
-                await dos.save('cylon:/a/gfxEditTarget', fullPath);
+                let targetValue = isViewOnly
+                    ? JSON.stringify({ mode: 'readonly', path: fullPath })
+                    : fullPath;
+
+                await dos.save('cylon:/a/gfxEditTarget', targetValue);
                 if (typeof window.CylonCommand === 'function') {
                     await window.CylonCommand('cylon-gfx-compiler.htm');
                 } else if (window.parent && typeof window.parent.PageOpen === 'function') {
