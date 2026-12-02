@@ -944,6 +944,7 @@ async function handleCylonCommand(line) {
 
         case 'save':
         case 'write':
+          if (typeof global.applyThemeFromAlpha === 'function' && /(^|\/)a\//i.test(args[0])) await global.applyThemeFromAlpha();
           if (args.length < 2) return { handled: true, output: usage('save <file> <text>') };
           await dos.save(args[0], args.slice(1).join(' '));
           return { handled: true, output: 'File saved.' };

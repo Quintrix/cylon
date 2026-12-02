@@ -640,18 +640,11 @@ async function mount(source, name, options) {
       if (utf8len(rawText) > MAX_ROM_BYTES) {
         throw new Error('image too large (' + formatSize(utf8len(rawText)) + ')');
       }
-      if (rawText.trim().charAt(0) === '{') {
-        var impRes = importDriveData(driveName, rawText, 'system', { mode: 'replace' });
-        if (!impRes.success) throw new Error(impRes.error);
-      } else {
-        if (typeof _bigbangFn !== 'function') {
-          throw new Error('bigbang loader not initialized for legacy .gfx file');
-        }
-        var bbRes = _bigbangFn(driveName, rest, 'system', rawText);
-        if (!bbRes || !bbRes.success) {
-          throw new Error((bbRes && bbRes.error) || 'failed to initialize world from ' + rest);
-        }
+      if (rawText.trim().charAt(0) !== '{') {
+        throw new Error('invalid archive format in ' + rest + ': JSON required');
       }
+      var impRes = importDriveData(driveName, rawText, 'system', { mode: 'replace' });
+      if (!impRes.success) throw new Error(impRes.error);
     } else if (kind === 'rom') {
       throw new Error('rom source required (URL, .gfx or .json file)');
     }

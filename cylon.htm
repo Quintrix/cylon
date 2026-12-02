@@ -114,6 +114,7 @@ const LIVECD = Object.freeze(new Set([
     'cylon.htm',
     'cylon.cfg',
     'cylon-theme.htm',
+    'cylon-sdk.js',
     'cylon-desktop.htm',
     'cylon-desktop.gfx',
     'cylon-files.gfx',
@@ -133,6 +134,7 @@ const PAGES = Object.freeze(new Set([
     'cylon-theme.htm',
     'cylon-command.htm',
     'cylon-krystals.htm',
+    'cylon-sdk.js',
     'cylon-files.htm',
     'cylon-desktop.htm',
     'cylon-desktop.gfx',
@@ -153,8 +155,6 @@ const PAGES = Object.freeze(new Set([
     'cylon-queville.gfx',
     'cylon-queville.htm',
     'cylon-queville.b64',
-    'qandyland.js',
-    'qandyland-univac.js',
     'gfx-tileset.htm'
 ]));
 
@@ -1209,23 +1209,24 @@ function loadNext() {
         } else if (e.key === 'Meta' || e.key === 'OS' || e.key === 'Windows') { 
             window.toggleFullKeyboard(); 
             e.preventDefault(); 
-        } else if (e.key === 'Backspace') { window.press({id: 'back'}); e.preventDefault(); }
-        else if (e.key === 'Enter') { window.press({id: 'enter'}); e.preventDefault(); }
-        else if (e.key === 'ArrowUp') { window.press({id: 'up'}); e.preventDefault(); }
-        else if (e.key === 'ArrowDown') { window.press({id: 'down'}); e.preventDefault(); }
-        else if (e.key === 'ArrowLeft') { window.press({id: 'left', shift: e.shiftKey}); e.preventDefault(); }
-        else if (e.key === 'ArrowRight') { window.press({id: 'right', shift: e.shiftKey}); e.preventDefault(); }
-        else if (e.key === 'Home') { window.press({id: 'home', shift: e.shiftKey}); e.preventDefault(); }
-        else if (e.key === 'End') { window.press({id: 'end', shift: e.shiftKey}); e.preventDefault(); }
-        else if (e.key === 'Insert') { window.press({id: 'ins', shift: e.shiftKey}); e.preventDefault(); }
-        else if (e.key === 'Delete') { window.press({id: 'del', shift: e.shiftKey}); e.preventDefault(); }
+        } else if (e.key === 'Backspace') { window.press({id: 'back', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'Enter') { window.press({id: 'enter', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'ArrowUp') { window.press({id: 'up', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'ArrowDown') { window.press({id: 'down', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'ArrowLeft') { window.press({id: 'left', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'ArrowRight') { window.press({id: 'right', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'Home') { window.press({id: 'home', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'End') { window.press({id: 'end', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'PageUp') { window.press({id: 'pgup', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'PageDown') { window.press({id: 'pgdn', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'Insert') { window.press({id: 'ins', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
+        else if (e.key === 'Delete') { window.press({id: 'del', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
         else if (e.key === 'Tab') {
             e.preventDefault();
-            if (window.toggleAppFocus) window.toggleAppFocus();
+            window.press({id: 'tab', shift: e.shiftKey, ctrl: e.ctrlKey});
         }
         else if (e.key === '`' || e.key === '~') {
             e.preventDefault();
-            //window.toggleFullKeyboard();
             if (window.cycleActivePage) window.cycleActivePage(); 
         } else if (e.key === 'Escape') {
             e.preventDefault();
@@ -1242,6 +1243,9 @@ function loadNext() {
                     return;
                 }
                 if (['c', 'x', 'v', 'a'].includes(k)) return;
+                if (!e.altKey) return; // Don't insert stray characters for Ctrl+<key> browser shortcuts
+            } else if (e.altKey) {
+                return;
             }
             window.press({char: e.key});
             e.preventDefault();
@@ -1269,6 +1273,18 @@ function loadNext() {
             window.updateKeyLabels();
         }
     });
+    
+    window.addEventListener('blur', function() {
+        if (!window.setModifier) return;
+        window.setModifier('shift', 'physical-shift', false);
+        window.setModifier('ctrl', 'physical-ctrl', false);
+        window.setModifier('alt', 'physical-alt', false);
+        ['lshift', 'rshift', 'lctrl', 'rctrl', 'lalt', 'ralt'].forEach(function(id) {
+            window.setKeyVisual(id, 'active', false);
+        });
+        window.updateKeyLabels();
+    });
+
 }
 
 // ============================================================================

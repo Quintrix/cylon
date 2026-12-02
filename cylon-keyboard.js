@@ -318,6 +318,9 @@ function keyboard() {
         cursorPos = Math.max(0, Math.min(inputBuffer.length, lineStart + idx));
         selAnchor = null;
         renderInputLine();
+        if (osMode === 'app-edit' || osMode === 'app-textarea') {
+            sendProxyInput('QANDY_UPDATE_INPUT');
+        }
     }
 
     function sendProxyInput(type, extra) {
@@ -611,6 +614,34 @@ function keyboard() {
         }
     }
 
+    function prevWordPos(text, pos) {
+        if (pos <= 0) return 0;
+        var i = pos;
+        if (text.charAt(i - 1) === '\n') return i - 1;
+        while (i > 0 && text.charAt(i - 1) !== '\n' && /\s/.test(text.charAt(i - 1))) i--;
+        if (i === 0 || text.charAt(i - 1) === '\n') return i;
+        if (/\w/.test(text.charAt(i - 1))) {
+            while (i > 0 && /\w/.test(text.charAt(i - 1))) i--;
+        } else {
+            while (i > 0 && !/\w|\s/.test(text.charAt(i - 1))) i--;
+        }
+        return i;
+    }
+
+    function nextWordPos(text, pos) {
+        var len = text.length;
+        if (pos >= len) return len;
+        var i = pos;
+        if (text.charAt(i) === '\n') return i + 1;
+        if (/\w/.test(text.charAt(i))) {
+            while (i < len && /\w/.test(text.charAt(i))) i++;
+        } else if (!/\s/.test(text.charAt(i))) {
+            while (i < len && !/\w|\s/.test(text.charAt(i))) i++;
+        }
+        while (i < len && text.charAt(i) !== '\n' && /\s/.test(text.charAt(i))) i++;
+        return i;
+    }
+
     window.press = function(e) {
         if (e && e.toApp && osMode !== 'app' && osMode !== 'app-edit' && osMode !== 'app-textarea') {
             if (document.body.classList.contains('app-mode') && typeof window.setOSMode === 'function') {
@@ -618,12 +649,22 @@ function keyboard() {
             }
         }
 
+        if (window.CylonPopManager && window.CylonPopManager.isMenuOpen &&
+            (e.id === 'up' || e.id === 'down' || e.id === 'enter' || e.id === 'esc')) {
+            if (window.CylonPopManager.handleMenuKey(e.id)) return;
+        }
+
         var shiftHeld = (typeof e.shift !== 'undefined') ? e.shift : !!window.shift;
+        var ctrlHeld  = (typeof e.ctrl  !== 'undefined') ? e.ctrl  : !!window.ctrl;
 
         if (e.id === 'back') {
             if (osMode === 'app') { window.sendVirtualKey('Backspace'); return; }
             if (hasSelection()) { deleteSelection(); }
-            else if (cursorPos > 0) {
+            else if (ctrlHeld && cursorPos > 0) {
+                var backTarget = prevWordPos(inputBuffer, cursorPos);
+                inputBuffer = inputBuffer.slice(0, backTarget) + inputBuffer.slice(cursorPos);
+                cursorPos = backTarget;
+            } else if (cursorPos > 0) {
                 inputBuffer = inputBuffer.slice(0, cursorPos - 1) + inputBuffer.slice(cursorPos);
                 cursorPos--;
             }
@@ -632,22 +673,23 @@ function keyboard() {
             if (hasSelection()) {
                 let r = selRange();
                 let selected = inputBuffer.slice(r[0], r[1]);
-                clipboard = selected; // Maintain internal fallback memory
-                
+                clipboard = selected;
+
                 if (shiftHeld) {
-                    // Virtual Cut: Write to OS Clipboard
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         navigator.clipboard.writeText(selected).catch(err => console.warn("Clipboard write blocked:", err));
                     }
                 }
                 deleteSelection();
+            } else if (ctrlHeld && cursorPos < inputBuffer.length) {
+                var delTarget = nextWordPos(inputBuffer, cursorPos);
+                inputBuffer = inputBuffer.slice(0, cursorPos) + inputBuffer.slice(delTarget);
             } else if (cursorPos < inputBuffer.length) {
                 inputBuffer = inputBuffer.slice(0, cursorPos) + inputBuffer.slice(cursorPos + 1);
             }
         } else if (e.id === 'ins') {
             if (osMode === 'app') { window.sendVirtualKey('Insert'); return; }
             if (shiftHeld) {
-                // Virtual Paste: Read from OS Clipboard asynchronously
                 if (navigator.clipboard && navigator.clipboard.readText) {
                     navigator.clipboard.readText().then(text => {
                         if (text && window.pasteText) window.pasteText(text);
@@ -660,25 +702,57 @@ function keyboard() {
             } else { insertMode = !insertMode; }
         } else if (e.id === 'left') {
             if (osMode === 'app') { window.sendVirtualKey('ArrowLeft'); return; }
-            if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; cursorPos = clampCursor(cursorPos - 1); }
-            else { cursorPos = hasSelection() ? selRange()[0] : clampCursor(cursorPos - 1); selAnchor = null; }
+            if (ctrlHeld) {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; }
+                else { selAnchor = null; }
+                cursorPos = prevWordPos(inputBuffer, cursorPos);
+            } else {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; cursorPos = clampCursor(cursorPos - 1); }
+                else { cursorPos = hasSelection() ? selRange()[0] : clampCursor(cursorPos - 1); selAnchor = null; }
+            }
         } else if (e.id === 'right') {
             if (osMode === 'app') { window.sendVirtualKey('ArrowRight'); return; }
-            if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; cursorPos = clampCursor(cursorPos + 1); }
-            else { cursorPos = hasSelection() ? selRange()[1] : clampCursor(cursorPos + 1); selAnchor = null; }
+            if (ctrlHeld) {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; }
+                else { selAnchor = null; }
+                cursorPos = nextWordPos(inputBuffer, cursorPos);
+            } else {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; cursorPos = clampCursor(cursorPos + 1); }
+                else { cursorPos = hasSelection() ? selRange()[1] : clampCursor(cursorPos + 1); selAnchor = null; }
+            }
         } else if (e.id === 'home') {
             if (osMode === 'app') { window.sendVirtualKey('Home'); return; }
             if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
-            cursorPos = 0;
+            if (osMode === 'app-textarea' && !ctrlHeld) {
+                cursorPos = inputBuffer.lastIndexOf('\n', cursorPos - 1) + 1;
+            } else {
+                cursorPos = 0;
+            }
         } else if (e.id === 'end') {
             if (osMode === 'app') { window.sendVirtualKey('End'); return; }
             if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
-            cursorPos = inputBuffer.length;
+            if (osMode === 'app-textarea' && !ctrlHeld) {
+                var lineEnd = inputBuffer.indexOf('\n', cursorPos);
+                cursorPos = (lineEnd === -1) ? inputBuffer.length : lineEnd;
+            } else {
+                cursorPos = inputBuffer.length;
+            }
         } else if (e.id === 'up') {
             if (osMode === 'app') { window.sendVirtualKey('ArrowUp'); return; }
             if (osMode === 'app-edit') { return; }
-            if (osMode === 'app-textarea') { moveTextareaVertical(-1, shiftHeld); }
-            else {
+            if (osMode === 'app-textarea') {
+                if (ctrlHeld) {
+                    if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
+                    var curStart = inputBuffer.lastIndexOf('\n', cursorPos - 1) + 1;
+                    if (cursorPos > curStart) {
+                        cursorPos = curStart;
+                    } else if (curStart > 0) {
+                        cursorPos = inputBuffer.lastIndexOf('\n', curStart - 2) + 1;
+                    }
+                } else {
+                    moveTextareaVertical(-1, shiftHeld);
+                }
+            } else {
                 navigateHistory(-1);
                 cursorPos = inputBuffer.length;
                 selAnchor = null;
@@ -686,12 +760,46 @@ function keyboard() {
         } else if (e.id === 'down') {
             if (osMode === 'app') { window.sendVirtualKey('ArrowDown'); return; }
             if (osMode === 'app-edit') { return; }
-            if (osMode === 'app-textarea') { moveTextareaVertical(1, shiftHeld); }
-            else {
+            if (osMode === 'app-textarea') {
+                if (ctrlHeld) {
+                    if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
+                    var curEnd = inputBuffer.indexOf('\n', cursorPos);
+                    if (curEnd === -1) curEnd = inputBuffer.length;
+                    if (cursorPos < curEnd) {
+                        cursorPos = curEnd;
+                    } else if (curEnd < inputBuffer.length) {
+                        var nextEnd = inputBuffer.indexOf('\n', curEnd + 1);
+                        cursorPos = (nextEnd === -1) ? inputBuffer.length : nextEnd;
+                    }
+                } else {
+                    moveTextareaVertical(1, shiftHeld);
+                }
+            } else {
                 navigateHistory(1);
                 cursorPos = inputBuffer.length;
                 selAnchor = null;
             }
+        } else if (e.id === 'pgup') {
+            if (osMode === 'app') { window.sendVirtualKey('PageUp'); return; }
+            if (osMode === 'app-textarea') {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
+                for (var pu = 0; pu < 8; pu++) moveTextareaVertical(-1, true);
+                if (!shiftHeld) selAnchor = null;
+            } else {
+                return;
+            }
+        } else if (e.id === 'pgdn') {
+            if (osMode === 'app') { window.sendVirtualKey('PageDown'); return; }
+            if (osMode === 'app-textarea') {
+                if (shiftHeld) { if (selAnchor === null) selAnchor = cursorPos; } else { selAnchor = null; }
+                for (var pd = 0; pd < 8; pd++) moveTextareaVertical(1, true);
+                if (!shiftHeld) selAnchor = null;
+            } else {
+                return;
+            }
+        } else if (e.id && /^f([1-9]|1[0-2])$/.test(e.id)) {
+            if (osMode === 'app') { window.sendVirtualKey(e.id.toUpperCase()); }
+            return;
         } else if (e.id === 'enter') {
             if (osMode === 'app') {
                 if (window.popupActive && document.activeElement &&
@@ -720,7 +828,6 @@ function keyboard() {
                 selAnchor = null;
                 if (window.updatePrompt) window.updatePrompt();
 
-                // Bounce back to standard app control immediately after submitting DOS command
                 if (osMode === 'app-cli') {
                     window.setOSMode('app');
                     var activeFrame = document.querySelector('.page-frame.active');
@@ -734,7 +841,6 @@ function keyboard() {
             else if (typeof window.toggleAppFocus === 'function') window.toggleAppFocus();
             return;
         } else if (e.id === 'esc') {
-            // Collapse proxy input / textarea overlay and keyboard without losing edits
             if (osMode === 'app-textarea' || osMode === 'app-edit') {
                 sendProxyInput('QANDY_COMMIT_INPUT');
                 window.setOSMode('app');
@@ -746,13 +852,11 @@ function keyboard() {
                 return;
             }
 
-            // Priority 1: Hide Virtual Keyboard if open
             if (window.isVirtualKeyboardOpen && window.isVirtualKeyboardOpen()) {
                 window.hideFullKeyboard();
                 return;
             }
 
-            // Priority 2: Close Popup / Shield if active (unless forced visible)
             let shield = document.getElementById('qandy-popup-shield');
             let isMenu = window.CylonPopManager && window.CylonPopManager.isMenuOpen;
             if (shield && shield.style.display !== 'none' && (window.PopForce !== 'visible' || isMenu)) {
@@ -760,7 +864,6 @@ function keyboard() {
                 return;
             }
 
-            // Priority 3: Clear the CLI Input Buffer if it has text
             if ((osMode === 'terminal' || osMode === 'app-cli') && inputBuffer.length > 0) {
                 inputBuffer = "";
                 cursorPos = 0;
@@ -769,9 +872,8 @@ function keyboard() {
                 return;
             }
 
-            // Priority 4: If nothing else to do, pass ESC to the active App
             if (osMode === 'app') { window.sendVirtualKey('Escape'); return; }
-            
+
         } else if (e.char) {
             if (osMode === 'app') {
                 if (e.char === ' ' && window.popupActive && document.activeElement &&
@@ -783,21 +885,60 @@ function keyboard() {
                 window.sendVirtualKey(e.char);
                 return;
             }
-            const ch = filterProxyText(e.char);
-            if (!ch) return;
-            if (hasSelection()) deleteSelection();
+            if (ctrlHeld && !window.alt) {
+                var ck = e.char.toLowerCase();
+                if (ck === 'a') {
+                    selAnchor = 0;
+                    cursorPos = inputBuffer.length;
+                } else if (ck === 'c') {
+                    if (hasSelection()) {
+                        var cr = selRange();
+                        clipboard = inputBuffer.slice(cr[0], cr[1]);
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(clipboard).catch(function(){});
+                        }
+                    }
+                    return;
+                } else if (ck === 'x') {
+                    if (hasSelection()) {
+                        var xr = selRange();
+                        clipboard = inputBuffer.slice(xr[0], xr[1]);
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(clipboard).catch(function(){});
+                        }
+                        deleteSelection();
+                    } else {
+                        return;
+                    }
+                } else if (ck === 'v') {
+                    if (navigator.clipboard && navigator.clipboard.readText) {
+                        navigator.clipboard.readText().then(function(text) {
+                            if (text && window.pasteText) window.pasteText(text);
+                        }).catch(function() {
+                            if (clipboard && window.pasteText) window.pasteText(clipboard);
+                        });
+                    } else if (clipboard && window.pasteText) {
+                        window.pasteText(clipboard);
+                    }
+                    return;
+                } else {
+                    return;
+                }
+            } else {
+                const ch = filterProxyText(e.char);
+                if (!ch) return;
+                if (hasSelection()) deleteSelection();
 
-            let willAddLength = insertMode || cursorPos === inputBuffer.length;
-            if (window.proxyInputMaxLen !== null && typeof window.proxyInputMaxLen !== 'undefined' && willAddLength && inputBuffer.length >= window.proxyInputMaxLen) return;
+                let willAddLength = insertMode || cursorPos === inputBuffer.length;
+                if (window.proxyInputMaxLen !== null && typeof window.proxyInputMaxLen !== 'undefined' && willAddLength && inputBuffer.length >= window.proxyInputMaxLen) return;
 
-            if (insertMode) { inputBuffer = inputBuffer.slice(0, cursorPos) + ch + inputBuffer.slice(cursorPos); }
-            else { inputBuffer = inputBuffer.slice(0, cursorPos) + ch + inputBuffer.slice(cursorPos + 1); }
-            cursorPos++;
+                if (insertMode) { inputBuffer = inputBuffer.slice(0, cursorPos) + ch + inputBuffer.slice(cursorPos); }
+                else { inputBuffer = inputBuffer.slice(0, cursorPos) + ch + inputBuffer.slice(cursorPos + 1); }
+                cursorPos++;
+            }
         }
         renderInputLine();
 
-        // If we are editing an app field, send the updated text immediately 
-        // after every single keystroke, backspace, or deletion.
         if (osMode === 'app-edit' || osMode === 'app-textarea') {
             if (e.id !== 'enter') {
                 sendProxyInput('QANDY_UPDATE_INPUT');

@@ -238,9 +238,13 @@ function injectTextareaMirrorStyles() {
             display: inline;
             animation: qandyTaBlink 1s infinite;
         }
+        .qandy-ta-cursor-anchor {
+            display: inline;
+        }
         .qandy-ta-preview {
             outline: 1px solid currentColor;
-            background-color: rgba(0, 255, 0, 0.18);
+            background-color: rgba(0, 255, 0, 0.22);
+            background-color: color-mix(in srgb, currentColor 28%, transparent);
         }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -255,7 +259,7 @@ if (taValueDesc && taValueDesc.get && taValueDesc.set) {
         set(val) {
             taValueDesc.set.call(this, val);
             const st = mirrorStates.get(this);
-            if (st && st.active) {
+            if (st && (st.active || st.previewActive)) {
                 st.cursorPos = Math.min(st.cursorPos, String(val).length);
                 if (st.selAnchor !== null) st.selAnchor = Math.min(st.selAnchor, String(val).length);
                 renderTextareaMirror(this, st);
@@ -280,6 +284,8 @@ function getOrCreateMirrorState(ta) {
             mirror,
             mirrorInner,
             active: false,
+            previewActive: false,
+            overlayShown: false,
             cursorPos: ta.value.length,
             selAnchor: null,
             insertMode: true,
@@ -295,10 +301,8 @@ function getOrCreateMirrorState(ta) {
 }
 
 function syncMirrorGeometry(ta, st) {
-    if (!st || !st.active || !ta.isConnected) return;
+    if (!st || (!st.active && !st.previewActive) || !ta.isConnected) return;
 
-    const saved = st.savedInline;
-    // Temporarily restore color/background only if we need fresh computed colors
     const cs = getComputedStyle(ta);
     const parent = ta.parentElement;
     if (parent && getComputedStyle(parent).position === 'static') {
@@ -349,8 +353,65 @@ function syncMirrorGeometry(ta, st) {
     m.scrollLeft = ta.scrollLeft;
 }
 
+function showMirrorOverlay(ta, st) {
+    injectTextareaMirrorStyles();
+    if (!st.overlayShown) {
+        const cs = getComputedStyle(ta);
+        st.savedInline = {
+            color: ta.style.color,
+            backgroundColor: ta.style.backgroundColor,
+            backgroundImage: ta.style.backgroundImage,
+            caretColor: ta.style.caretColor,
+            position: ta.style.position,
+            zIndex: ta.style.zIndex
+        };
+        st.origComputed = {
+            color: cs.color,
+            backgroundColor: cs.backgroundColor,
+            backgroundImage: cs.backgroundImage
+        };
+
+        st.overlayShown = true;
+        st.mirror.style.display = 'block';
+
+        ta.style.position = 'relative';
+        ta.style.zIndex = '1';
+        ta.style.backgroundColor = 'transparent';
+        ta.style.backgroundImage = 'none';
+        ta.style.color = 'transparent';
+        ta.style.caretColor = 'transparent';
+
+        if (!st.scrollBound) {
+            ta.addEventListener('scroll', () => {
+                if (st.overlayShown) {
+                    st.mirror.scrollTop = ta.scrollTop;
+                    st.mirror.scrollLeft = ta.scrollLeft;
+                }
+            });
+            st.scrollBound = true;
+        }
+    }
+    syncMirrorGeometry(ta, st);
+}
+
+function hideMirrorOverlay(ta, st) {
+    if (!st.overlayShown) return;
+    st.overlayShown = false;
+    st.mirror.style.display = 'none';
+
+    if (st.savedInline) {
+        ta.style.color = st.savedInline.color;
+        ta.style.backgroundColor = st.savedInline.backgroundColor;
+        ta.style.backgroundImage = st.savedInline.backgroundImage;
+        ta.style.caretColor = st.savedInline.caretColor;
+        ta.style.position = st.savedInline.position;
+        ta.style.zIndex = st.savedInline.zIndex;
+        st.savedInline = null;
+    }
+}
+
 function renderTextareaMirror(ta, st) {
-    if (!st || !st.active) return;
+    if (!st || (!st.active && !st.previewActive)) return;
 
     const text = ta.value || '';
     const inner = st.mirrorInner;
@@ -362,7 +423,7 @@ function renderTextareaMirror(ta, st) {
         : 'var(--input-bg, var(--bg-color, #000))';
 
     const cur = Math.max(0, Math.min(text.length, st.cursorPos));
-    const hasSel = (st.selAnchor !== null && st.selAnchor !== cur);
+    const hasSel = st.active && (st.selAnchor !== null && st.selAnchor !== cur);
     const selStart = hasSel ? Math.min(st.selAnchor, cur) : null;
     const selEnd = hasSel ? Math.max(st.selAnchor, cur) : null;
 
@@ -387,7 +448,6 @@ function renderTextareaMirror(ta, st) {
         if (!str) return;
         const segEnd = segStart + str.length;
 
-        // Collect split boundaries within [segStart, segEnd]
         const cuts = [segStart, segEnd];
         if (hasSel) {
             if (selStart > segStart && selStart < segEnd) cuts.push(selStart);
@@ -416,8 +476,16 @@ function renderTextareaMirror(ta, st) {
         }
     }
 
-    if (hasSel) {
+    if (!st.active) {
         appendSegment(text, 0);
+    } else if (hasSel) {
+        appendSegment(text.slice(0, cur), 0);
+        const anchor = document.createElement('span');
+        anchor.className = 'qandy-ta-cursor-anchor';
+        anchor.setAttribute('data-qandy-synthetic', '1');
+        anchor.textContent = '\u200B';
+        inner.appendChild(anchor);
+        appendSegment(text.slice(cur), cur);
     } else {
         appendSegment(text.slice(0, cur), 0);
 
@@ -448,78 +516,75 @@ function renderTextareaMirror(ta, st) {
         }
     }
 
-    // Trailing zero-width space guarantees trailing newlines get proper line height
     const tail = document.createElement('span');
     tail.setAttribute('data-qandy-synthetic', '1');
     tail.textContent = '\u200B';
     inner.appendChild(tail);
+
+    st.mirror.scrollTop = ta.scrollTop;
+    st.mirror.scrollLeft = ta.scrollLeft;
 }
 
 function scrollMirrorCursorIntoView(ta, st) {
-    if (!st || !st.active) return;
-    const caretEl = st.mirrorInner.querySelector('.qandy-ta-cursor-bar, .qandy-ta-cursor-block, .qandy-ta-selected');
-    if (caretEl) {
-        const cs = getComputedStyle(ta);
-        const padTop = parseFloat(cs.paddingTop) || 0;
-        const padBottom = parseFloat(cs.paddingBottom) || 0;
-        const caretTop = caretEl.offsetTop;
-        const caretBottom = caretTop + (caretEl.offsetHeight || parseFloat(cs.lineHeight) || 18);
-        if (caretTop < ta.scrollTop + padTop) {
-            ta.scrollTop = Math.max(0, caretTop - padTop);
-        } else if (caretBottom > ta.scrollTop + ta.clientHeight - padBottom) {
-            ta.scrollTop = Math.max(0, caretBottom - ta.clientHeight + padBottom);
-        }
+    if (!st || !st.active || !ta.isConnected) return;
+    const cursorEl = st.mirrorInner.querySelector('.qandy-ta-cursor-bar, .qandy-ta-cursor-block, .qandy-ta-cursor-anchor');
+    if (!cursorEl) return;
+
+    st.mirror.scrollTop = ta.scrollTop;
+    st.mirror.scrollLeft = ta.scrollLeft;
+
+    const cs = getComputedStyle(ta);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    const borderTop = parseFloat(cs.borderTopWidth) || 0;
+
+    const mRect = st.mirror.getBoundingClientRect();
+    const cRect = cursorEl.getBoundingClientRect();
+    if (mRect.height === 0) return;
+
+    const lineH = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.25) || 18;
+    const curH = cRect.height > 0 ? cRect.height : lineH;
+    const curTop = (cRect.top - (mRect.top + borderTop)) + st.mirror.scrollTop;
+    const curBottom = curTop + Math.max(curH, lineH * 0.9);
+
+    if (curTop < ta.scrollTop + padTop) {
+        const targetTop = curTop - padTop;
+        ta.scrollTop = targetTop <= 2 ? 0 : targetTop;
+    } else if (curBottom > ta.scrollTop + ta.clientHeight - padBottom) {
+        ta.scrollTop = Math.max(0, curBottom - ta.clientHeight + padBottom);
+    }
+
+    st.mirror.scrollTop = ta.scrollTop;
+    st.mirror.scrollLeft = ta.scrollLeft;
+}
+
+function scrollMirrorPreviewIntoView(ta, st) {
+    if (!st || (!st.active && !st.previewActive)) return;
+    const prevEl = st.mirrorInner.querySelector('.qandy-ta-preview');
+    if (!prevEl) return;
+    const cs = getComputedStyle(ta);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const padBottom = parseFloat(cs.paddingBottom) || 0;
+    const prevTop = prevEl.offsetTop;
+    const prevBottom = prevTop + (prevEl.offsetHeight || parseFloat(cs.lineHeight) || 18);
+    if (prevTop < ta.scrollTop + padTop) {
+        ta.scrollTop = Math.max(0, prevTop - padTop);
+    } else if (prevBottom > ta.scrollTop + ta.clientHeight - padBottom) {
+        ta.scrollTop = Math.max(0, prevBottom - ta.clientHeight + padBottom);
     }
     st.mirror.scrollTop = ta.scrollTop;
     st.mirror.scrollLeft = ta.scrollLeft;
 }
 
 function activateMirror(ta) {
-    injectTextareaMirrorStyles();
     const st = getOrCreateMirrorState(ta);
 
     if (activeMirrorState && activeMirrorState !== st) {
         deactivateMirror(activeMirrorState.ta);
     }
 
-    if (!st.active) {
-        const cs = getComputedStyle(ta);
-        st.savedInline = {
-            color: ta.style.color,
-            backgroundColor: ta.style.backgroundColor,
-            backgroundImage: ta.style.backgroundImage,
-            caretColor: ta.style.caretColor,
-            position: ta.style.position,
-            zIndex: ta.style.zIndex
-        };
-        st.origComputed = {
-            color: cs.color,
-            backgroundColor: cs.backgroundColor,
-            backgroundImage: cs.backgroundImage
-        };
-
-        st.active = true;
-        st.mirror.style.display = 'block';
-        syncMirrorGeometry(ta, st);
-
-        ta.style.position = 'relative';
-        ta.style.zIndex = '1';
-        ta.style.backgroundColor = 'transparent';
-        ta.style.backgroundImage = 'none';
-        ta.style.color = 'transparent';
-        ta.style.caretColor = 'transparent';
-
-        if (!st.scrollBound) {
-            ta.addEventListener('scroll', () => {
-                if (st.active) {
-                    st.mirror.scrollTop = ta.scrollTop;
-                    st.mirror.scrollLeft = ta.scrollLeft;
-                }
-            });
-            st.scrollBound = true;
-        }
-    }
-
+    st.active = true;
+    showMirrorOverlay(ta, st);
     activeMirrorState = st;
     renderTextareaMirror(ta, st);
     return st;
@@ -530,26 +595,20 @@ function deactivateMirror(ta) {
     if (!st || !st.active) return;
 
     st.active = false;
-    st.previewStart = null;
-    st.previewEnd = null;
-    st.mirror.style.display = 'none';
-
-    if (st.savedInline) {
-        ta.style.color = st.savedInline.color;
-        ta.style.backgroundColor = st.savedInline.backgroundColor;
-        ta.style.backgroundImage = st.savedInline.backgroundImage;
-        ta.style.caretColor = st.savedInline.caretColor;
-        ta.style.position = st.savedInline.position;
-        ta.style.zIndex = st.savedInline.zIndex;
-        st.savedInline = null;
-    }
-
     if (activeMirrorState === st) activeMirrorState = null;
+
+    if (st.previewActive) {
+        renderTextareaMirror(ta, st);
+    } else {
+        st.previewStart = null;
+        st.previewEnd = null;
+        hideMirrorOverlay(ta, st);
+    }
 }
 
 function refreshMirrorColors(ta) {
     const st = mirrorStates.get(ta);
-    if (!st || !st.active) return;
+    if (!st || !st.overlayShown) return;
 
     const saved = st.savedInline || {
         color: '', backgroundColor: '', backgroundImage: '',
@@ -591,32 +650,145 @@ function computeTextOffsetInMirror(root, targetNode, nodeOffset) {
     return total;
 }
 
+function findClosestCharIndex(inner, text, clientX, clientY) {
+    if (!text) return 0;
+
+    const nodes = [];
+    let total = 0;
+    const walker = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = walker.nextNode())) {
+        const parentEl = n.parentElement;
+        if (parentEl && parentEl.closest('[data-qandy-synthetic="1"]')) continue;
+        nodes.push({ node: n, start: total, len: n.textContent.length });
+        total += n.textContent.length;
+    }
+    if (nodes.length === 0) return text.length;
+
+    const range = document.createRange();
+    const candidates = [];
+
+    for (let ni = 0; ni < nodes.length; ni++) {
+        const item = nodes[ni];
+        const step = item.len > 96 ? 32 : item.len;
+        for (let off = 0; off < item.len; off += step) {
+            const endOff = Math.min(item.len, off + step);
+            range.setStart(item.node, off);
+            range.setEnd(item.node, endOff);
+            const r = range.getBoundingClientRect();
+            if (r.height === 0 && r.width === 0) continue;
+            const dy = clientY < r.top ? (r.top - clientY) : (clientY > r.bottom ? (clientY - r.bottom) : 0);
+            candidates.push({ item, off, endOff, dy });
+        }
+    }
+
+    if (candidates.length === 0) return text.length;
+
+    let minDy = Infinity;
+    for (let c of candidates) {
+        if (c.dy < minDy) minDy = c.dy;
+    }
+
+    let bestIdx = text.length;
+    let bestScore = Infinity;
+
+    for (let c of candidates) {
+        if (c.dy > minDy + 24) continue;
+        for (let i = c.off; i < c.endOff; i++) {
+            const ch = c.item.node.textContent.charAt(i);
+            range.setStart(c.item.node, i);
+            range.setEnd(c.item.node, i + 1);
+            const r = range.getBoundingClientRect();
+            if (r.height === 0) continue;
+
+            const dy = clientY < r.top ? (r.top - clientY) : (clientY > r.bottom ? (clientY - r.bottom) : 0);
+            if (ch === '\n') {
+                const dx = Math.abs(clientX - r.left);
+                const score = dy * 10000 + dx;
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestIdx = c.item.start + i;
+                }
+            } else {
+                const mid = (r.left + r.right) / 2;
+                const idxChoice = (clientX >= mid) ? (c.item.start + i + 1) : (c.item.start + i);
+                const dx = (clientX >= r.left && clientX <= r.right)
+                    ? 0
+                    : (clientX < r.left ? (r.left - clientX) : (clientX - r.right));
+                const score = dy * 10000 + dx + (clientX >= r.left && clientX <= r.right ? 0 : 0.1);
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestIdx = idxChoice;
+                }
+            }
+        }
+    }
+
+    const tailEl = inner.lastElementChild;
+    if (tailEl && tailEl.getAttribute('data-qandy-synthetic') === '1') {
+        const tr = tailEl.getBoundingClientRect();
+        if (tr.height > 0) {
+            const dy = clientY < tr.top ? (tr.top - clientY) : (clientY > tr.bottom ? (clientY - tr.bottom) : 0);
+            const dx = Math.abs(clientX - tr.left);
+            const score = dy * 10000 + dx;
+            if (score < bestScore) {
+                bestIdx = text.length;
+            }
+        }
+    }
+
+    return Math.max(0, Math.min(text.length, bestIdx));
+}
+
 function getCharIndexFromPoint(ta, st, clientX, clientY) {
     const inner = st.mirrorInner;
-    const prevPE = ta.style.pointerEvents;
+    const text = ta.value || '';
+    if (!text) return 0;
+
+    st.mirror.scrollTop = ta.scrollTop;
+    st.mirror.scrollLeft = ta.scrollLeft;
+
+    const prevTaPE = ta.style.pointerEvents;
+    const prevMirrorPE = st.mirror.style.pointerEvents;
     ta.style.pointerEvents = 'none';
+    st.mirror.style.pointerEvents = 'auto';
+
     let idx = null;
     try {
+        let hitNode = null;
+        let hitOffset = 0;
+
         if (document.caretPositionFromPoint) {
             const pos = document.caretPositionFromPoint(clientX, clientY);
-            if (pos && inner.contains(pos.offsetNode)) {
-                idx = (pos.offsetNode === inner)
-                    ? (ta.value || '').length
-                    : computeTextOffsetInMirror(inner, pos.offsetNode, pos.offset);
+            if (pos) {
+                hitNode = pos.offsetNode;
+                hitOffset = pos.offset;
             }
         } else if (document.caretRangeFromPoint) {
             const range = document.caretRangeFromPoint(clientX, clientY);
-            if (range && inner.contains(range.startContainer)) {
-                idx = (range.startContainer === inner)
-                    ? (ta.value || '').length
-                    : computeTextOffsetInMirror(inner, range.startContainer, range.startOffset);
+            if (range) {
+                hitNode = range.startContainer;
+                hitOffset = range.startOffset;
             }
         }
+
+        if (hitNode && hitNode.nodeType === Node.TEXT_NODE && inner.contains(hitNode)) {
+            const parentEl = hitNode.parentElement;
+            const isSynthetic = !!(parentEl && parentEl.closest('[data-qandy-synthetic="1"]'));
+            if (!isSynthetic) {
+                idx = computeTextOffsetInMirror(inner, hitNode, hitOffset);
+            }
+        }
+
+        if (idx === null) {
+            idx = findClosestCharIndex(inner, text, clientX, clientY);
+        }
     } finally {
-        ta.style.pointerEvents = prevPE;
+        ta.style.pointerEvents = prevTaPE;
+        st.mirror.style.pointerEvents = prevMirrorPE;
     }
-    if (idx === null) idx = (ta.value || '').length;
-    return Math.max(0, Math.min((ta.value || '').length, idx));
+
+    return Math.max(0, Math.min(text.length, idx));
 }
 
 function isElementVisible(el) {
@@ -715,7 +887,6 @@ function activateProxyInput(el, clientX, clientY) {
 
     let initialCursor = (el.value || '').length;
     if (spec.multiline) {
-        const wasActive = !!(mirrorStates.get(el) && mirrorStates.get(el).active);
         const st = activateMirror(el);
         if (typeof clientX === 'number' && typeof clientY === 'number') {
             initialCursor = getCharIndexFromPoint(el, st, clientX, clientY);
@@ -723,17 +894,6 @@ function activateProxyInput(el, clientX, clientY) {
         st.cursorPos = initialCursor;
         st.selAnchor = null;
         renderTextareaMirror(el, st);
-
-        // If already actively editing this same textarea, just move cursor without re-triggering keyboard open
-        if (wasActive && trackedEl === el) {
-            window.parent.postMessage({
-                type: 'QANDY_SET_CURSOR',
-                id: el.id,
-                cursorPos: initialCursor,
-                selAnchor: null
-            }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-            return true;
-        }
     }
 
     window.parent.postMessage({
@@ -751,7 +911,7 @@ function activateProxyInput(el, clientX, clientY) {
         selAnchor: null
     }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
 
-    trackElement(el);
+    if (trackedEl !== el) trackElement(el);
     return true;
 }
 
@@ -762,6 +922,13 @@ function handleInputTap(e) {
     const spec = getInputSpec(el);
 
     if (spec && spec.handler === 'proxy') {
+        if (el.tagName === 'TEXTAREA' && e.type === 'pointerdown' && e.pointerType === 'mouse') {
+            const rect = el.getBoundingClientRect();
+            const onVScroll = e.clientX >= rect.left + el.clientLeft + el.clientWidth;
+            const onHScroll = e.clientY >= rect.top + el.clientTop + el.clientHeight;
+            if (onVScroll || onHScroll) return;
+        }
+
         el.setAttribute('inputmode', 'none');
 
         if (e.type === 'touchstart') {
@@ -966,13 +1133,36 @@ window.CylonSDK.INPUT_TYPES = INPUT_TYPES;
 
 window.CylonSDK.setPreviewSelection = function(el, startIdx, endIdx) {
     if (!el || el.tagName !== 'TEXTAREA') return;
-    const st = mirrorStates.get(el);
-    if (st && st.active) {
-        st.previewStart = (typeof startIdx === 'number') ? startIdx : null;
-        st.previewEnd = (typeof endIdx === 'number') ? endIdx : null;
+    const hasRange = (typeof startIdx === 'number' && typeof endIdx === 'number' && endIdx > startIdx);
+    const nextStart = hasRange ? startIdx : null;
+    const nextEnd = hasRange ? endIdx : null;
+
+    if (hasRange && (!el.isConnected || el.offsetWidth === 0)) return;
+
+    const st = getOrCreateMirrorState(el);
+    if (st.previewStart === nextStart && st.previewEnd === nextEnd &&
+        (hasRange ? (st.active || st.previewActive) : !st.previewActive)) {
+        return;
+    }
+
+    st.previewStart = nextStart;
+    st.previewEnd = nextEnd;
+
+    if (st.active) {
+        st.previewActive = false;
         renderTextareaMirror(el, st);
-    } else if (document.activeElement === el && typeof startIdx === 'number' && typeof endIdx === 'number') {
-        el.setSelectionRange(startIdx, endIdx);
+        if (hasRange) scrollMirrorPreviewIntoView(el, st);
+        return;
+    }
+
+    if (hasRange) {
+        st.previewActive = true;
+        showMirrorOverlay(el, st);
+        renderTextareaMirror(el, st);
+        scrollMirrorPreviewIntoView(el, st);
+    } else {
+        st.previewActive = false;
+        hideMirrorOverlay(el, st);
     }
 };
 

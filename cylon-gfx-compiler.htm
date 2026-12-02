@@ -43,6 +43,25 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        max-width: 100%;
+    }
+
+    #editor-view .toolbar {
+        padding: 6px 8px;
+        gap: 6px 8px;
+    }
+
+    .toolbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    #editor-view .toolbar button {
+        padding: 5px 8px;
+        font-size: 12px;
+        white-space: nowrap;
     }
 
     button {
@@ -479,10 +498,12 @@
 <div id="editor-view">
     <div class="toolbar">
         <div class="toolbar-title" id="target-file">None Selected</div>
-        <button id="toggle-all-btn" onclick="toggleAllBlocks()">EXPAND ALL</button>
-        <button id="back-btn" onclick="showTreeView()">FILES</button>
-        <button id="cancel-btn" onclick="cancelEdit()">CANCEL</button>
-        <button id="save-btn" onclick="saveLogic()" disabled>SAVE TO DISK</button>
+        <div class="toolbar-actions">
+            <button id="toggle-all-btn" onclick="toggleAllBlocks()">+ALL</button>
+            <button id="back-btn" onclick="showTreeView()">FILES</button>
+            <button id="cancel-btn" onclick="cancelEdit()">CANCEL</button>
+            <button id="save-btn" onclick="saveLogic()" disabled>SAVE</button>
+        </div>
     </div>
     <div id="main-editor">
         <div id="editor-notice"></div>
@@ -1123,13 +1144,28 @@ async function openRemoteTargetInEditor(target) {
 
     remoteTarget = target;
     isReadOnly = false;
-    currentTargetPath = target.path || (`${target.sector}/${target.filename}`);
-    document.getElementById('target-file').textContent =
-        formatTargetHeadline(currentTargetPath) + ' [REMOTE]';
+    currentTargetPath = target.path || (`${target.remoteDrive || 'queville'}:/w/${target.sector}/${target.filename}`);
+
+    let remotePrefix = 'qandyland.js';
+    if (target.remoteUrl) {
+        try {
+            const u = new URL(target.remoteUrl, window.location.href);
+            const base = u.pathname.split('/').filter(Boolean).pop();
+            if (base) remotePrefix = base;
+        } catch (e) {
+            const clean = String(target.remoteUrl).split('?')[0].split('#')[0];
+            const base = clean.split('/').filter(Boolean).pop();
+            if (base) remotePrefix = base;
+        }
+    }
+
+    const targetFileEl = document.getElementById('target-file');
+    targetFileEl.textContent = `${remotePrefix}/${currentTargetPath}`;
+    targetFileEl.title = formatTargetHeadline(currentTargetPath);
 
     const noticeEl = document.getElementById('editor-notice');
-    noticeEl.textContent = `Remote target on ${target.remoteDrive} (${target.sector}/${target.filename})`;
-    noticeEl.style.display = 'block';
+    noticeEl.textContent = '';
+    noticeEl.style.display = 'none';
 
     let content = (target.code != null) ? String(target.code) : '';
     content = content.replace(/\\n/g, '\n');
@@ -1143,7 +1179,6 @@ async function openRemoteTargetInEditor(target) {
 
     decompilepunchcode(content);
 }
-
 async function openFileInEditor(targetPath, opts) {
     remoteTarget = null;
     isReadOnly = !!(opts && opts.readOnly);
@@ -1186,6 +1221,7 @@ async function openFileInEditor(targetPath, opts) {
 }
 
 function showTreeView() {
+    clearPreviewHighlight();
     document.getElementById('editor-view').style.display = 'none';
     document.getElementById('tree-view').style.display = 'flex';
     document.getElementById('tooltip').style.display = 'none';
@@ -1193,6 +1229,7 @@ function showTreeView() {
 }
 
 function cancelEdit() {
+    clearPreviewHighlight();
     remoteTarget = null;
     isReadOnly = false;
     currentTargetPath = null;
@@ -1523,7 +1560,14 @@ function formatHumanText(rawText) {
     return String(rawText || '').replace(/\s+/g, '').replace(/_/g, ' ');
 }
 
+function clearPreviewHighlight() {
+    if (window.CylonSDK && typeof window.CylonSDK.setPreviewSelection === 'function') {
+        window.CylonSDK.setPreviewSelection(document.getElementById('punchcodeInput'), null, null);
+    }
+}
+
 function decompilepunchcode(initialCode) {
+    clearPreviewHighlight();
     const container = document.getElementById('decompiler-view');
     container.innerHTML = "";
     if (!initialCode) {

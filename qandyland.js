@@ -1,3 +1,4 @@
+
 //
 // ──── Qandyland Server v2 ────────────────────────────────────────────────────
 //
@@ -207,188 +208,6 @@ function respondRetro(res, text, session) {
   res.end(String(text));
 }
 
-// ── bigbang() – GFX World Generation ─────────────────────────────────────────
-
-function bigbang(driveName, sourceFile, session, rawOverride) {
-  // Support legacy 2-arg call: bigbang(driveName, session)
-  if (arguments.length <= 2 && typeof rawOverride === 'undefined') {
-    session = sourceFile;
-    sourceFile = driveName;
-  }
-
-  if (!DOS.getDrive(driveName)) return { success: false, error: 'drive not mounted: ' + driveName };
-
-  var srcName = sourceFile || driveName;
-  var raw = rawOverride;
-  if (raw == null) {
-    var gfxPath = path.resolve(process.cwd(), srcName);
-    try {
-      raw = fs.readFileSync(gfxPath, 'utf8');
-    } catch (e) {
-      return { success: false, error: 'cannot read ' + srcName + ': ' + (e.message || String(e)) };
-    }
-  }
-
-  // --- Load matching legacy .qpc tapes file and queue valid entries for /q/ ---
-  var VALID_QPC_TAG_RE = /^[a-z0-9]{3,}$/;
-  var qpcEntries = [];
-  if (!/^https?:\/\//i.test(srcName) && srcName.charAt(0) !== '{') {
-    var qpcPath = path.resolve(process.cwd(), srcName.replace(/\.gfx$/i, '.qpc'));
-    try {
-      if (fs.existsSync(qpcPath)) {
-        var rawQpc = fs.readFileSync(qpcPath, 'utf8');
-        var qpcLines = rawQpc.split(/\r?\n/);
-        for (var qi = 0; qi < qpcLines.length; qi++) {
-          var qLine = qpcLines[qi].trim();
-          if (!qLine) continue;
-          var match = qLine.match(/^\[(.*?)\](.*)$/);
-          if (match) {
-            var tapeName = match[1];
-            if (!VALID_QPC_TAG_RE.test(tapeName)) {
-              console.warn('Skipping invalid QPC tag "' + tapeName + '" (must be >= 3 lowercase a-z / 0-9 chars)');
-              continue;
-            }
-            var tapeCode = match[2]
-              .replace(/_NL_/g, "\n")
-              .replace(/\\n/g, "\n")
-              .replace(/\\r/g, "")
-              .replace(/\\\\/g, "\\") //
-              .trim();
-            qpcEntries.push({ name: tapeName, code: tapeCode });
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('Could not read QPC tapes file:', e.message);
-    }
-  }
-
-  var lines = String(raw).split('\n');
-  var sectors = [];
-  var systemFiles = [];
-  var playerCodes = [];
-
-  for (var li = 0; li < lines.length; li++) {
-    var line = lines[li].trim();
-    if (!line) continue;
-
-    var eqIdx = line.indexOf('=');
-    if (eqIdx < 0) continue;
-
-    var sectorId = line.substring(0, eqIdx);
-    var rest     = line.substring(eqIdx + 1);
-
-    if (sectorId === '##') continue;
-
-    if (sectorId.length === 1) {
-      systemFiles.push({ id: sectorId, data: rest });
-      continue;
-    }
-
-    var dotIdx   = rest.indexOf('.');
-    var mapData  = dotIdx >= 0 ? rest.substring(0, dotIdx) : rest;
-    var itemData = dotIdx >= 0 ? rest.substring(dotIdx + 1) : '';
-
-    var tiles   = mapData.substring(0, 280);
-    var exitStr = mapData.substring(280);
-
-    var items = [];
-    if (itemData) {
-      var rawItems = itemData.split('~');
-      for (var ri = 0; ri < rawItems.length; ri++) {
-        var blob = rawItems[ri].trim();
-        if (blob) items.push(blob);
-      }
-    }
-    sectors.push({ id: sectorId, tiles: tiles, exits: exitStr, items: items });
-  }
-
-  if (sectors.length === 0) {
-    return { success: false, error: srcName + ' contains no valid world sectors' };
-  }
-
-  var created = [];
-  var errors  = [];
-
-  var wDir = DOS.dirMake(driveName, '/', 'w', session);
-  if (!wDir.success && wDir.error !== 'directory already exists') {
-    return { success: false, error: 'failed to create /w/ directory: ' + wDir.error };
-  }
-
-  var pDir = DOS.dirMake(driveName, '/', 'p', session);
-  if (!pDir.success && pDir.error !== 'directory already exists') {
-    return { success: false, error: 'failed to create /p/ directory: ' + pDir.error };
-  }
-
-  var qDir = DOS.dirMake(driveName, '/', 'q', session);
-  if (!qDir.success && qDir.error !== 'directory already exists') {
-    return { success: false, error: 'failed to create /q/ directory: ' + qDir.error };
-  }
-
-  for (var qei = 0; qei < qpcEntries.length; qei++) {
-    var qRes = DOS.fileSave(driveName, '/', 'q/' + qpcEntries[qei].name, qpcEntries[qei].code, 'UNIVAC', 'UNIVAC');
-    if (!qRes.success) errors.push('q/' + qpcEntries[qei].name + ': ' + qRes.error);
-  }
-
-  for (var fi = 0; fi < systemFiles.length; fi++) {
-    var sysFile = systemFiles[fi];
-    var sysCode = String(sysFile.data || '')
-      .replace(/_NL_/g, "\n")
-      .replace(/\\n/g, "\n")
-      .replace(/\\r/g, "")
-      .replace(/\\\\/g, "\\") //
-      .trim();
-
-    var sfResult = DOS.fileSave(driveName, '/', 'w/' + sysFile.id, sysCode, 'UNIVAC', 'UNIVAC');
-    if (!sfResult.success) errors.push('w/' + sysFile.id + ': ' + sfResult.error);
-  }
-
-  for (var si = 0; si < sectors.length; si++) {
-    var sector  = sectors[si];
-    var dirPath = 'w/' + sector.id;
-
-    var mkResult = DOS.dirMake(driveName, '/', dirPath, session);
-    if (!mkResult.success && mkResult.error !== 'directory already exists') {
-      errors.push('mkdir ' + dirPath + ': ' + mkResult.error);
-      continue;
-    }
-
-    var mResult = DOS.fileSave(driveName, '/', dirPath + '/m', sector.tiles, session, 'bigbang');
-    if (!mResult.success) errors.push(dirPath + '/m: ' + mResult.error);
-
-    var eResult = DOS.fileSave(driveName, '/', dirPath + '/e', sector.exits, session, 'bigbang');
-    if (!eResult.success) errors.push(dirPath + '/e: ' + eResult.error);
-
-    for (var ii = 0; ii < sector.items.length; ii++) {
-      var parts = sector.items[ii].split('|');
-      var itemMeta = parts[0];
-      var itemCode = String(parts[1] || '')
-        .replace(/_NL_/g, "\n")
-        .replace(/\\n/g, "\n")
-        .replace(/\\r/g, "")
-        .trim();
-
-      var iResult = DOS.fileSave(driveName, '/', dirPath + '/' + itemMeta, itemCode, '', 'bigbang');
-      if (!iResult.success) errors.push(dirPath + '/' + itemMeta + ': ' + iResult.error);
-    }
-
-    created.push(sector.id);
-  }
-
-  if (errors.length > 0) {
-    return { success: false, error: errors.join('; '), maps: created };
-  }
-
-  return {
-    success: true,
-    result:  'World created: ' + created.length + ' sector(s), ' + playerCodes.length + ' player slots',
-    maps:    created,
-    players: playerCodes
-  };
-}
-
-DOS.injectBigBang(bigbang);
-
 // ── Line of Sight & Geometry Helpers ──────────────────────────────────────────
 
 const Y_AXIS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -469,14 +288,9 @@ setInterval(function () {
   }
 }, 60000).unref();
 
-function getRequestServerUrl(req) {
+function getRequestServerUrl() {
   if (process.env.SERVER_URL) return process.env.SERVER_URL.trim();
-  if (!req || !req.headers) return 'http://localhost:' + PORT + '/qandyland.js';
-  var protoHeader = req.headers['x-forwarded-proto'];
-  var proto = protoHeader ? String(protoHeader).split(',')[0].trim() : 'http';
-  var hostHeader = req.headers['x-forwarded-host'] || req.headers.host || ('localhost:' + PORT);
-  var host = String(hostHeader).split(',')[0].trim();
-  return proto + '://' + host + '/qandyland.js';
+  return 'http://localhost:' + PORT + '/qandyland.js';
 }
 
 function getDriveZBase(drive) {
@@ -1217,6 +1031,10 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.lastSeen   = Date.now();
         player.lastActive = player.lastSeen;
 
+        if (DOS.fileExists(drive, '/', 'w/a').exists) {
+          runfile('w/a');
+        }
+
         output += "S^LG" + guestName + "--^S";
         runtape("Vi");
         break;
@@ -1384,6 +1202,10 @@ async function plugboard(req, stacker, plugs, drive, session) {
           player.lastSeen  = Date.now();
           player.lastSeen   = Date.now();
           player.lastActive = player.lastSeen;
+
+          if (DOS.fileExists(drive, '/', 'w/a').exists) {
+            runfile('w/a');
+          }
 
           saveUserSnapshot(player, session, {
             password:  rec.password,
@@ -2498,7 +2320,13 @@ var server = http.createServer(function (req, res) {
     return res.end();
   }
 
-  var reqUrl = new URL(req.url, `http://${req.headers.host}`);
+  var reqUrl;
+  try {
+    reqUrl = new URL(req.url, 'http://localhost');
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    return res.end('Bad Request');
+  }
   var reqPathname = reqUrl.pathname;
 
   if ((reqPathname === '/qandyland.js') && req.method === 'POST') {
@@ -2581,19 +2409,63 @@ var server = http.createServer(function (req, res) {
     return;
   }
 
-  var pathname = path.normalize(decodeURIComponent(reqUrl.pathname).replace(/\0/g, ''));
+  var decodedPath;
+  try {
+    decodedPath = decodeURIComponent(reqUrl.pathname);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    return res.end('Bad Request');
+  }
+
+  if (decodedPath.indexOf('\0') !== -1) return serve404(res);
+
+  var pathname = path.posix.normalize(decodedPath);
   if (pathname === '/') pathname = '/index.htm';
-  var filePath = path.join(__dirname, pathname);
+
   var realBase = fs.realpathSync(__dirname);
+  var filePath = path.join(realBase, pathname);
+
   try {
     var resolvedPath = fs.realpathSync(filePath);
-    if (!resolvedPath.startsWith(realBase) || pathname.includes('.sys!')) return serve404(res);
+
+    // Prevent prefix bypass (e.g. /app vs /app-secret)
+    if (resolvedPath !== realBase && !resolvedPath.startsWith(realBase + path.sep)) {
+      return serve404(res);
+    }
+
+    var relPath = path.relative(realBase, resolvedPath);
+    var segments = relPath.split(path.sep);
+
+    // 1. Block any hidden file or directory segment starting with '.' (.env, .git, etc.)
+    // 2. Block .sys! files and node_modules
+    var hasBlockedSegment = segments.some(function (seg) {
+      return seg.startsWith('.') || seg === 'node_modules' || seg.includes('.sys!');
+    });
+    if (hasBlockedSegment) return serve404(res);
+
+    // 3. Block server-side code, config, and package manifests
+    var top = segments[0].toLowerCase();
+    var base = path.basename(resolvedPath).toLowerCase();
+    if (
+      top === 'qandyland.cfg' ||
+      base === 'package.json' ||
+      base === 'package-lock.json' ||
+      /^qandyland.*\.js$/i.test(base)
+    ) {
+      return serve404(res);
+    }
+
     fs.stat(resolvedPath, function (err, stat) {
       if (err || !stat.isFile()) return serve404(res);
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream' });
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff'
+      });
       fs.createReadStream(resolvedPath).pipe(res);
     });
-  } catch (e) { serve404(res); }
+  } catch (e) {
+    serve404(res);
+  }
 });
 
 // ── Server initialization ─────────────────────────────────────────────────────
