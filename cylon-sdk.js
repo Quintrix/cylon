@@ -58,6 +58,68 @@ window.hpopWeb = function() {
     }
 };
 
+const popInputCallbacks = new Map();
+let popInputSeq = 0;
+
+window.popInput = function(config, onAction) {
+    if (window.parent === window) {
+        if (window.CylonPopManager && typeof window.CylonPopManager.callPopInput === 'function') {
+            window.CylonPopManager.callPopInput(config, onAction);
+        }
+        return null;
+    }
+    const requestId = 'pi_' + (++popInputSeq);
+    const safeConfig = Object.assign({}, config);
+    const onClose = typeof safeConfig.onClose === 'function' ? safeConfig.onClose : null;
+    delete safeConfig.onClose;
+
+    if (typeof onAction === 'function' || onClose) {
+        popInputCallbacks.set(requestId, {
+            onAction: typeof onAction === 'function' ? onAction : null,
+            onClose: onClose
+        });
+    }
+    window.parent.postMessage({
+        type: 'CYLON_POP_INPUT',
+        requestId: requestId,
+        config: safeConfig
+    }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    return requestId;
+};
+
+window.updatePopInput = function(patch) {
+    if (window.parent !== window) {
+        window.parent.postMessage({
+            type: 'CYLON_POP_INPUT_UPDATE',
+            patch: patch
+        }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    } else if (window.CylonPopManager && typeof window.CylonPopManager.updatePopInput === 'function') {
+        window.CylonPopManager.updatePopInput(patch);
+    }
+};
+
+window.hpopInput = function() {
+    if (window.parent !== window) {
+        window.parent.postMessage({
+            type: 'CYLON_POP_INPUT_HIDE'
+        }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    } else if (window.CylonPopManager && typeof window.CylonPopManager.hidePopInputForContext === 'function') {
+        window.CylonPopManager.hidePopInputForContext(window.CylonPopManager.activeContextKey);
+    }
+};
+
+window.popClipboard = function(text, message) {
+    if (window.parent !== window) {
+        window.parent.postMessage({
+            type: 'CYLON_POP_CLIPBOARD',
+            text: String(text == null ? '' : text),
+            message: message ? String(message) : ''
+        }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    } else if (window.CylonPopManager && typeof window.CylonPopManager.callPopClipboard === 'function') {
+        window.CylonPopManager.callPopClipboard(text, message);
+    }
+};
+
 // 3. Hardware / System Utilities
 window.dosExit = function() {
     if (window.parent && typeof window.parent.showTerminal === 'function') {
@@ -1014,6 +1076,18 @@ window.addEventListener('message', (e) => {
         if (activeMirrorState && activeMirrorState.active) {
             refreshMirrorColors(activeMirrorState.ta);
         }
+    }
+
+    if (e.data.type === 'CYLON_POP_INPUT_EVENT' && e.data.requestId) {
+        const entry = popInputCallbacks.get(e.data.requestId);
+        if (entry && entry.onAction) entry.onAction(e.data.action, e.data.values || {});
+        return;
+    }
+    if (e.data.type === 'CYLON_POP_INPUT_CLOSED' && e.data.requestId) {
+        const entry = popInputCallbacks.get(e.data.requestId);
+        popInputCallbacks.delete(e.data.requestId);
+        if (entry && entry.onClose) entry.onClose();
+        return;
     }
 
     if (e.data.type === 'QANDY_VKEY') {

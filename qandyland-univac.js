@@ -72,6 +72,23 @@ function loadPunchCode(driveName, objfile) {
 const QANDY_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const QANDY_LOWER = "abcdefghijklmnopqrstuvwxyz";
 const QANDY_SYM   = "0123456789_()[]{}^,:;+-=%@";
+const MATH_UPPER  = "ABCDEFGHIJKLMNOPQRSTUVXYZ"; // 25 rows (excludes 'W' reserved for registers)
+const MATH_RADIX  = 25 * 52;                     // 1300: Aa-Zz = 0..649, A0-Z@ = 650..1299
+
+function isPlayerReg(key) {
+  return typeof key === 'string' && key.length === 2 &&
+    key.charAt(0) === 'W' && PLAYER_REG_CHARS.indexOf(key.charAt(1)) !== -1;
+}
+
+function isUnivacReg(key) {
+  return typeof key === 'string' && key.length === 2 &&
+    key.charAt(0) === 'W' && UNIVAC_REG_CHARS.indexOf(key.charAt(1)) !== -1;
+}
+
+function isAnyReg(key) {
+  return typeof key === 'string' && key.length === 2 &&
+    key.charAt(0) === 'W' && ALL_REG_CHARS.indexOf(key.charAt(1)) !== -1;
+}
 
 function encodeZ(z, base) {
   if (base === 52) {
@@ -102,6 +119,35 @@ function decodeZ(zStr, base) {
   }
   var val = parseInt(zStr, base);
   return isNaN(val) ? 0 : val;
+}
+
+function encodeMathValue(n) {
+  var v = parseInt(n, 10);
+  if (isNaN(v) || v <= 0) return '00';
+  if (v >= MATH_RADIX - 1) v = MATH_RADIX - 1;
+  if (v < 100) return String(v).padStart(2, '0');
+  if (v < 650) {
+    return MATH_UPPER.charAt(Math.floor(v / 26)) + QANDY_LOWER.charAt(v % 26);
+  }
+  var v2 = v - 650;
+  return MATH_UPPER.charAt(Math.floor(v2 / 26)) + QANDY_SYM.charAt(v2 % 26);
+}
+
+function decodeMathValue(str) {
+  if (!str || typeof str !== 'string' || str.length !== 2) return 0;
+  var c0 = str.charAt(0);
+  var c1 = str.charAt(1);
+  if (c0 >= '0' && c0 <= '9') {
+    return (c1 >= '0' && c1 <= '9') ? parseInt(str, 10) : 0;
+  }
+  if (c0 === 'W') return 0;
+  var first = MATH_UPPER.indexOf(c0);
+  if (first === -1) return 0;
+  var secondLower = QANDY_LOWER.indexOf(c1);
+  if (secondLower !== -1) return (first * 26) + secondLower;
+  var secondSym = QANDY_SYM.indexOf(c1);
+  if (secondSym !== -1) return 650 + (first * 26) + secondSym;
+  return 0;
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
@@ -233,6 +279,10 @@ function _getMoveCost(w5Value, tileCode) {
   }
 }
 
+const PLAYER_REG_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const UNIVAC_REG_CHARS = '_()[]{}^,:;+-=%';
+const ALL_REG_CHARS    = PLAYER_REG_CHARS + UNIVAC_REG_CHARS + '@';
+const LOWER_NUM        = PLAYER_REG_CHARS;
 
 // ── UNIVAC ────────────────────────────────────────────────────────────────────
 function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
@@ -252,6 +302,17 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   var driveReg = getDriveRegisters(driveName);
   var register = Object.create(driveReg);
+  var univacRegDirty = false;
+
+  function setReg(key, val) {
+    if (!isAnyReg(key)) return;
+    if (isUnivacReg(key)) {
+      driveReg[key] = val;
+      univacRegDirty = true;
+    } else {
+      register[key] = val;
+    }
+  }
 
   // ── 1. Parse the item file path ───────────────────────────────────────────
   var parsedItem = null;
@@ -268,7 +329,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     content = itemLoad.content;
   }
 
-  var _userRegMatches = content.match(/W[a-z][0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@]/g) || [];
+  var _userRegMatches = content.match(/W[a-z0-9][0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@]/g) || [];
   _userRegMatches.forEach(function(m) {
     register[m.substring(0, 2)] = m.substring(2, 4);
   });
@@ -361,6 +422,35 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return (str.charCodeAt(0) * 100) + str.charCodeAt(1);
   }
 
+  function getPushReg(regKey) {
+    if (!isAnyReg(regKey)) return null;
+    var ch = regKey.charAt(1);
+    if (ch === '9' || ch === '@' || ch === '%') return null;
+    var idx = ALL_REG_CHARS.indexOf(ch);
+    if (idx === -1 || idx + 1 >= ALL_REG_CHARS.length) return null;
+    return 'W' + ALL_REG_CHARS.charAt(idx + 1);
+  }
+
+  function getSingleMathVal(token) {
+    if (!token || token.length !== 2) return 0;
+    if (token.charAt(0) === 'W') {
+      return isAnyReg(token) ? decodeMathValue(register[token] || '00') : 0;
+    }
+    return decodeMathValue(token);
+  }
+
+  function getBigMathVal(token) {
+    if (!token || token.length !== 2) return 0;
+    if (token.charAt(0) === 'W') {
+      if (!isAnyReg(token)) return 0;
+      var low = decodeMathValue(register[token] || '00');
+      var pushReg = getPushReg(token);
+      var high = pushReg ? decodeMathValue(register[pushReg] || '00') : 0;
+      return low + (high * MATH_RADIX);
+    }
+    return decodeMathValue(token);
+  }
+
   function resolveZToken(token) {
     var str = (token.charAt(0) === 'W') ? (register[token] || "00") : token;
     return decodeZ(str, zBase);
@@ -380,987 +470,1151 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return data.substring(charIdx, charIdx + 2);
   }
 
+  // ── Sector scroll-on (a) / scroll-off (z) hooks ───────────────────────────
+
+  var suppressSectorHooks = !!(options && options.suppressSectorHooks);
+  var transitionDepth = 0;
+  var MAX_TRANSITION_DEPTH = 8;
+  var inScrollOffHook = false;
+
+  function canRunSectorHooks() {
+    return !suppressSectorHooks && !inScrollOffHook && !!state.playerid && state.id !== 'Za';
+  }
+
+  function runSectorHook(sec, scriptName) {
+    if (!sec) return;
+    var hookPath = 'w/' + sec + '/' + scriptName;
+    var hookTape = loadPunchCode(driveName, hookPath);
+    if (!hookTape) return;
+    runTape(hookTape, hookPath);
+  }
+
+  function runScrollOff(oldSec) {
+    if (!canRunSectorHooks() || transitionDepth >= MAX_TRANSITION_DEPTH) return;
+    inScrollOffHook = true;
+    try {
+      runSectorHook(oldSec, 'z');
+    } finally {
+      inScrollOffHook = false;
+    }
+  }
+
+  function runScrollOn(newSec) {
+    if (!canRunSectorHooks() || transitionDepth >= MAX_TRANSITION_DEPTH) return;
+    transitionDepth++;
+    try {
+      runSectorHook(newSec, 'a');
+    } finally {
+      transitionDepth--;
+    }
+  }
+
   // ── 3. Process punch code ─────────────────────────────────────────────────
 
-  var switchopen = false;
-  var ifnot = false;
-  var linkOpt = null;
+  function runTape(activeTape, activeObjFile) {
+    var column = 0;
+    var switchopen = false;
+    var ifnot = false;
+    var linkOpt = null;
 
-  while (column < tape.length) {
-    var word = tape.slice(column, column + 2);
-    column += 2;
+    while (column < activeTape.length) {
+      var word = activeTape.slice(column, column + 2);
+      column += 2;
 
-    switch (word) {
-      case 'Xn':
-        ifnot = true;
-        break;
+      switch (word) {
+        case 'Xn':
+          ifnot = true;
+          break;
 
-      case 'Xc':
-        ifnot = false;
-        switchopen = false;
-        break;
+        case 'Xc':
+          ifnot = false;
+          switchopen = false;
+          break;
 
-      case 'Xa': {
-        var newId = tape.slice(column, column + 2); column += 2;
-        var inventoryString = "";
-        var endCol = tape.indexOf('--', column);
-        if (endCol !== -1) {
-          inventoryString = tape.slice(column, endCol);
-          column = endCol + 2;
-        } else {
-          inventoryString = tape.slice(column);
-          column = tape.length;
-        }
-
-        if (!switchopen) {
-          var appliedXa = false;
-          if (!state.playerid) {
-            state.id = newId;
-            loadconfig(driveName);
-            state.playerid = tickOdometer(driveName);
-
-            var spawnSecLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawn', 'UNIVAC');
-            if (spawnSecLoad.success && spawnSecLoad.content && spawnSecLoad.content.trim().length === 2) {
-              state.sector = spawnSecLoad.content.trim();
-            } else { 
-              state.sector = register['Aa'];
-            }
-
-            var spawnZLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawnZ', 'UNIVAC');
-            if (spawnZLoad.success && spawnZLoad.content) {
-              state.z = decodeZ(spawnZLoad.content.trim(), zBase);
-              state.zStr = encodeZ(state.z, zBase);
-            } else {
-              state.z = decodeZ(0, zBase);
-              state.zStr = encodeZ(state.z, zBase);
-            }
-
-            state.avatar = '';
-            state.content = inventoryString;
-            appliedXa = true;
-          } else if (state.id === 'Za') {
-            state.id = newId;
-            state.avatar = '';
-            state.content = inventoryString;
-            output += "S^Va--^S";
-            appliedXa = true;
+        case 'Xa': {
+          var newId = activeTape.slice(column, column + 2); column += 2;
+          var inventoryString = "";
+          var endCol = activeTape.indexOf('--', column);
+          if (endCol !== -1) {
+            inventoryString = activeTape.slice(column, endCol);
+            column = endCol + 2;
+          } else {
+            inventoryString = activeTape.slice(column);
+            column = activeTape.length;
           }
 
-          if (appliedXa) {
-            state.content = state.content.replace(/(W[a-z])([0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@])?/g, function(match, rk, val) {
-              if (val) {
-                register[rk] = val;
-                return match;
+          if (!switchopen) {
+            var appliedXa = false;
+            if (!state.playerid) {
+              state.id = newId;
+              loadconfig(driveName);
+              state.playerid = tickOdometer(driveName);
+
+              var spawnSecLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawn', 'UNIVAC');
+              if (spawnSecLoad.success && spawnSecLoad.content && spawnSecLoad.content.trim().length === 2) {
+                state.sector = spawnSecLoad.content.trim();
               } else {
-                register[rk] = '01';
-                return rk + '01';
+                state.sector = register['Aa'];
               }
-            });
-          }
-        }
-        break;
-      }
 
-      case 'Va': {
-        var avatarStr = "";
-        var endCol = tape.indexOf('--', column);
-        if (endCol !== -1) {
-          avatarStr = tape.slice(column, endCol);
-          column = endCol + 2;
-        } else {
-          avatarStr = tape.slice(column, column + 2);
-          column += 2;
-        }
+              var spawnZLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawnZ', 'UNIVAC');
+              if (spawnZLoad.success && spawnZLoad.content) {
+                state.z = decodeZ(spawnZLoad.content.trim(), zBase);
+                state.zStr = encodeZ(state.z, zBase);
+              } else {
+                state.z = decodeZ(0, zBase);
+                state.zStr = encodeZ(state.z, zBase);
+              }
 
-        if (!switchopen && state.playerid &&
-            /^[ABEF][0-9][CDGH][0-9]([LMN][a-z0-9_()[\]{}^,:;+\-=%@])*$/.test(avatarStr)) {
-          state.avatar = avatarStr;
-        }
-        break;
-      }
+              state.avatar = '';
+              state.content = inventoryString;
+              appliedXa = true;
+            } else if (state.id === 'Za') {
+              state.id = newId;
+              state.avatar = '';
+              state.content = inventoryString;
+              output += "S^Va--^S";
+              appliedXa = true;
+            }
 
-      case 'Vu': {
-        var noun = tape.slice(column, column + 2); column += 2;
-        if (!switchopen && state.playerid && /^[LMN][a-z0-9_()[\]{}^,:;+\-=%@]$/.test(noun)) {
-          if (state.content.indexOf(noun) > -1) {
-            var re = new RegExp(noun.charAt(0) + '.');
-            if (state.avatar.indexOf(noun) > -1) {
-              state.avatar = state.avatar.replace(noun, '');
-            } else if (re.test(state.avatar)) {
-              state.avatar = state.avatar.replace(re, noun);
-            } else {
-              state.avatar += noun;
+            if (appliedXa) {
+              state.content = state.content.replace(/(W[0-9a-z])([0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@])?/g, function(match, rk, val) {
+                if (val) {
+                  register[rk] = val;
+                  return match;
+                } else {
+                  register[rk] = '01';
+                  return rk + '01';
+                }
+              });
             }
           }
+          break;
         }
-        break;
-      }
 
-      case 'Xi': {
-        var noun = tape.slice(column, column + 2); column += 2;
-        var ifinv = false;
-        if (state.content.indexOf(noun) === -1) { ifinv = true; }
-        if (ifnot) ifinv = !ifinv;
-        if (ifinv) { switchopen = true; }
-        ifnot = false;
-        break;
-      }
-
-      case 'Xg': {
-        var isGuest = (playerStatus === 'guest');
-        if (ifnot) isGuest = !isGuest;
-        if (!isGuest) { switchopen = true; }
-        ifnot = false;
-        break;
-      }
-
-      case 'Vg': {
-        if (!switchopen) {
-          output += "S^Vg^S";
-        }
-        ifnot = false;
-        break;
-      }
-
-      case 'Xs': {
-        var regKey = tape.slice(column, column + 2); column += 2;
-        var val = tape.slice(column, column + 2); column += 2;
-        if (!switchopen && /^W[a-z@]$/.test(regKey)) {
-          register[regKey] = (val.charAt(0) === 'W') ? (register[val] || "00") : val;
-        }
-        break;
-      }
-
-      case 'Xd': {
-        var value1 = tape.slice(column, column + 2); column += 2;
-        var target = value1;
-        var value2 = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen && target.charAt(0) === "W") {
-          var v1 = parseInt(getRegValue(value1), 10);
-          var v2 = parseInt(getRegValue(value2), 10);
-          var min = Math.min(v1, v2);
-          var max = Math.max(v1, v2);
-          var roll = Math.floor(Math.random() * (max - min + 1)) + min;
-          if (roll < 0) roll = 0;
-          if (roll > 99) roll = 99;
-          register[target] = roll.toString().padStart(2, '0');
-        }
-        break;
-      }
-
-      case 'Xm': {
-        var value1 = tape.slice(column, column + 2); column += 2;
-        var target = value1;
-        var value2 = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen && target.charAt(0) === "W") {
-          var v1 = parseInt(getRegValue(value1), 10);
-          var v2 = parseInt(getRegValue(value2), 10);
-          if (ifnot) {
-            var result = v1 - v2;
-            if (result < 0) { result = 0; }
+        case 'Va': {
+          var avatarStr = "";
+          var endCol = activeTape.indexOf('--', column);
+          if (endCol !== -1) {
+            avatarStr = activeTape.slice(column, endCol);
+            column = endCol + 2;
           } else {
-            var result = v1 + v2;
-            if (result > 99) { result = 99; }
+            avatarStr = activeTape.slice(column, column + 2);
+            column += 2;
           }
-          register[target] = result.toString().padStart(2, '0');
-        }
-        ifnot = false;
-        break;
-      }
 
-      case 'Xl': {
-        var value1 = tape.slice(column, column + 2); column += 2;
-        var value2 = tape.slice(column, column + 2); column += 2;
-        var v1 = getRegValue(value1);
-        var v2 = getRegValue(value2);
-
-        var result = (v1 < v2);
-        if (ifnot) result = !result;
-        if (!result) { switchopen = true; }
-        ifnot = false;
-        break;
-      }
-
-      case 'Xe': {
-        var value1 = tape.slice(column, column + 2); column += 2;
-        var value2 = tape.slice(column, column + 2); column += 2;
-        var v1 = getRegValue(value1);
-        var v2 = getRegValue(value2);
-        var result = (v1 == v2);
-        if (ifnot) result = !result;
-        if (!result) { switchopen = true; }
-        ifnot = false;
-        break;
-      }
-
-      case 'Xh': {
-        var xhOpt = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          linkOpt = (xhOpt.charAt(0) === 'W') ? (register[xhOpt] || '00') : xhOpt;
-        }
-        break;
-      }
-
-      case 'Vh': {
-        var textStr = "";
-        var endCol = tape.indexOf('--', column);
-        if (endCol !== -1) {
-          textStr = tape.slice(column, endCol);
-          column = endCol + 2;
-        } else {
-          textStr = tape.slice(column);
-          column = tape.length;
-        }
-
-        if (!switchopen && (endCol !== -1 || textStr)) {
-          if (linkOpt !== null) {
-            var objMeta = _parseObjPath(objfile, zBase);
-            var targetId = objMeta ? objMeta.id : state.id;
-            var targetZ  = objMeta ? objMeta.zStr : state.zStr;
-            output += "S^Xh" + targetId + targetZ + linkOpt + textStr + "--^S";
-            linkOpt = null;
-          } else {
-            output += "S^Vh" + textStr + "--^S";
+          if (!switchopen && state.playerid &&
+              /^[ABEF][0-9][CDGH][0-9]([LMN][a-z0-9_()[\]{}^,:;+\-=%@])*$/.test(avatarStr)) {
+            state.avatar = avatarStr;
           }
+          break;
         }
-        ifnot = false;
-        break;
-      }
 
-      case 'Vo': {
-        var noun = tape.slice(column, column + 2);
-        column += 2;
-
-        if (!switchopen && noun.length === 2) {
-          var itemCode = (noun.charAt(0) === 'W') ? (register[noun] || 'Za') : noun;
-          var notPrefix = ifnot ? 'Xn' : '';
-
-          if (linkOpt !== null) {
-            var objMeta = _parseObjPath(objfile, zBase);
-            var targetId = objMeta ? objMeta.id : state.id;
-            var targetZ  = objMeta ? objMeta.zStr : state.zStr;
-            output += "S^" + notPrefix + "Xo" + targetId + targetZ + linkOpt + itemCode + "^S";
-            linkOpt = null;
-          } else {
-            output += "S^" + notPrefix + "Vo" + itemCode + "^S";
-          }
-        }
-        ifnot = false;
-        break;
-      }
-
-      case 'Vi': {
-        if (!switchopen) {
-          var cleanInv = state.content.replace(/\s+/g, '');
-          output += "S^Vi" + cleanInv + "--^S";
-        }
-        break;
-      }
-
-      case 'Vp': {
-        var noun = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          if (noun.charAt(0) === 'W') {
-            state.avatar += '-' + (register[noun] || 'Za');
-          } else {
-            state.avatar += '-' + noun;
-          }
-        }
-        break;
-      }
-
-      case 'Xr': {
-        var noun1 = tape.slice(column, column + 2); column += 2;
-        var noun2 = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          state.content = state.content.replace(noun1, noun2);
-        }
-        break;
-      }
-
-      case 'Vm': {
-        var noun = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen) {
-          var resolvedZ = state.zStr;
-          var targetPath = 'w/' + state.sector + '/' + noun + resolvedZ;
-
-          if (ifnot) {
-            _deps.fileDelete(driveName, '/', targetPath, sessionToken);
-          } else {
-            let ts = 'X' + _deps.futureTimestamp(1);
-            _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
-          }
-        }
-        ifnot = false;
-        break;
-      }
-
-      case 'Vr': {
-        var noun = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          output += "S^Vr" + noun + state.zStr + "^S";
-        }
-        break;
-      }
-
-      case 'Vd': {
-        var noun = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          if (ifnot) {
-            if (state.content.indexOf('Za') > -1) {
-              var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
-              var checkLoad = _deps.fileLoad(driveName, '/', targetPath, sessionToken);
-              if (checkLoad.success) {
-                state.content = state.content.replace('Za', noun);
-                _deps.fileDelete(driveName, '/', targetPath, sessionToken);
-              }
-            }
-          } else {
+        case 'Vu': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen && state.playerid && /^[LMN][a-z0-9_()[\]{}^,:;+\-=%@]$/.test(noun)) {
             if (state.content.indexOf(noun) > -1) {
-              state.content = state.content.replace(noun, 'Za');
-              var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
+              var re = new RegExp(noun.charAt(0) + '.');
+              if (state.avatar.indexOf(noun) > -1) {
+                state.avatar = state.avatar.replace(noun, '');
+              } else if (re.test(state.avatar)) {
+                state.avatar = state.avatar.replace(re, noun);
+              } else {
+                state.avatar += noun;
+              }
+            }
+          }
+          break;
+        }
+
+        case 'Xi': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          var ifinv = false;
+          if (state.content.indexOf(noun) === -1) { ifinv = true; }
+          if (ifnot) ifinv = !ifinv;
+          if (ifinv) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xj': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          var notWorn = (state.avatar || '').indexOf(noun) === -1;
+          if (ifnot) notWorn = !notWorn;
+          if (notWorn) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xg': {
+          var isGuest = (playerStatus === 'guest');
+          if (ifnot) isGuest = !isGuest;
+          if (!isGuest) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vg': {
+          if (!switchopen) {
+            output += "S^Vg^S";
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xs': {
+          var regKey = activeTape.slice(column, column + 2); column += 2;
+          var val = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen && isAnyReg(regKey)) {
+            setReg(regKey, (val.charAt(0) === 'W') ? (register[val] || "00") : val);
+          }
+          break;
+        }
+
+        case 'Xd': {
+          var value1 = activeTape.slice(column, column + 2); column += 2;
+          var target = value1;
+          var value2 = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen && isAnyReg(target)) {
+            var v1 = parseInt(getRegValue(value1), 10);
+            var v2 = parseInt(getRegValue(value2), 10);
+            var min = Math.min(v1, v2);
+            var max = Math.max(v1, v2);
+            var roll = Math.floor(Math.random() * (max - min + 1)) + min;
+            if (roll < 0) roll = 0;
+            if (roll > 99) roll = 99;
+            setReg(target, roll.toString().padStart(2, '0'));
+          }
+          break;
+        }
+
+        case 'Xm': {
+          var value1 = activeTape.slice(column, column + 2); column += 2;
+          var target = value1;
+          var value2 = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen && isAnyReg(target)) {
+            var v1 = parseInt(getRegValue(value1), 10);
+            var v2 = parseInt(getRegValue(value2), 10);
+            var result;
+            if (ifnot) {
+              result = v1 - v2;
+              if (result < 0) { result = 0; }
+            } else {
+              result = v1 + v2;
+              if (result > 99) { result = 99; }
+            }
+            setReg(target, result.toString().padStart(2, '0'));
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xl': {
+          var value1 = activeTape.slice(column, column + 2); column += 2;
+          var value2 = activeTape.slice(column, column + 2); column += 2;
+          var v1 = getRegValue(value1);
+          var v2 = getRegValue(value2);
+
+          var result = (v1 < v2);
+          if (ifnot) result = !result;
+          if (!result) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xe': {
+          var value1 = activeTape.slice(column, column + 2); column += 2;
+          var value2 = activeTape.slice(column, column + 2); column += 2;
+          var v1 = getRegValue(value1);
+          var v2 = getRegValue(value2);
+          var result = (v1 == v2);
+          if (ifnot) result = !result;
+          if (!result) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xb': {
+          var target  = activeTape.slice(column, column + 2); column += 2;
+          var operand = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen && isAnyReg(target)) {
+            var delta   = getSingleMathVal(operand);
+            var low     = decodeMathValue(register[target] || '00');
+            var pushReg = getPushReg(target);
+
+            if (!pushReg) {
+              var singleTotal = ifnot ? (low - delta) : (low + delta);
+              if (singleTotal < 0) singleTotal = 0;
+              if (singleTotal >= MATH_RADIX) singleTotal = MATH_RADIX - 1;
+              setReg(target, encodeMathValue(singleTotal));
+            } else {
+              var high      = decodeMathValue(register[pushReg] || '00');
+              var maxPair   = (MATH_RADIX * MATH_RADIX) - 1;
+              var pairTotal = (low + (high * MATH_RADIX)) + (ifnot ? -delta : delta);
+              if (pairTotal < 0) pairTotal = 0;
+              if (pairTotal > maxPair) pairTotal = maxPair;
+              setReg(target, encodeMathValue(pairTotal % MATH_RADIX));
+              setReg(pushReg, encodeMathValue(Math.floor(pairTotal / MATH_RADIX)));
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xf': {
+          var op1 = activeTape.slice(column, column + 2); column += 2;
+          var op2 = activeTape.slice(column, column + 2); column += 2;
+          var v1 = getBigMathVal(op1);
+          var v2 = getBigMathVal(op2);
+          var result = (v1 === v2);
+          if (ifnot) result = !result;
+          if (!result) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xk': {
+          var op1 = activeTape.slice(column, column + 2); column += 2;
+          var op2 = activeTape.slice(column, column + 2); column += 2;
+          var v1 = getBigMathVal(op1);
+          var v2 = getBigMathVal(op2);
+          var result = ifnot ? (v1 > v2) : (v1 < v2);
+          if (!result) { switchopen = true; }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xh': {
+          var xhOpt = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            linkOpt = (xhOpt.charAt(0) === 'W') ? (register[xhOpt] || '00') : xhOpt;
+          }
+          break;
+        }
+
+        case 'Vh': {
+          var textStr = "";
+          var endCol = activeTape.indexOf('--', column);
+          if (endCol !== -1) {
+            textStr = activeTape.slice(column, endCol);
+            column = endCol + 2;
+          } else {
+            textStr = activeTape.slice(column);
+            column = activeTape.length;
+          }
+
+          if (!switchopen && (endCol !== -1 || textStr)) {
+            if (linkOpt !== null) {
+              var objMeta = _parseObjPath(activeObjFile, zBase);
+              var targetId = objMeta ? objMeta.id : state.id;
+              var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+              output += "S^Xh" + targetId + targetZ + linkOpt + textStr + "--^S";
+              linkOpt = null;
+            } else {
+              output += "S^Vh" + textStr + "--^S";
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vo': {
+          var noun = activeTape.slice(column, column + 2);
+          column += 2;
+
+          if (!switchopen && noun.length === 2) {
+            var itemCode = (noun.charAt(0) === 'W') ? (register[noun] || 'Za') : noun;
+            var notPrefix = ifnot ? 'Xn' : '';
+
+            if (linkOpt !== null) {
+              var objMeta = _parseObjPath(activeObjFile, zBase);
+              var targetId = objMeta ? objMeta.id : state.id;
+              var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+              output += "S^" + notPrefix + "Xo" + targetId + targetZ + linkOpt + itemCode + "^S";
+              linkOpt = null;
+            } else {
+              output += "S^" + notPrefix + "Vo" + itemCode + "^S";
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vk': {
+          var token = activeTape.slice(column, column + 2);
+          column += 2;
+
+          if (!switchopen && token.length === 2) {
+            var numVal = ifnot ? getBigMathVal(token) : getSingleMathVal(token);
+            var numStr = String(numVal);
+
+            if (linkOpt !== null) {
+              var objMeta = _parseObjPath(activeObjFile, zBase);
+              var targetId = objMeta ? objMeta.id : state.id;
+              var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+              output += "S^Xh" + targetId + targetZ + linkOpt + numStr + "--^S";
+              linkOpt = null;
+            } else {
+              output += "S^Vk" + numStr + "--^S";
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vi': {
+          if (!switchopen) {
+            var cleanInv = state.content.replace(/\s+/g, '');
+            output += "S^Vi" + cleanInv + "--^S";
+          }
+          break;
+        }
+
+        case 'Vp': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            if (noun.charAt(0) === 'W') {
+              state.avatar += '-' + (register[noun] || 'Za');
+            } else {
+              state.avatar += '-' + noun;
+            }
+          }
+          break;
+        }
+
+        case 'Xr': {
+          var noun1 = activeTape.slice(column, column + 2); column += 2;
+          var noun2 = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            state.content = state.content.replace(noun1, noun2);
+          }
+          break;
+        }
+
+        case 'Vm': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen) {
+            var resolvedZ = state.zStr;
+            var targetPath = 'w/' + state.sector + '/' + noun + resolvedZ;
+
+            if (ifnot) {
+              _deps.fileDelete(driveName, '/', targetPath, sessionToken);
+            } else {
               let ts = 'X' + _deps.futureTimestamp(1);
               _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
             }
           }
-          output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";
+          ifnot = false;
+          break;
         }
-        ifnot = false;
-        break;
-      }
 
-      case 'Vn':
-      case 'Vs':
-      case 'Ve':
-      case 'Vw': {
-        if (!switchopen) {
-          var GFX_COLS = 8;
-          var GFX_ROWS = 12;
-
-          var aWideLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
-          if (!aWideLoad.success) aWideLoad = _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
-          if (aWideLoad.success && aWideLoad.content) {
-            GFX_COLS = parseInt(aWideLoad.content, 10) || GFX_COLS;
+        case 'Vr': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            output += "S^Vr" + noun + state.zStr + "^S";
           }
+          break;
+        }
 
-          var aTallLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
-          if (!aTallLoad.success) aTallLoad = _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
-          if (aTallLoad.success && aTallLoad.content) {
-            GFX_ROWS = parseInt(aTallLoad.content, 10) || GFX_ROWS;
-          }
-
-          var airLock = true;
-          var aAirLockLoad = _deps.fileLoad(driveName, '/', 'a/gfxAirLock', 'UNIVAC');
-          if (aAirLockLoad.success && aAirLockLoad.content) {
-            airLock = (aAirLockLoad.content.trim().toLowerCase() === 'true');
-          }
-
-          var roundWorld = true;
-          var aRoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxRoundWorld', 'UNIVAC');
-          if (aRoundLoad.success && aRoundLoad.content) {
-            roundWorld = (aRoundLoad.content.trim().toLowerCase() === 'true');
-          }
-
-          var maxMapBounds = register['W4'] || 'Hh';
-          var aBoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxLowerBound', 'UNIVAC');
-          if (aBoundLoad.success && aBoundLoad.content && aBoundLoad.content.trim().length === 2) {
-            maxMapBounds = aBoundLoad.content.trim();
-          }
-
-          var currentZ   = state.z;
-          var currentMap = state.sector;
-          var newAvatar  = state.avatar;
-
-          var col = currentZ % GFX_COLS;
-          var row = Math.floor(currentZ / GFX_COLS);
-
-          var tempZ       = currentZ;
-          var targetMap   = currentMap;
-          var isEdge      = false;
-          var dirChar     = '';
-          var moveBlocked = false;
-          var noScroll = !!(options && options.noScroll);
-
-          if (airLock) {
-            if (word === 'Vn') {
-              dirChar = 'N';
-              if (row === 0) moveBlocked = true;
-              else {
-                tempZ = currentZ - GFX_COLS;
-                if (!noScroll && Math.floor(tempZ / GFX_COLS) === 0) isEdge = true;
+        case 'Vd': {
+          var noun = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            if (ifnot) {
+              if (state.content.indexOf('Za') > -1) {
+                var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
+                var checkLoad = _deps.fileLoad(driveName, '/', targetPath, sessionToken);
+                if (checkLoad.success) {
+                  state.content = state.content.replace('Za', noun);
+                  _deps.fileDelete(driveName, '/', targetPath, sessionToken);
+                }
               }
-            } else if (word === 'Vs') {
-              dirChar = 'S';
-              if (row === GFX_ROWS - 1) moveBlocked = true;
-              else {
-                tempZ = currentZ + GFX_COLS;
-                if (!noScroll && Math.floor(tempZ / GFX_COLS) === GFX_ROWS - 1) isEdge = true;
-              }
-            } else if (word === 'Ve') {
-              dirChar = 'E';
-              if (col === GFX_COLS - 1) moveBlocked = true;
-              else {
-                tempZ = currentZ + 1;
-                if (!noScroll && tempZ % GFX_COLS === GFX_COLS - 1) isEdge = true;
-              }
-            } else if (word === 'Vw') {
-              dirChar = 'W';
-              if (col === 0) moveBlocked = true;
-              else {
-                tempZ = currentZ - 1;
-                if (!noScroll && tempZ % GFX_COLS === 0) isEdge = true;
-              }
-            }
-          } else {
-            if (word === 'Vn') {
-              dirChar = 'N';
-              if (row === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
-              else tempZ = currentZ - GFX_COLS;
-            } else if (word === 'Vs') {
-              dirChar = 'S';
-              if (row === GFX_ROWS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
-              else tempZ = currentZ + GFX_COLS;
-            } else if (word === 'Ve') {
-              dirChar = 'E';
-              if (col === GFX_COLS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
-              else tempZ = currentZ + 1;
-            } else if (word === 'Vw') {
-              dirChar = 'W';
-              if (col === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
-              else tempZ = currentZ - 1;
-            }
-          }
-
-          var w5Active = (register['W5'] && register['W5'] !== '00');
-          var w6Active = (register['W6'] && register['W6'] !== '00');
-
-          var localTile = 'Ga';
-          if (isEdge) {
-            localTile = getTileAt(currentMap, currentZ);
-          } else if (!moveBlocked) {
-            localTile = getTileAt(currentMap, tempZ);
-          }
-
-          if (w5Active && !moveBlocked) {
-            if (!_canWalkTerrain(localTile, state.content)) {
-              column = tape.length;
-              break;
-            }
-          }
-
-          if (moveBlocked) {
-            column = tape.length;
-            break;
-          }
-
-          if (w6Active && /^W[a-z]$/.test(register['W6'])) {
-            var poolReg = register['W6'];
-            var currentPoints = parseInt(register[poolReg] || '00', 10);
-            if (isNaN(currentPoints)) currentPoints = 0;
-
-            var moveCost = _getMoveCost(register['W5'], localTile);
-
-            if (currentPoints < moveCost) {
-              column = tape.length;
-              break;
-            }
-
-            currentPoints -= moveCost;
-            if (currentPoints < 0) currentPoints = 0;
-            register[poolReg] = currentPoints.toString().padStart(2, '0');
-          }
-
-          var targetZ = tempZ;
-
-          if (isEdge) {
-            var nextSector = null;
-            var cityWorldChar = _isCitySector(currentMap) ? _worldCharFromCity(currentMap.charAt(1)) : null;
-
-            if (cityWorldChar !== null) {
-              nextSector = currentMap.charAt(0) + cityWorldChar;
             } else {
-              nextSector = calculateTargetSector(currentMap, dirChar, maxMapBounds, roundWorld);
+              if (state.content.indexOf(noun) > -1) {
+                state.content = state.content.replace(noun, 'Za');
+                var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
+                let ts = 'X' + _deps.futureTimestamp(1);
+                _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
+              }
+            }
+            output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vn':
+        case 'Vs':
+        case 'Ve':
+        case 'Vw': {
+          if (!switchopen) {
+            var GFX_COLS = 8;
+            var GFX_ROWS = 12;
+
+            var aWideLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
+            if (!aWideLoad.success) aWideLoad = _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
+            if (aWideLoad.success && aWideLoad.content) {
+              GFX_COLS = parseInt(aWideLoad.content, 10) || GFX_COLS;
             }
 
-            if (nextSector && (cityWorldChar !== null || _isValidExit(driveName, currentMap, nextSector))) {
-              targetMap = nextSector;
+            var aTallLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
+            if (!aTallLoad.success) aTallLoad = _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
+            if (aTallLoad.success && aTallLoad.content) {
+              GFX_ROWS = parseInt(aTallLoad.content, 10) || GFX_ROWS;
+            }
+
+            var airLock = true;
+            var aAirLockLoad = _deps.fileLoad(driveName, '/', 'a/gfxAirLock', 'UNIVAC');
+            if (aAirLockLoad.success && aAirLockLoad.content) {
+              airLock = (aAirLockLoad.content.trim().toLowerCase() === 'true');
+            }
+
+            var roundWorld = true;
+            var aRoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxRoundWorld', 'UNIVAC');
+            if (aRoundLoad.success && aRoundLoad.content) {
+              roundWorld = (aRoundLoad.content.trim().toLowerCase() === 'true');
+            }
+
+            var maxMapBounds = 'Hh'; // default from 1984 qandy
+            var aBoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxLowerBound', 'UNIVAC');
+            if (aBoundLoad.success && aBoundLoad.content && aBoundLoad.content.trim().length === 2) {
+              maxMapBounds = aBoundLoad.content.trim();
+            }
+
+            var currentZ   = state.z;
+            var currentMap = state.sector;
+
+            var col = currentZ % GFX_COLS;
+            var row = Math.floor(currentZ / GFX_COLS);
+
+            var tempZ       = currentZ;
+            var targetMap   = currentMap;
+            var isEdge      = false;
+            var dirChar     = '';
+            var moveBlocked = false;
+            var noScroll = !!(options && options.noScroll);
+
+            if (airLock) {
+              if (word === 'Vn') {
+                dirChar = 'N';
+                if (row === 0) moveBlocked = true;
+                else {
+                  tempZ = currentZ - GFX_COLS;
+                  if (!noScroll && Math.floor(tempZ / GFX_COLS) === 0) isEdge = true;
+                }
+              } else if (word === 'Vs') {
+                dirChar = 'S';
+                if (row === GFX_ROWS - 1) moveBlocked = true;
+                else {
+                  tempZ = currentZ + GFX_COLS;
+                  if (!noScroll && Math.floor(tempZ / GFX_COLS) === GFX_ROWS - 1) isEdge = true;
+                }
+              } else if (word === 'Ve') {
+                dirChar = 'E';
+                if (col === GFX_COLS - 1) moveBlocked = true;
+                else {
+                  tempZ = currentZ + 1;
+                  if (!noScroll && tempZ % GFX_COLS === GFX_COLS - 1) isEdge = true;
+                }
+              } else if (word === 'Vw') {
+                dirChar = 'W';
+                if (col === 0) moveBlocked = true;
+                else {
+                  tempZ = currentZ - 1;
+                  if (!noScroll && tempZ % GFX_COLS === 0) isEdge = true;
+                }
+              }
+            } else {
+              if (word === 'Vn') {
+                dirChar = 'N';
+                if (row === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
+                else tempZ = currentZ - GFX_COLS;
+              } else if (word === 'Vs') {
+                dirChar = 'S';
+                if (row === GFX_ROWS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
+                else tempZ = currentZ + GFX_COLS;
+              } else if (word === 'Ve') {
+                dirChar = 'E';
+                if (col === GFX_COLS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
+                else tempZ = currentZ + 1;
+              } else if (word === 'Vw') {
+                dirChar = 'W';
+                if (col === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
+                else tempZ = currentZ - 1;
+              }
+            }
+
+            var moveModeLoad = _deps.fileLoad(driveName, '/', 'a/univacBootsOn', 'UNIVAC');
+            var moveMode = (moveModeLoad.success && moveModeLoad.content) ? moveModeLoad.content.trim() : '';
+            var terrainActive = (moveMode.length === 2 && moveMode !== '00');
+
+            var movePoolLoad = _deps.fileLoad(driveName, '/', 'a/univacMoves', 'UNIVAC');
+            var poolReg = (movePoolLoad.success && movePoolLoad.content) ? movePoolLoad.content.trim() : '';
+            var poolActive = isPlayerReg(poolReg); // W0-W9 or Wa-Wz
+
+            var localTile = 'Ga';
+            if (isEdge) {
+              localTile = getTileAt(currentMap, currentZ);
+            } else if (!moveBlocked) {
+              localTile = getTileAt(currentMap, tempZ);
+            }
+
+            if (terrainActive && !moveBlocked) {
+              if (!_canWalkTerrain(localTile, state.content)) {
+                column = activeTape.length;
+                break;
+              }
+            }
+
+            if (moveBlocked) {
+              column = activeTape.length;
+              break;
+            }
+
+            if (poolActive) {
+              var currentPoints = parseInt(register[poolReg] || '00', 10);
+              if (isNaN(currentPoints)) currentPoints = 0;
+
+              var moveCost = _getMoveCost(moveMode, localTile);
+
+              if (currentPoints < moveCost) {
+                column = activeTape.length;
+                break;
+              }
+
+              currentPoints -= moveCost;
+              if (currentPoints < 0) currentPoints = 0;
+              register[poolReg] = currentPoints.toString().padStart(2, '0');
+            }
+
+            var targetZ = tempZ;
+
+            if (isEdge) {
+              var nextSector = null;
+              var cityWorldChar = _isCitySector(currentMap) ? _worldCharFromCity(currentMap.charAt(1)) : null;
 
               if (cityWorldChar !== null) {
-                var exitZ = findCityExitZ(nextSector);
-                if (exitZ !== null) {
-                  targetZ = decodeZ(exitZ, zBase);
-                } else {
-                  targetZ = currentZ;
-                }
-              } else if (airLock) {
-                if (word === 'Vn') targetZ = tempZ + ((GFX_ROWS - 1) * GFX_COLS);
-                if (word === 'Vs') targetZ = tempZ - ((GFX_ROWS - 1) * GFX_COLS);
-                if (word === 'Ve') targetZ = tempZ - (GFX_COLS - 1);
-                if (word === 'Vw') targetZ = tempZ + (GFX_COLS - 1);
+                nextSector = currentMap.charAt(0) + cityWorldChar;
               } else {
-                if (word === 'Vn') targetZ = ((GFX_ROWS - 1) * GFX_COLS) + col;
-                if (word === 'Vs') targetZ = col;
-                if (word === 'Ve') targetZ = (row * GFX_COLS);
-                if (word === 'Vw') targetZ = (row * GFX_COLS) + (GFX_COLS - 1);
+                nextSector = calculateTargetSector(currentMap, dirChar, maxMapBounds, roundWorld);
               }
-            } else if (!airLock) {
-              column = tape.length;
-              break;
+
+              if (nextSector && (cityWorldChar !== null || _isValidExit(driveName, currentMap, nextSector))) {
+                targetMap = nextSector;
+
+                if (cityWorldChar !== null) {
+                  var exitZ = findCityExitZ(nextSector);
+                  if (exitZ !== null) {
+                    targetZ = decodeZ(exitZ, zBase);
+                  } else {
+                    targetZ = currentZ;
+                  }
+                } else if (airLock) {
+                  if (word === 'Vn') targetZ = tempZ + ((GFX_ROWS - 1) * GFX_COLS);
+                  if (word === 'Vs') targetZ = tempZ - ((GFX_ROWS - 1) * GFX_COLS);
+                  if (word === 'Ve') targetZ = tempZ - (GFX_COLS - 1);
+                  if (word === 'Vw') targetZ = tempZ + (GFX_COLS - 1);
+                } else {
+                  if (word === 'Vn') targetZ = ((GFX_ROWS - 1) * GFX_COLS) + col;
+                  if (word === 'Vs') targetZ = col;
+                  if (word === 'Ve') targetZ = (row * GFX_COLS);
+                  if (word === 'Vw') targetZ = (row * GFX_COLS) + (GFX_COLS - 1);
+                }
+              } else if (!airLock) {
+                column = activeTape.length;
+                break;
+              }
+            }
+
+            var sectorChanged = (targetMap !== currentMap);
+            if (sectorChanged) {
+              runScrollOff(currentMap);
+            }
+
+            var newAvatar = state.avatar;
+            if (word === 'Ve' || word === 'Vw') {
+              if (_deps && typeof _deps.flipAvatarDirection === 'function') {
+                newAvatar = _deps.flipAvatarDirection(newAvatar, word);
+              } else if (typeof flipAvatarDirection === 'function') {
+                newAvatar = flipAvatarDirection(newAvatar, word);
+              }
+            }
+
+            state.sector = targetMap;
+            state.z      = targetZ;
+            state.zStr   = encodeZ(targetZ, zBase);
+            state.avatar = newAvatar;
+
+            if (sectorChanged) {
+              runScrollOn(targetMap);
             }
           }
-
-          if (word === 'Ve' || word === 'Vw') {
-            if (_deps && typeof _deps.flipAvatarDirection === 'function') {
-              newAvatar = _deps.flipAvatarDirection(newAvatar, word);
-            } else if (typeof flipAvatarDirection === 'function') {
-              newAvatar = flipAvatarDirection(newAvatar, word);
-            }
-          }
-
-          state.sector = targetMap;
-          state.z      = targetZ;
-          state.zStr   = encodeZ(targetZ, zBase);
-          state.avatar = newAvatar;
+          break;
         }
-        break;
-      }
 
-      case 'Vt': {
-        var targetSector = tape.slice(column, column + 2); column += 2;
-        var zToken       = tape.slice(column, column + 2); column += 2;
+        case 'Vt': {
+          var targetSector = activeTape.slice(column, column + 2); column += 2;
+          var zToken       = activeTape.slice(column, column + 2); column += 2;
 
-        if (!switchopen) {
-          var targetZStr = state.zStr;
-          if (!ifnot) {
-            if (!_isValidExit(driveName, state.sector, targetSector)) {
-              break;
+          if (!switchopen) {
+            var targetZStr = state.zStr;
+            if (!ifnot) {
+              if (!_isValidExit(driveName, state.sector, targetSector)) {
+                break;
+              }
             }
-          }
 
-          var isValidZ = false;
-          if (zBase === 10) {
-            isValidZ = /^\d{2}$/.test(zToken);
-          } else if (zBase === 52) {
-            isValidZ = zToken.length === 2 && encodeZ(decodeZ(zToken, 52), 52) === zToken;
-          } else {
-            var zNum = parseInt(zToken, zBase);
-            isValidZ = !isNaN(zNum) && zToken.toUpperCase() === encodeZ(zNum, zBase);
-          }
+            var isValidZ = false;
+            if (zBase === 10) {
+              isValidZ = /^\d{2}$/.test(zToken);
+            } else if (zBase === 52) {
+              isValidZ = zToken.length === 2 && encodeZ(decodeZ(zToken, 52), 52) === zToken;
+            } else {
+              var zNum = parseInt(zToken, zBase);
+              isValidZ = !isNaN(zNum) && zToken.toUpperCase() === encodeZ(zNum, zBase);
+            }
 
-          var normZToken = (zBase === 52) ? zToken : zToken.toUpperCase();
+            var normZToken = (zBase === 52) ? zToken : zToken.toUpperCase();
 
-          if (isValidZ && !/^[A-Z][a-z0-9]$/.test(zToken)) {
-            targetZStr = normZToken;
-          } else if (/^[A-Z]/.test(zToken)) {
-            var foundZ = findItemZ(targetSector, zToken);
-            if (foundZ !== null) {
-              targetZStr = (zBase === 52) ? foundZ : foundZ.toUpperCase();
-            } else if (isValidZ) {
+            if (isValidZ && !/^[A-Z][a-z0-9]$/.test(zToken)) {
               targetZStr = normZToken;
-            }
-          }
-
-          state.sector = targetSector;
-          state.zStr   = targetZStr;
-          state.z      = decodeZ(targetZStr, zBase);
-        }
-        ifnot = false;
-        break;
-      }
-
-      case 'Vc': {
-        if (!switchopen) {
-          if (!ifnot) {
-            var cityChar = _cityCharFromWorld(state.sector.charAt(1));
-            if (cityChar !== null) {
-              var targetSector = state.sector.charAt(0) + cityChar;
-              var targetZStr = state.zStr;
-
-              var exitZ = findCityExitZ(targetSector);
-              if (exitZ !== null) {
-                targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
+            } else if (/^[A-Z]/.test(zToken)) {
+              var foundZ = findItemZ(targetSector, zToken);
+              if (foundZ !== null) {
+                targetZStr = (zBase === 52) ? foundZ : foundZ.toUpperCase();
+              } else if (isValidZ) {
+                targetZStr = normZToken;
               }
-
-              state.sector = targetSector;
-              state.zStr   = targetZStr;
-              state.z      = decodeZ(targetZStr, zBase);
             }
-          } else {
-            var worldChar = _worldCharFromCity(state.sector.charAt(1));
-            if (worldChar !== null) {
-              var targetSector = state.sector.charAt(0) + worldChar;
-              var targetZStr = state.zStr;
-              var exitZ = findCityExitZ(targetSector);
-              if (exitZ !== null) {
-                targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
-              }
-              state.sector = targetSector;
-              state.zStr   = targetZStr;
-              state.z      = decodeZ(targetZStr, zBase);
+
+            var oldSector = state.sector;
+            var sectorChanged = (targetSector !== oldSector);
+            if (sectorChanged) {
+              runScrollOff(oldSector);
+            }
+
+            state.sector = targetSector;
+            state.zStr   = targetZStr;
+            state.z      = decodeZ(targetZStr, zBase);
+
+            if (sectorChanged) {
+              runScrollOn(targetSector);
             }
           }
           ifnot = false;
-        } else {
-          if (ifnot) ifnot = false;
+          break;
         }
-        break;
-      }
 
-      case 'Vl': {
-        if (!switchopen) {
-          var activeSectors = {};
+        case 'Vc': {
+          if (!switchopen) {
+            if (!ifnot) {
+              var cityChar = _cityCharFromWorld(state.sector.charAt(1));
+              if (cityChar !== null) {
+                var oldSector = state.sector;
+                var targetSector = state.sector.charAt(0) + cityChar;
+                var targetZStr = state.zStr;
 
-          var pListRes = _deps.fileList(driveName, 'p/', null, sessionToken);
-          if (pListRes && pListRes.success && pListRes.listing) {
-            var pFiles = pListRes.listing.trim().split(/\s+/);
-            for (var i = 0; i < pFiles.length; i++) {
-              if (!pFiles[i]) continue;
-              var pLoad = _deps.fileLoad(driveName, '/', 'p/' + pFiles[i], 'UNIVAC');
-              if (pLoad.success && pLoad.content && pLoad.content.length >= 2) {
-                var sec = pLoad.content.substring(0, 2);
-                activeSectors[sec] = true;
+                var exitZ = findCityExitZ(targetSector);
+                if (exitZ !== null) {
+                  targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
+                }
+
+                var sectorChanged = (targetSector !== oldSector);
+                if (sectorChanged) runScrollOff(oldSector);
+
+                state.sector = targetSector;
+                state.zStr   = targetZStr;
+                state.z      = decodeZ(targetZStr, zBase);
+
+                if (sectorChanged) runScrollOn(targetSector);
+              }
+            } else {
+              var worldChar = _worldCharFromCity(state.sector.charAt(1));
+              if (worldChar !== null) {
+                var oldSector = state.sector;
+                var targetSector = state.sector.charAt(0) + worldChar;
+                var targetZStr = state.zStr;
+                var exitZ = findCityExitZ(targetSector);
+                if (exitZ !== null) {
+                  targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
+                }
+
+                var sectorChanged = (targetSector !== oldSector);
+                if (sectorChanged) runScrollOff(oldSector);
+
+                state.sector = targetSector;
+                state.zStr   = targetZStr;
+                state.z      = decodeZ(targetZStr, zBase);
+
+                if (sectorChanged) runScrollOn(targetSector);
               }
             }
+            ifnot = false;
+          } else {
+            if (ifnot) ifnot = false;
           }
+          break;
+        }
 
-          activeSectors[state.sector] = true;
+        case 'Vl': {
+          if (!switchopen) {
+            var activeSectors = {};
 
-          var pCSVArr = [];
-          var knownSectorsArr = [];
-          var myTeam = state.id;
+            var pListRes = _deps.fileList(driveName, 'p/', null, sessionToken);
+            if (pListRes && pListRes.success && pListRes.listing) {
+              var pFiles = pListRes.listing.trim().split(/\s+/);
+              for (var i = 0; i < pFiles.length; i++) {
+                if (!pFiles[i]) continue;
+                var pLoad = _deps.fileLoad(driveName, '/', 'p/' + pFiles[i], 'UNIVAC');
+                if (pLoad.success && pLoad.content && pLoad.content.length >= 2) {
+                  var sec = pLoad.content.substring(0, 2);
+                  activeSectors[sec] = true;
+                }
+              }
+            }
 
-          for (var sec in activeSectors) {
-            var secListRes = _deps.fileList(driveName, 'w/' + sec, null, sessionToken);
-            if (secListRes && secListRes.success && secListRes.listing) {
-              var wFiles = secListRes.listing.trim().split(/\s+/);
-              var secPlayers = [];
-              var teammateInSector = false;
+            activeSectors[state.sector] = true;
 
-              for (var j = 0; j < wFiles.length; j++) {
-                var fname = wFiles[j];
-                if (fname && fname.length >= 8) {
-                  var fid = fname.substring(0, 2);
-                  if (fid >= 'Sa' && fid < 'Ua') {
-                    var fz = fname.substring(2, 4);
-                    secPlayers.push(fid + sec + fz);
-                    if (fid === myTeam) {
-                      teammateInSector = true;
+            var pCSVArr = [];
+            var knownSectorsArr = [];
+            var myTeam = state.id;
+
+            for (var sec in activeSectors) {
+              var secListRes = _deps.fileList(driveName, 'w/' + sec, null, sessionToken);
+              if (secListRes && secListRes.success && secListRes.listing) {
+                var wFiles = secListRes.listing.trim().split(/\s+/);
+                var secPlayers = [];
+                var teammateInSector = false;
+
+                for (var j = 0; j < wFiles.length; j++) {
+                  var fname = wFiles[j];
+                  if (fname && fname.length >= 8) {
+                    var fid = fname.substring(0, 2);
+                    if (fid >= 'Sa' && fid < 'Ua') {
+                      var fz = fname.substring(2, 4);
+                      secPlayers.push(fid + sec + fz);
+                      if (fid === myTeam) {
+                        teammateInSector = true;
+                      }
                     }
                   }
                 }
-              }
 
-              if (teammateInSector) {
-                knownSectorsArr.push(sec);
-                pCSVArr = pCSVArr.concat(secPlayers);
-              }
-            }
-          }
-
-          var pCSV = pCSVArr.join('~');
-          var knownSectorsStr = knownSectorsArr.join('');
-          output += "Vl" + state.sector + state.zStr + pCSV + "|" + knownSectorsStr;
-        }
-        break;
-      }
-
-      case 'Xt': {
-        var targetId = tape.slice(column, column + 4);
-        column += 4;
-
-        if (!switchopen && !ifnot) {
-          var w7 = register['W7'];
-          if (w7 && w7 !== '00') {
-            var attackVal = getRegValue(w7).toString().padStart(2, '0');
-            var myTeamId = state.id;
-
-            var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + state.sector, null, sessionToken) : {success: false, listing: ''};
-            if (listRes.success && listRes.listing) {
-              var files = listRes.listing.trim().split(/\s+/);
-              var targetTeamId = null;
-
-              for (var i = 0; i < files.length; i++) {
-                var fname = files[i];
-                if (fname.length >= 8 && fname.substring(4, 8) === targetId) {
-                  targetTeamId = fname.substring(0, 2);
-                  break;
-                }
-              }
-
-              if (targetTeamId && targetTeamId !== myTeamId) {
-                var tagPath = 'w/' + state.sector + '/Xt' + targetId;
-                var tagContent = state.playerid + attackVal;
-                var tsTag = _deps.futureTimestamp(1);
-                _deps.fileSave(driveName, '/', tagPath, tagContent, sessionToken, sessionToken, 'X' + tsTag);
-              }
-            }
-          }
-        }
-        ifnot = false;
-        break;
-      }
-
-      case 'Xz': {
-        var secToken = tape.slice(column, column + 2); column += 2;
-        var zToken   = tape.slice(column, column + 2); column += 2;
-        var tileCode = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen) {
-          var targetSector = (secToken.charAt(0) === 'W') ? (register[secToken] || secToken) : secToken;
-          var targetZ = resolveZToken(zToken);
-          if (isNaN(targetZ)) targetZ = 0;
-          var targetZStr = encodeZ(targetZ, zBase);
-
-          var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + targetSector, null, sessionToken) : {success: false, listing: ''};
-          var files = (listRes.success && listRes.listing) ? listRes.listing.trim().split(/\s+/) : [];
-          var markerToDelete = null;
-
-          for (var i = 0; i < files.length; i++) {
-            if (files[i].length === 6 && files[i].substring(0, 2) === 'Xz' && files[i].substring(2, 4) === targetZStr) {
-              markerToDelete = files[i];
-              break;
-            }
-          }
-
-          if (markerToDelete) {
-            _deps.fileDelete(driveName, '/', 'w/' + targetSector + '/' + markerToDelete, sessionToken);
-          }
-
-          var markerFile = 'Xz' + targetZStr + tileCode;
-          var tsMarker = _deps.futureTimestamp(1);
-          _deps.fileSave(driveName, '/', 'w/' + targetSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
-
-          var mPath = 'w/' + targetSector + '/m';
-          var mLoad = _deps.fileLoad(driveName, '/', mPath, 'UNIVAC');
-          var mContent = (mLoad.success && mLoad.content) ? mLoad.content : '';
-
-          var charIdx = targetZ * 2;
-          while (mContent.length < charIdx + 2) {
-            mContent += 'Ga';
-          }
-
-          mContent = mContent.substring(0, charIdx) + tileCode + mContent.substring(charIdx + 2);
-          _deps.fileSave(driveName, '/', mPath, mContent, sessionToken, sessionToken);
-          _mapCache[targetSector] = mContent;
-        }
-        break;
-      }
-
-      case 'Vx': {
-        var token = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen) {
-          if (ifnot) {
-            if (token.charAt(0) === 'W') {
-              if (objfile && objfile.substring(0, 4) !== "RAM:") {
-                var oParts = objfile.replace(/^\//, '').split('/');
-                if (oParts.length >= 3 && oParts[0] === 'w' && oParts[2].length >= 6) {
-                  var oId = oParts[2].substring(0, 2);
-                  register[token] = oId;
+                if (teammateInSector) {
+                  knownSectorsArr.push(sec);
+                  pCSVArr = pCSVArr.concat(secPlayers);
                 }
               }
             }
-          } else {
-            if (objfile && objfile.substring(0, 4) !== "RAM:") {
-              var oParts = objfile.replace(/^\//, '').split('/');
-              if (oParts.length >= 3 && oParts[0] === 'w') {
-                var oSector = oParts[1];
-                var oFilename = oParts[2];
 
-                if (oFilename.length >= 6) {
-                  var oId = oFilename.substring(0, 2);
-                  var oZ = oFilename.substring(2, 4);
-                  var oData = oFilename.substring(4);
+            var pCSV = pCSVArr.join('~');
+            var knownSectorsStr = knownSectorsArr.join('');
+            output += "Vl" + state.sector + state.zStr + pCSV + "|" + knownSectorsStr;
+          }
+          break;
+        }
 
-                  var newId = (token.charAt(0) === 'W') ? (register[token] || token) : token;
+        case 'Xt': {
+          var targetId = activeTape.slice(column, column + 4);
+          column += 4;
 
-                  if (oId !== newId) {
-                    var newFilename = newId + oZ + oData;
-                    var newObjFile = 'w/' + oSector + '/' + newFilename;
+          if (!switchopen && !ifnot) {
+            var atkLoad = _deps.fileLoad(driveName, '/', 'a/univacTag', 'UNIVAC');
+            var atkSpec = (atkLoad.success && atkLoad.content) ? atkLoad.content.trim() : '';
+            if (atkSpec.length === 2 && atkSpec !== '00') {
+              var attackVal = getRegValue(atkSpec).toString().padStart(2, '0');
+              var myTeamId = state.id;
 
-                    var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
-                    var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
-                    var originalId = oId;
-                    var markerToDelete = null;
+              var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + state.sector, null, sessionToken) : {success: false, listing: ''};
+              if (listRes.success && listRes.listing) {
+                var files = listRes.listing.trim().split(/\s+/);
+                var targetTeamId = null;
 
-                    for (var i = 0; i < files.length; i++) {
-                      if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
-                        originalId = files[i].substring(2, 4);
-                        markerToDelete = files[i];
-                        break;
-                      }
-                    }
-
-                    if (markerToDelete) {
-                      _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
-                    }
-                    if (originalId !== newId) {
-                      var markerFile = 'Vx' + originalId + newId;
-                      var tsMarker = _deps.futureTimestamp(1);
-                      _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
-                    }
-
-                    if (typeof _deps.fileRename === 'function') {
-                      _deps.fileRename(driveName, '/', objfile, newObjFile, sessionToken);
-                    } else {
-                      _deps.fileDelete(driveName, '/', objfile, sessionToken);
-                      var tsObj = _deps.futureTimestamp(1);
-                      _deps.fileSave(driveName, '/', newObjFile, tape, sessionToken, sessionToken, tsObj);
-                    }
-                    objfile = newObjFile;
+                for (var i = 0; i < files.length; i++) {
+                  var fname = files[i];
+                  if (fname.length >= 8 && fname.substring(4, 8) === targetId) {
+                    targetTeamId = fname.substring(0, 2);
+                    break;
                   }
                 }
-              }
-            }
-          }
-        }
 
-        ifnot = false;
-        break;
-      }
-
-      case 'Vy': {
-        var token = tape.slice(column, column + 2); column += 2;
-
-        if (!switchopen) {
-          if (ifnot) {
-            if (token.charAt(0) === 'W') {
-              if (objfile && objfile.substring(0, 4) !== "RAM:") {
-                var oParts = objfile.replace(/^\//, '').split('/');
-                if (oParts.length >= 3 && oParts[0] === 'w' && oParts[2].length >= 6) {
-                  var oZ = oParts[2].substring(2, 4);
-                  register[token] = oZ;
-                }
-              }
-            }
-          } else {
-            if (objfile && objfile.substring(0, 4) !== "RAM:") {
-              var oParts = objfile.replace(/^\//, '').split('/');
-              if (oParts.length >= 3 && oParts[0] === 'w') {
-                var oSector = oParts[1];
-                var oFilename = oParts[2];
-
-                if (oFilename.length >= 6) {
-                  var oId = oFilename.substring(0, 2);
-                  var oZ = oFilename.substring(2, 4);
-                  var oData = oFilename.substring(4);
-
-                  var targetZ = resolveZToken(token);
-                  if (isNaN(targetZ)) targetZ = 0;
-                  var targetZStr = encodeZ(targetZ, zBase);
-
-                  if (oZ !== targetZStr) {
-                    var newFilename = oId + targetZStr + oData;
-                    var newObjFile = 'w/' + oSector + '/' + newFilename;
-
-                    var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
-                    var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
-                    var originalId = oId;
-                    var markerToDelete = null;
-
-                    for (var i = 0; i < files.length; i++) {
-                      if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
-                        originalId = files[i].substring(2, 4);
-                        break;
-                      }
-                    }
-
-                    for (var i = 0; i < files.length; i++) {
-                      if (files[i].length === 6 && files[i].substring(0, 2) === 'Vy' && files[i].substring(2, 4) === originalId) {
-                        markerToDelete = files[i];
-                        break;
-                      }
-                    }
-
-                    if (markerToDelete) {
-                      _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
-                    }
-
-                    var markerFile = 'Vy' + originalId + targetZStr;
-                    var tsMarker = _deps.futureTimestamp(1);
-                    _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
-
-                    if (typeof _deps.fileRename === 'function') {
-                      _deps.fileRename(driveName, '/', objfile, newObjFile, sessionToken);
-                    } else {
-                      _deps.fileDelete(driveName, '/', objfile, sessionToken);
-                      var tsObj = 'X' + _deps.futureTimestamp(1);
-                      _deps.fileSave(driveName, '/', newObjFile, tape, sessionToken, sessionToken, tsObj);
-                    }
-                    objfile = newObjFile;
-                  }
+                if (targetTeamId && targetTeamId !== myTeamId) {
+                  var tagPath = 'w/' + state.sector + '/Xt' + targetId;
+                  var tagContent = state.playerid + attackVal;
+                  var tsTag = _deps.futureTimestamp(1);
+                  _deps.fileSave(driveName, '/', tagPath, tagContent, sessionToken, sessionToken, 'X' + tsTag);
                 }
               }
             }
           }
+          ifnot = false;
+          break;
         }
 
-        ifnot = false;
-        break;
-      }
+        case 'Xz': {
+          var secToken = activeTape.slice(column, column + 2); column += 2;
+          var zToken   = activeTape.slice(column, column + 2); column += 2;
+          var tileCode = activeTape.slice(column, column + 2); column += 2;
 
-      case 'Vz': {
-        var zToken = tape.slice(column, column + 2); column += 2;
-        if (!switchopen) {
-          if (ifnot) {
-            if (zToken.charAt(0) === 'W' && LOWER_NUM.indexOf(zToken.charAt(1)) !== -1) {
-              register[zToken] = state.zStr;
-            }
-          } else {
+          if (!switchopen) {
+            var targetSector = (secToken.charAt(0) === 'W') ? (register[secToken] || secToken) : secToken;
             var targetZ = resolveZToken(zToken);
             if (isNaN(targetZ)) targetZ = 0;
-            state.z = targetZ;
-            state.zStr = encodeZ(targetZ, zBase);
-          }
-        }
-        ifnot = false;
-        break;
-      }
+            var targetZStr = encodeZ(targetZ, zBase);
 
-      case 'Xx': {
-        if (!switchopen) {
-          column = tape.length;
+            var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + targetSector, null, sessionToken) : {success: false, listing: ''};
+            var files = (listRes.success && listRes.listing) ? listRes.listing.trim().split(/\s+/) : [];
+            var markerToDelete = null;
+
+            for (var i = 0; i < files.length; i++) {
+              if (files[i].length === 6 && files[i].substring(0, 2) === 'Xz' && files[i].substring(2, 4) === targetZStr) {
+                markerToDelete = files[i];
+                break;
+              }
+            }
+
+            if (markerToDelete) {
+              _deps.fileDelete(driveName, '/', 'w/' + targetSector + '/' + markerToDelete, sessionToken);
+            }
+
+            var markerFile = 'Xz' + targetZStr + tileCode;
+            var tsMarker = _deps.futureTimestamp(1);
+            _deps.fileSave(driveName, '/', 'w/' + targetSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+
+            var mPath = 'w/' + targetSector + '/m';
+            var mLoad = _deps.fileLoad(driveName, '/', mPath, 'UNIVAC');
+            var mContent = (mLoad.success && mLoad.content) ? mLoad.content : '';
+
+            var charIdx = targetZ * 2;
+            while (mContent.length < charIdx + 2) {
+              mContent += 'Ga';
+            }
+
+            mContent = mContent.substring(0, charIdx) + tileCode + mContent.substring(charIdx + 2);
+            _deps.fileSave(driveName, '/', mPath, mContent, sessionToken, sessionToken);
+            _mapCache[targetSector] = mContent;
+          }
+          break;
+        }
+
+        case 'Vx': {
+          var token = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen) {
+            if (ifnot) {
+              if (token.charAt(0) === 'W') {
+                if (activeObjFile && activeObjFile.substring(0, 4) !== "RAM:") {
+                  var oParts = activeObjFile.replace(/^\//, '').split('/');
+                  if (oParts.length >= 3 && oParts[0] === 'w' && oParts[2].length >= 6) {
+                    var oId = oParts[2].substring(0, 2);
+                    register[token] = oId;
+                  }
+                }
+              }
+            } else {
+              if (activeObjFile && activeObjFile.substring(0, 4) !== "RAM:") {
+                var oParts = activeObjFile.replace(/^\//, '').split('/');
+                if (oParts.length >= 3 && oParts[0] === 'w') {
+                  var oSector = oParts[1];
+                  var oFilename = oParts[2];
+
+                  if (oFilename.length >= 6) {
+                    var oId = oFilename.substring(0, 2);
+                    var oZ = oFilename.substring(2, 4);
+                    var oData = oFilename.substring(4);
+
+                    var newId = (token.charAt(0) === 'W') ? (register[token] || token) : token;
+
+                    if (oId !== newId) {
+                      var newFilename = newId + oZ + oData;
+                      var newObjFile = 'w/' + oSector + '/' + newFilename;
+
+                      var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
+                      var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
+                      var originalId = oId;
+                      var markerToDelete = null;
+
+                      for (var i = 0; i < files.length; i++) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
+                          originalId = files[i].substring(2, 4);
+                          markerToDelete = files[i];
+                          break;
+                        }
+                      }
+
+                      if (markerToDelete) {
+                        _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
+                      }
+                      if (originalId !== newId) {
+                        var markerFile = 'Vx' + originalId + newId;
+                        var tsMarker = _deps.futureTimestamp(1);
+                        _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+                      }
+
+                      if (typeof _deps.fileRename === 'function') {
+                        _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
+                      } else {
+                        _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
+                        var tsObj = _deps.futureTimestamp(1);
+                        _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
+                      }
+                      activeObjFile = newObjFile;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          ifnot = false;
+          break;
+        }
+
+        case 'Vy': {
+          var token = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen) {
+            if (ifnot) {
+              if (token.charAt(0) === 'W') {
+                if (activeObjFile && activeObjFile.substring(0, 4) !== "RAM:") {
+                  var oParts = activeObjFile.replace(/^\//, '').split('/');
+                  if (oParts.length >= 3 && oParts[0] === 'w' && oParts[2].length >= 6) {
+                    var oZ = oParts[2].substring(2, 4);
+                    register[token] = oZ;
+                  }
+                }
+              }
+            } else {
+              if (activeObjFile && activeObjFile.substring(0, 4) !== "RAM:") {
+                var oParts = activeObjFile.replace(/^\//, '').split('/');
+                if (oParts.length >= 3 && oParts[0] === 'w') {
+                  var oSector = oParts[1];
+                  var oFilename = oParts[2];
+
+                  if (oFilename.length >= 6) {
+                    var oId = oFilename.substring(0, 2);
+                    var oZ = oFilename.substring(2, 4);
+                    var oData = oFilename.substring(4);
+
+                    var targetZ = resolveZToken(token);
+                    if (isNaN(targetZ)) targetZ = 0;
+                    var targetZStr = encodeZ(targetZ, zBase);
+
+                    if (oZ !== targetZStr) {
+                      var newFilename = oId + targetZStr + oData;
+                      var newObjFile = 'w/' + oSector + '/' + newFilename;
+
+                      var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
+                      var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
+                      var originalId = oId;
+                      var markerToDelete = null;
+
+                      for (var i = 0; i < files.length; i++) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
+                          originalId = files[i].substring(2, 4);
+                          break;
+                        }
+                      }
+
+                      for (var i = 0; i < files.length; i++) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vy' && files[i].substring(2, 4) === originalId) {
+                          markerToDelete = files[i];
+                          break;
+                        }
+                      }
+
+                      if (markerToDelete) {
+                        _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
+                      }
+
+                      var markerFile = 'Vy' + originalId + targetZStr;
+                      var tsMarker = _deps.futureTimestamp(1);
+                      _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+
+                      if (typeof _deps.fileRename === 'function') {
+                        _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
+                      } else {
+                        _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
+                        var tsObj = 'X' + _deps.futureTimestamp(1);
+                        _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
+                      }
+                      activeObjFile = newObjFile;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          ifnot = false;
+          break;
+        }
+
+        case 'Vz': {
+          var zToken = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen) {
+            if (ifnot) {
+              if (isAnyReg(zToken)) {
+                setReg(zToken, state.zStr);
+              }
+            } else {
+              var targetZ = resolveZToken(zToken);
+              if (isNaN(targetZ)) targetZ = 0;
+              state.z = targetZ;
+              state.zStr = encodeZ(targetZ, zBase);
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Xx': {
+          if (!switchopen) {
+            column = activeTape.length;
+            switchopen = false;
+            ifnot = false;
+            break;
+          }
           switchopen = false;
           ifnot = false;
           break;
         }
-        switchopen = false;
-        ifnot = false;
-        break;
-      }
 
-      case 'S^': {
-        var endCol = tape.indexOf('^S', column);
-        var plugContent = "";
+        case 'S^': {
+          var endCol = activeTape.indexOf('^S', column);
+          var plugContent = "";
 
-        if (endCol !== -1) {
-          plugContent = tape.slice(column, endCol);
-          column = endCol + 2;
-        } else {
-          plugContent = tape.slice(column);
-          column = tape.length;
+          if (endCol !== -1) {
+            plugContent = activeTape.slice(column, endCol);
+            column = endCol + 2;
+          } else {
+            plugContent = activeTape.slice(column);
+            column = activeTape.length;
+          }
+
+          if (!switchopen) {
+            output += 'S^' + plugContent + '^S';
+          }
+          break;
         }
 
-        if (!switchopen) {
-          output += 'S^' + plugContent + '^S';
+        default: {
+          break;
         }
-        break;
-      }
-
-      default: {
-        break;
       }
     }
   }
+
+  runTape(tape, objfile);
 
   // ── 4. Save and Cleanup ───────────────────────────────────────────────────
 
   state.content = state.content.replace(/W@[0-9A-Za-z][0-9A-Za-z_()[\]{}^,:;+\-=%@]/g, '');
   for (var _rk in register) {
-    if (!/^W[a-z]$/.test(_rk)) continue;
+    if (!Object.prototype.hasOwnProperty.call(register, _rk) || !isPlayerReg(_rk)) continue;
     var _rv = register[_rk];
     var _re = new RegExp(_rk + '[0-9A-Za-z][0-9A-Za-z_()\\[\\]{}^,:;+\\-=%@]');
     if (!_rv || _rv === '00') {
@@ -1370,6 +1624,10 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     } else {
       state.content += _rk + _rv;
     }
+  }
+
+  if (univacRegDirty) {
+    saveconfig(driveName);
   }
 
   var newPath = 'w/' + state.sector + '/' + state.id + state.zStr + state.playerid + state.avatar;
@@ -1411,7 +1669,7 @@ function getDriveRegisters(driveName) {
   if (!_global.registers) _global.registers = {};
 
   if (!_global.registers[driveName]) {
-    _global.registers[driveName] = { W4: 'Dd' };
+    _global.registers[driveName] = {};
     loadconfig(driveName);
   }
   return _global.registers[driveName];
@@ -1420,39 +1678,41 @@ function getDriveRegisters(driveName) {
 function saveconfig(drive) {
   const reg = getDriveRegisters(drive);
   let newconfig = "";
-  for (let i = 0; i <= 9; i++) {
-    const key = 'W' + i;
-    if (reg[key]) {
+  for (let i = 0; i < UNIVAC_REG_CHARS.length; i++) {
+    const key = 'W' + UNIVAC_REG_CHARS.charAt(i);
+    if (reg[key] && reg[key] !== '00') {
       newconfig += key + reg[key];
     }
   }
-  _deps.fileSave(drive, '/', 'w/a', newconfig, 'UNIVAC', 'UNIVAC');
+  _deps.fileSave(drive, '/', 'a/univacRegisters', newconfig, 'UNIVAC', 'UNIVAC');
 }
-
-const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const LOWER_NUM = "abcdefghijklmnopqrstuvwxyz0123456789%()+,-:;=[]^_{}@";
 
 function loadconfig(drive) {
   var _global = typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this);
   if (!_global.registers) _global.registers = {};
-  if (!_global.registers[drive]) _global.registers[drive] = { W4: 'Dd' };
+  if (!_global.registers[drive]) _global.registers[drive] = {};
   const reg = _global.registers[drive];
 
-  const configfile = _deps.fileLoad(drive, '/', 'w/a', 'UNIVAC');
+  const configfile = _deps.fileLoad(drive, '/', 'a/univacRegisters', 'UNIVAC');
   if (!configfile || !configfile.success || typeof configfile.content !== 'string') return;
 
-  let config = configfile.content;
+  for (let i = 0; i < UNIVAC_REG_CHARS.length; i++) {
+    delete reg['W' + UNIVAC_REG_CHARS.charAt(i)];
+  }
 
-  for (let column = 0; column < config.length; column += 4) {
+  let config = configfile.content.trim();
+  for (let column = 0; column + 4 <= config.length; column += 4) {
     const code = config.substring(column, column + 2);
     const value = config.substring(column + 2, column + 4);
-    if (code.startsWith('W')) { reg[code] = value; }
+    if (isUnivacReg(code)) {
+      reg[code] = value;
+    }
   }
 }
 
 function _incrementTwoCharCode(code) {
   const U = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const L = 'abcdefghijklmnopqrstuvwxyz0123456789%()+,-:;=@[]^_{}';
+  const L = 'abcdefghijklmnopqrstuvwxyz0123456789_()[]{}^,:;+-=%@';
   if (!code || code.length !== 2 || code === 'Zz') return 'Aa';
 
   const first  = U.indexOf(code[0]);
@@ -1514,7 +1774,7 @@ function registeradd(regObj, reg) {
   }
 
   const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789%()+,-:;=@[]^_{}';
+  const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789_()[]{}^,:;+-=%@';
 
   const first = UPPER.indexOf(val[0]);
   const second = LOWER.indexOf(val[1]);
@@ -1538,7 +1798,7 @@ function registersub(regObj, reg) {
   }
 
   const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789%()+,-:;=@[]^_{}';
+  const LOWER = 'abcdefghijklmnopqrstuvwxyz0123456789_()[]{}^,:;+-=%@';
 
   const first = UPPER.indexOf(val[0]);
   const second = LOWER.indexOf(val[1]);

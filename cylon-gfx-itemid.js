@@ -239,7 +239,7 @@ window.gfxItemID = function(i) {
 
         // Logic / Scripting
         "Xa": "request unique player-id",
-        "Xb": "Xb",
+        "Xb": "[big math add/big math subtract]",
         "Xc": "close switch.",
         "Xd": "dice roll",
         "Xe": "[if equal/if not equal] ",

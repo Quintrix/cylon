@@ -85,33 +85,12 @@ let proxyInputId = null;
 
 window.popupActive = false; // Tracks if a Cylon Popup is visible to protect the desktop layer
 
-document.body.addEventListener('pointerdown', function(e) {
-    const isPopVis = window.popupActive || (window.CylonPopManager && window.CylonPopManager.isPopupVisible && window.CylonPopManager.isPopupVisible());
-    if (isPopVis) {
-        let isMenu = window.CylonPopManager && window.CylonPopManager.isMenuOpen;
-        if (e.target.closest('#screen-wrapper')) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (window.PopForce !== 'visible' || isMenu) {
-                if (typeof window.hpop === 'function') window.hpop();
-            }
-        } else if (e.target.closest('#input-bar')) {
-            if (window.PopForce !== 'visible' || isMenu) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (typeof window.hpop === 'function') window.hpop();
-            }
-        }
-    }
-}, { capture: true });
-
 // DOS Boot State Variables
 let dosInitialized = false;
 let dosInitializing = null;
 window.proxyInputMaxLen = null; // NEW
 
 const LIVECD = Object.freeze(new Set([
-    'cylon.htm',
     'cylon.cfg',
     'cylon-theme.htm',
     'cylon-sdk.js',
@@ -129,12 +108,8 @@ const LIVECD = Object.freeze(new Set([
 ]));
 
 const PAGES = Object.freeze(new Set([
-    'cylon.htm',
     'cylon.cfg',
     'cylon-theme.htm',
-    'cylon-command.htm',
-    'cylon-krystals.htm',
-    'cylon-sdk.js',
     'cylon-files.htm',
     'cylon-desktop.htm',
     'cylon-desktop.gfx',
@@ -143,8 +118,6 @@ const PAGES = Object.freeze(new Set([
     'cylon-drives.htm',
     'cylon-calc.htm',
     'cylon-piano.htm',
-    'cylon-gfx.js',
-    'cylon-gfx-itemid.js',
     'cylon-gfx-mods.htm',
     'cylon-gfx-create.htm',
     'cylon-gfx-compiler.htm',
@@ -161,6 +134,11 @@ const PAGES = Object.freeze(new Set([
 // ============================================================================
 // 2. DISPLAY COMPONENT & DOS FORMATTERS
 // ============================================================================
+
+if (window.top !== window.self) {
+  document.documentElement.innerHTML = '';
+  throw new Error('Qandy OS must run as top-level window.');
+}
 
 function escapeHTML(str) {
     return str.replace(/[&<>'"]/g, tag => ({
@@ -548,6 +526,26 @@ function handlePopInputTap(e) {
     }
 }
 
+document.body.addEventListener('pointerdown', function(e) {
+    const isPopVis = window.popupActive || (window.CylonPopManager && window.CylonPopManager.isPopupVisible && window.CylonPopManager.isPopupVisible());
+    if (isPopVis) {
+        let isMenu = window.CylonPopManager && window.CylonPopManager.isMenuOpen;
+        if (e.target.closest('#screen-wrapper')) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (window.PopForce !== 'visible' || isMenu) {
+                if (typeof window.hpop === 'function') window.hpop();
+            }
+        } else if (e.target.closest('#input-bar')) {
+            if (window.PopForce !== 'visible' || isMenu) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof window.hpop === 'function') window.hpop();
+            }
+        }
+    }
+}, { capture: true });
+
 document.addEventListener('pointerdown', handlePopInputTap, { capture: true, passive: false });
 document.addEventListener('mousedown', handlePopInputTap, { capture: true, passive: false });
 document.addEventListener('touchstart', handlePopInputTap, { capture: true, passive: false });
@@ -614,10 +612,9 @@ window.prefillTerminal = function(cmdStr) {
 window.addEventListener('message', function(e) {
     // --- Security Upgrade: Origin and Source Validation ---
     if (window.location.origin !== "null" && e.origin !== window.location.origin) return;
-    let isKnownFrame = Array.from(document.querySelectorAll('iframe')).some(f => f.contentWindow === e.source);
-    if (e.source !== window && e.source !== window.parent && !isKnownFrame) return;
+    let isKnownFrame = Array.from(document.querySelectorAll('iframe.page-frame')).some(f => f.contentWindow === e.source);
+    if (e.source !== window && !isKnownFrame) return;
     // ------------------------------------------------------
-
     if (e.data.type === 'QANDY_REQ_INPUT') {
         if ((osMode === 'app-edit' || osMode === 'app-textarea') && proxyInputId && proxyInputId !== e.data.id) {
             window.applyProxyInputToTarget('QANDY_COMMIT_INPUT', proxyInputId, inputBuffer);

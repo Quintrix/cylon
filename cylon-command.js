@@ -983,11 +983,10 @@ async function handleCylonCommand(line) {
           else if (lowerPath.endsWith('.png') || lowerPath.endsWith('.jpg') || lowerPath.endsWith('.gif')) {
               var imgSrc = result.startsWith('data:image') ? result : filePath;
               if (global.CylonPopManager && typeof global.CylonPopManager.callPopHtm === 'function') {
-                  global.CylonPopManager.callPopHtm('<div style="display:flex;width:100%;height:100%;align-items:center;justify-content:center;background:var(--bg-color,#000);" onclick="hpop()"><img style="max-width:90%;max-height:90%;image-rendering:pixelated;border:2px solid var(--fg-color,#0f0);cursor:pointer;" src="' + imgSrc + '"></div>', 'center');
+                  global.CylonPopManager.callPopHtm('<div style="display:flex;align-items:center;justify-content:center;"><a href="gfx:hpop"><img style="max-width:85vw;max-height:75vh;image-rendering:pixelated;border:2px solid currentColor;display:block;" src="' + escapeAttr(imgSrc) + '"></a></div>', 'center');
               }
               return { handled: true, output: 'Displayed image ' + filePath };
           }
-
           // Fallback, display contents
           return { handled: true, output: result };
 
@@ -1447,6 +1446,190 @@ window.cycleActivePage = function() {
 (function() {
     "use strict";
 
+    const SAFE_POP_TAGS = new Set([
+        'a', 'abbr', 'b', 'blockquote', 'br', 'center', 'code', 'dd', 'del',
+        'div', 'dl', 'dt', 'em', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'hr', 'i', 'img', 'li', 'ol', 'p', 'pre', 's', 'small', 'span',
+        'strong', 'sub', 'sup', 'table', 'tbody', 'td', 'th', 'thead', 'tr',
+        'u', 'ul'
+    ]);
+
+    const BLOCKED_POP_TAGS = new Set([
+        'script', 'style', 'noscript', 'template', 'iframe', 'frame', 'frameset',
+        'object', 'embed', 'applet', 'svg', 'math', 'meta', 'base', 'link',
+        'form', 'input', 'textarea', 'select', 'button', 'option'
+    ]);
+
+    const SAFE_POP_ATTRS = new Set([
+        'align', 'alt', 'border', 'cellpadding', 'cellspacing', 'color',
+        'colspan', 'height', 'rowspan', 'size', 'style', 'title', 'width'
+    ]);
+
+    const SAFE_IMG_URL_RE = /^(?:https?:\/\/|data:image\/(?:png|gif|jpe?g|webp|bmp|x-icon|svg\+xml);|blob:)/i;
+    const SAFE_PROXY_INPUT_TYPES = new Set(['text', 'password', 'email', 'tel', 'url', 'search', 'number', 'textarea']);
+
+    function randomNonce() {
+        const bytes = new Uint8Array(16);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function sanitizeCssVal(val, fallback) {
+        if (!val || typeof val !== 'string') return fallback;
+        const clean = val.replace(/[;{}<>"'`]/g, '').trim();
+        return clean || fallback;
+    }
+
+    function sanitizeInlineStyle(styleStr) {
+        if (!styleStr) return '';
+        const lower = styleStr.toLowerCase();
+        if (lower.includes('expression(') || lower.includes('javascript:') ||
+            lower.includes('behavior:') || lower.includes('-moz-binding') ||
+            lower.includes('url(')) {
+            return '';
+        }
+        return styleStr;
+    }
+
+    function resolveImgSrc(rawSrc) {
+        const s = String(rawSrc || '').trim();
+        if (!s) return null;
+        if (SAFE_IMG_URL_RE.test(s)) return s;
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            try {
+                const abs = new URL(s, window.location.href).href;
+                if (SAFE_IMG_URL_RE.test(abs)) return abs;
+            } catch (e) {}
+        }
+        return null;
+    }
+
+    function sanitizePopHtml(html) {
+        const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+
+        function cleanNode(node) {
+            const children = Array.from(node.childNodes);
+            for (const child of children) {
+                if (child.nodeType === Node.TEXT_NODE) continue;
+                if (child.nodeType !== Node.ELEMENT_NODE) {
+                    node.removeChild(child);
+                    continue;
+                }
+                const tag = child.tagName.toLowerCase();
+                if (BLOCKED_POP_TAGS.has(tag)) {
+                    node.removeChild(child);
+                    continue;
+                }
+                cleanNode(child);
+
+                if (!SAFE_POP_TAGS.has(tag)) {
+                    while (child.firstChild) node.insertBefore(child.firstChild, child);
+                    node.removeChild(child);
+                    continue;
+                }
+
+                for (const attr of Array.from(child.attributes)) {
+                    const name = attr.name.toLowerCase();
+                    if (name.startsWith('on')) {
+                        child.removeAttribute(attr.name);
+                        continue;
+                    }
+                    if (tag === 'a' && name === 'href') {
+                        const href = attr.value.trim();
+                        if (/^gfx:/i.test(href)) {
+                            child.setAttribute('href', 'gfx:' + href.slice(4));
+                        } else {
+                            child.removeAttribute('href');
+                        }
+                        continue;
+                    }
+                    if (tag === 'img' && name === 'src') {
+                        const safeSrc = resolveImgSrc(attr.value);
+                        if (safeSrc) child.setAttribute('src', safeSrc);
+                        else child.removeAttribute('src');
+                        continue;
+                    }
+                    if (name === 'style') {
+                        const safeStyle = sanitizeInlineStyle(attr.value);
+                        if (safeStyle) child.setAttribute('style', safeStyle);
+                        else child.removeAttribute('style');
+                        continue;
+                    }
+                    if (!SAFE_POP_ATTRS.has(name)) {
+                        child.removeAttribute(attr.name);
+                    }
+                }
+            }
+        }
+
+        cleanNode(doc.body);
+        return doc.body.innerHTML;
+    }
+
+    function buildPopFrameSrcdoc(sanitizedHtml) {
+        const nonce = randomNonce();
+        const c = window.CylonColors || {};
+        const menuBg = sanitizeCssVal(c.MenuBgColor, '#111');
+        const menuFg = sanitizeCssVal(c.MenuFgColor, '#aaa');
+        const fontFace = sanitizeCssVal(c.Font, 'monospace');
+        const htmlLink = sanitizeCssVal(c.HtmlLink, '#0066cc');
+        const htmlVisited = sanitizeCssVal(c.HtmlVisited, '#800080');
+        const htmlHover = sanitizeCssVal(c.HtmlHover, '#00aaff');
+        const htmlActive = sanitizeCssVal(c.HtmlActive, '#ff0000');
+
+        const prefix =
+            `<!DOCTYPE html><html><head><meta charset="UTF-8">` +
+            `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data: blob:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">` +
+            `<style>` +
+            `:root{` +
+                `--menu-bg:${menuBg};--menu-fg:${menuFg};--font-face:${fontFace},monospace;` +
+                `--html-link:${htmlLink};--html-visited:${htmlVisited};--html-hover:${htmlHover};--html-active:${htmlActive};` +
+            `}` +
+            `html,body{margin:0;padding:0;background:transparent;color:var(--menu-fg);font-family:var(--font-face);font-size:14px;}` +
+            `#pop-root{display:inline-block;max-width:100%;box-sizing:border-box;}` +
+            `a{color:var(--html-link);text-decoration:underline;cursor:pointer;}` +
+            `a:visited{color:var(--html-visited);}` +
+            `a:hover{color:var(--html-hover);}` +
+            `a:active{color:var(--html-active);}` +
+            `</style></head><body><div id="pop-root">`;
+
+        const suffix =
+            `</div><script nonce="${nonce}">` +
+            `(function(){` +
+                `var lastW=0,lastH=0;` +
+                `function report(){` +
+                    `var root=document.getElementById('pop-root');if(!root)return;` +
+                    `var r=root.getBoundingClientRect();` +
+                    `var w=Math.ceil(Math.max(r.width,root.scrollWidth));` +
+                    `var h=Math.ceil(Math.max(r.height,root.scrollHeight));` +
+                    `if(w!==lastW||h!==lastH){lastW=w;lastH=h;` +
+                        `window.parent.postMessage({type:'resize',width:w,height:h},'*');` +
+                    `}` +
+                `}` +
+                `document.addEventListener('click',function(e){` +
+                    `var a=e.target&&e.target.closest?e.target.closest('a'):null;` +
+                    `if(!a)return;` +
+                    `var href=a.getAttribute('href')||'';` +
+                    `e.preventDefault();` +
+                    `if(/^gfx:/i.test(href)){` +
+                        `window.parent.postMessage({type:'gfx',cmd:href.slice(4)},'*');` +
+                    `}` +
+                `});` +
+                `if(typeof ResizeObserver!=='undefined'){` +
+                    `new ResizeObserver(report).observe(document.getElementById('pop-root'));` +
+                `}` +
+                `window.addEventListener('load',report);` +
+                `report();` +
+            `})();` +
+            `</script></body></html>`;
+
+        return prefix + sanitizedHtml + suffix;
+    }
+
     const CylonPopManager = {
         activeContext: null,
         pendingPop: null,
@@ -1476,6 +1659,11 @@ window.cycleActivePage = function() {
             window.PUV = null;
 
             window.addEventListener('message', (e) => this.handlePopMessage(e));
+            window.addEventListener('resize', () => this.repositionActivePop());
+            if (typeof MutationObserver !== 'undefined' && document.body) {
+                new MutationObserver(() => this.repositionActivePop())
+                    .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            }
             this.exposePopFunctions();
         },
 
@@ -1483,6 +1671,7 @@ window.cycleActivePage = function() {
             key = key || this.activeContextKey || '__terminal__';
             if (!this.pageStates[key]) {
                 this.pageStates[key] = {
+                    mode: 'none', // 'none' | 'htm' | 'menu' | 'input'
                     visible: false,
                     popForce: 'hidden',
                     popAlign: 'center',
@@ -1491,6 +1680,8 @@ window.cycleActivePage = function() {
                     menuElements: [],
                     menuActions: [],
                     selectedIndex: 0,
+                    sanitizedHtml: '',
+                    inputState: null,
                     fragment: null,
                     lastClickZ: -1
                 };
@@ -1514,6 +1705,11 @@ window.cycleActivePage = function() {
             if (this.isTaskbarMenu) return true;
             const st = this.getContextState(this.activeContextKey);
             return !!st.visible;
+        },
+
+        isPopInputOpen: function(key) {
+            const st = this.getContextState(key || this.activeContextKey);
+            return st.mode === 'input' && st.visible;
         },
 
         isMenuOpenForWindow: function(win) {
@@ -1545,7 +1741,9 @@ window.cycleActivePage = function() {
         saveActiveDOMToState: function() {
             const st = this.getContextState(this.activeContextKey);
             const popEl = document.getElementById('cylon-pop');
-            if (popEl && st.visible && !st.isMenuOpen && popEl.childNodes.length > 0) {
+            if (!popEl || !st.visible || st.isMenuOpen) return;
+
+            if (st.mode === 'input' && popEl.childNodes.length > 0) {
                 const frag = document.createDocumentFragment();
                 while (popEl.firstChild) {
                     frag.appendChild(popEl.firstChild);
@@ -1559,9 +1757,11 @@ window.cycleActivePage = function() {
             clearTimeout(window.PUV);
             window.PopUserTouched = false;
 
-            if (st.visible && st.fragment) {
-                this.createSimplePop(st.fragment, st.pos);
+            if (st.visible && st.mode === 'input' && st.fragment) {
+                this.mountPopNode(st.fragment, st.pos);
                 st.fragment = null;
+            } else if (st.visible && st.mode === 'htm' && st.sanitizedHtml !== null) {
+                this.mountPopFrame(st.sanitizedHtml, st.pos);
             } else {
                 const popEl = document.getElementById('cylon-pop');
                 if (popEl) popEl.innerHTML = '';
@@ -1586,6 +1786,7 @@ window.cycleActivePage = function() {
             } else {
                 const oldState = this.getContextState(this.activeContextKey);
                 if (oldState.isMenuOpen) {
+                    oldState.mode = 'none';
                     oldState.visible = false;
                     oldState.isMenuOpen = false;
                     oldState.menuElements = [];
@@ -1602,6 +1803,7 @@ window.cycleActivePage = function() {
             if (window.proxyInputInPopup) {
                 window.proxyInputInPopup = false;
                 window.proxyInputMask = false;
+                if (typeof window.hideFullKeyboard === 'function') window.hideFullKeyboard();
                 if (typeof window.setOSMode === 'function') {
                     window.setOSMode(newKey === '__terminal__' ? 'terminal' : 'app');
                 }
@@ -1616,6 +1818,11 @@ window.cycleActivePage = function() {
             if (key === this.activeContextKey) {
                 this.isTaskbarMenu = false;
                 this.callHpopForContext(key);
+            } else {
+                const st = this.pageStates[key];
+                if (st && st.mode === 'input' && st.inputState) {
+                    this.notifyInputClosed(st.inputState);
+                }
             }
             delete this.pageStates[key];
         },
@@ -1655,28 +1862,79 @@ window.cycleActivePage = function() {
 
         handlePopMessage: function(e) {
             if (!e.data || typeof e.data !== 'object') return;
-            if (window.location.origin !== "null" && e.origin !== window.location.origin) return;
-            let isKnownFrame = Array.from(document.querySelectorAll('iframe')).some(f => f.contentWindow === e.source);
-            if (e.source !== window && e.source !== window.parent && !isKnownFrame) return;
-
             const { type } = e.data;
+
+            // 1. Messages coming strictly from the sandboxed null-origin pop-frame
+            if (type === 'resize' || type === 'gfx') {
+                const popFrame = document.getElementById('pop-frame');
+                if (!popFrame || e.source !== popFrame.contentWindow || e.origin !== 'null') return;
+
+                if (type === 'resize') {
+                    const st = this.getContextState(this.activeContextKey);
+                    if (st.mode !== 'htm' || !st.visible || this.isTaskbarMenu) return;
+
+                    const bounds = this.getViewportBounds();
+                    const maxW = Math.max(120, Math.floor(bounds.maxRight * 0.9) - 16);
+                    const maxH = Math.max(80, Math.floor(bounds.maxBottom) - 24);
+                    const w = Math.min(Math.max(1, Number(e.data.width) || 1), maxW);
+                    const h = Math.min(Math.max(1, Number(e.data.height) || 1), maxH);
+
+                    popFrame.style.width = w + 'px';
+                    popFrame.style.height = h + 'px';
+
+                    const popEl = document.getElementById('cylon-pop');
+                    if (popEl) {
+                        this.applyPopPosition(popEl, st.pos);
+                        popEl.style.visibility = 'visible';
+                    }
+                    return;
+                }
+
+                if (type === 'gfx') {
+                    const cmd = String(e.data.cmd || '').trim();
+                    if (cmd.toLowerCase() === 'hpop') {
+                        window.hpop();
+                        return;
+                    }
+                    const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+                    const activeFrame = document.querySelector('.page-frame.active');
+                    if (activeFrame && activeFrame.contentWindow) {
+                        activeFrame.contentWindow.postMessage({ type: 'gfx', cmd: cmd }, origin);
+                    } else {
+                        window.postMessage({ type: 'gfx', cmd: cmd }, origin);
+                    }
+                    if (window.PopForce !== 'visible') {
+                        window.hpop();
+                    }
+                    return;
+                }
+            }
+
+            // 2. OS/App control messages coming only from parent/self or active page-frame apps
+            if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+            const isKnownPageFrame = Array.from(document.querySelectorAll('iframe.page-frame')).some(f => f.contentWindow === e.source);
+            if (e.source !== window && e.source !== window.parent && !isKnownPageFrame) return;
+
             const key = this.getContextKeyFromSource(e.source);
 
-            if (type === 'CYLON_POP_HTM') {
-                let pos = e.data.position;
+            const translatePosFromSource = (pos) => {
                 if (pos && typeof pos === 'object' && e.source && e.source !== window && e.source !== window.parent) {
-                    const frames = document.querySelectorAll('iframe');
+                    const frames = document.querySelectorAll('iframe.page-frame');
                     for (let i = 0; i < frames.length; i++) {
                         if (frames[i].contentWindow === e.source) {
                             const fRect = frames[i].getBoundingClientRect();
-                            pos = Object.assign({}, pos);
-                            if (typeof pos.x === 'number') pos.x += fRect.left;
-                            if (typeof pos.y === 'number') pos.y += fRect.top;
-                            break;
+                            const copy = Object.assign({}, pos);
+                            if (typeof copy.x === 'number') copy.x += fRect.left;
+                            if (typeof copy.y === 'number') copy.y += fRect.top;
+                            return copy;
                         }
                     }
                 }
-                this.callPopHtmForContext(key, e.data.html, pos);
+                return pos;
+            };
+
+            if (type === 'CYLON_POP_HTM') {
+                this.callPopHtmForContext(key, e.data.html, translatePosFromSource(e.data.position));
             } else if (type === 'CYLON_POP_HIDE') {
                 this.callHpopForContext(key);
             } else if (type === 'CYLON_POP_WEB') {
@@ -1687,6 +1945,17 @@ window.cycleActivePage = function() {
                 this.setPopAlignForContext(key, e.data.align);
             } else if (type === 'CYLON_POP_FORCE') {
                 this.setPopForceForContext(key, e.data.force);
+            } else if (type === 'CYLON_POP_INPUT') {
+                const cfg = Object.assign({}, e.data.config || {});
+                if (cfg.position) cfg.position = translatePosFromSource(cfg.position);
+                if (cfg.pos) cfg.pos = translatePosFromSource(cfg.pos);
+                this.callPopInputForContext(key, cfg, null, e.source, e.data.requestId);
+            } else if (type === 'CYLON_POP_INPUT_HIDE') {
+                this.hidePopInputForContext(key);
+            } else if (type === 'CYLON_POP_INPUT_UPDATE') {
+                this.updatePopInputForContext(key, e.data.patch || {});
+            } else if (type === 'CYLON_POP_CLIPBOARD') {
+                this.callPopClipboardForContext(key, e.data.text, e.data.message);
             }
         },
 
@@ -1695,42 +1964,76 @@ window.cycleActivePage = function() {
             key = key || this.activeContextKey;
             const st = this.getContextState(key);
 
-            st.visible = true;
-            st.isMenuOpen = false;
-            st.menuElements = [];
-            st.menuActions = [];
-            st.selectedIndex = 0;
-            st.pos = pos || st.popAlign || 'center';
-            st.lastClickZ = (window.lastClickZ !== undefined && window.lastClickZ !== -1)
-                ? window.lastClickZ
-                : (window.lastClickedZ !== undefined ? window.lastClickedZ : -1);
+            // Popup (popHtm) is disabled while popInput is open (one or the other, never both)
+            if (st.mode === 'input' && st.visible) return;
 
             if (window.parent && window.parent !== window && typeof window.parent.popHtm === 'function' && window.parent.popHtm !== window.popHtm) {
                 window.parent.popHtm(html, pos);
                 return;
             }
 
+            const sanitized = sanitizePopHtml(html);
+
+            st.mode = 'htm';
+            st.visible = true;
+            st.isMenuOpen = false;
+            st.menuElements = [];
+            st.menuActions = [];
+            st.selectedIndex = 0;
+            st.pos = pos || st.popAlign || 'center';
+            st.sanitizedHtml = sanitized;
+            st.inputState = null;
+            st.fragment = null;
+            st.lastClickZ = (window.lastClickZ !== undefined && window.lastClickZ !== -1)
+                ? window.lastClickZ
+                : (window.lastClickedZ !== undefined ? window.lastClickedZ : -1);
+
             if (key === this.activeContextKey && !this.isTaskbarMenu) {
                 clearTimeout(window.PUV);
                 window.PopUserTouched = false;
-                st.fragment = null;
-                this.createSimplePop(html, st.pos);
+                this.mountPopFrame(sanitized, st.pos);
                 this.syncGlobalsFromActive();
-            } else {
-                const frag = document.createDocumentFragment();
-                if (typeof html === 'string') {
-                    const tmp = document.createElement('div');
-                    tmp.innerHTML = html;
-                    while (tmp.firstChild) frag.appendChild(tmp.firstChild);
-                } else if (html instanceof Node) {
-                    frag.appendChild(html);
-                }
-                st.fragment = frag;
             }
         },
 
         callPopHtm: function(html, pos) {
             this.callPopHtmForContext(this.activeContextKey, html, pos);
+        },
+
+        notifyInputClosed: function(inputState) {
+            if (!inputState) return;
+            if (typeof inputState.onClose === 'function') {
+                try { inputState.onClose(); } catch (e) {}
+            }
+            if (inputState.sourceWin && inputState.requestId && inputState.sourceWin !== window) {
+                const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+                try {
+                    inputState.sourceWin.postMessage({
+                        type: 'CYLON_POP_INPUT_CLOSED',
+                        requestId: inputState.requestId
+                    }, origin);
+                } catch (e) {}
+            }
+        },
+
+        resetProxyInputIfActive: function(key) {
+            if (key === this.activeContextKey && window.proxyInputInPopup) {
+                window.proxyInputInPopup = false;
+                window.proxyInputMask = false;
+                window.proxyInputType = 'text';
+                window.proxyInputMaxLen = null;
+                if (typeof window.hideFullKeyboard === 'function') window.hideFullKeyboard();
+                if (typeof window.setOSMode === 'function') {
+                    window.setOSMode(key === '__terminal__' ? 'terminal' : 'app');
+                }
+            }
+        },
+
+        hidePopInputForContext: function(key) {
+            key = key || this.activeContextKey;
+            const st = this.getContextState(key);
+            if (st.mode !== 'input') return;
+            this.callHpopForContext(key);
         },
 
         callHpopForContext: function(key) {
@@ -1752,18 +2055,30 @@ window.cycleActivePage = function() {
             }
 
             const st = this.getContextState(key);
+            if (st.mode === 'input') {
+                this.notifyInputClosed(st.inputState);
+                this.resetProxyInputIfActive(key);
+                st.popForce = 'hidden';
+            }
+
+            st.mode = 'none';
             st.visible = false;
             st.isMenuOpen = false;
             st.menuElements = [];
             st.menuActions = [];
             st.selectedIndex = 0;
+            st.sanitizedHtml = '';
+            st.inputState = null;
             st.fragment = null;
 
             if (key === this.activeContextKey) {
                 clearTimeout(window.PUV);
                 window.PopUserTouched = false;
                 const popEl = document.getElementById('cylon-pop');
-                if (popEl) popEl.innerHTML = '';
+                if (popEl) {
+                    popEl.innerHTML = '';
+                    popEl.style.visibility = '';
+                }
                 const popWrapper = document.getElementById('cylon-pop-wrapper');
                 if (popWrapper) popWrapper.style.visibility = 'hidden';
                 this.syncGlobalsFromActive();
@@ -1822,12 +2137,14 @@ window.cycleActivePage = function() {
             let posOrCoords;
             if (e === 'topleft' || (e && e.pos === 'topleft')) {
                 posOrCoords = 'topleft';
+            } else if (e && e.pos === 'topcenter') {
+                posOrCoords = 'topcenter';
             } else {
                 let absX = (e && e.clientX) || 0;
                 let absY = (e && e.clientY) || 0;
 
                 if (isFromIframe) {
-                    let frames = document.querySelectorAll('iframe');
+                    let frames = document.querySelectorAll('iframe.page-frame');
                     for (let i = 0; i < frames.length; i++) {
                         if (frames[i].contentWindow === e.view) {
                             let rect = frames[i].getBoundingClientRect();
@@ -1881,7 +2198,6 @@ window.cycleActivePage = function() {
             menuFrag.appendChild(menuContainer);
 
             if (!isFromIframe) {
-                // Taskbar / OS menu: stash active page's popup so dismissing restores it
                 if (!this.isTaskbarMenu) {
                     this.saveActiveDOMToState();
                 }
@@ -1891,12 +2207,13 @@ window.cycleActivePage = function() {
                 this.menuActions = menuActions;
                 this.selectedIndex = 0;
 
-                this.createSimplePop(menuFrag, posOrCoords);
+                this.mountPopNode(menuFrag, posOrCoords);
                 this.syncGlobalsFromActive();
                 this.applyMenuHighlight();
             } else {
                 this.callHpopForContext(targetKey);
                 const st = this.getContextState(targetKey);
+                st.mode = 'menu';
                 st.visible = true;
                 st.isMenuOpen = true;
                 st.menuElements = menuElements;
@@ -1905,13 +2222,385 @@ window.cycleActivePage = function() {
                 st.pos = posOrCoords;
 
                 if (targetKey === this.activeContextKey && !this.isTaskbarMenu) {
-                    this.createSimplePop(menuFrag, posOrCoords);
+                    this.mountPopNode(menuFrag, posOrCoords);
                     this.syncGlobalsFromActive();
                     this.applyMenuHighlight();
                 } else {
                     st.fragment = menuFrag;
                 }
             }
+        },
+
+        // ------------------------------------------------------------------
+        // Structured Input Form (popInput) & Clipboard Helper (popClipboard)
+        // ------------------------------------------------------------------
+        buildPopInputFragment: function(inputState) {
+            const cfg = inputState.config || {};
+            const frag = document.createDocumentFragment();
+
+            const root = document.createElement('div');
+            root.style.cssText = [
+                'font-family: var(--font-face, monospace)',
+                'font-size: 14px',
+                'color: var(--menu-fg, #aaa)',
+                'padding: 8px 10px',
+                'display: flex',
+                'flex-direction: column',
+                'gap: 7px',
+                'box-sizing: border-box',
+                cfg.width ? ('width:' + sanitizeCssVal(cfg.width, 'auto')) : ''
+            ].filter(Boolean).join(';');
+
+            if (cfg.align === 'center') {
+                root.style.textAlign = 'center';
+            }
+
+            if (cfg.title) {
+                const titleEl = document.createElement('div');
+                titleEl.textContent = String(cfg.title);
+                titleEl.style.cssText = 'font-weight:bold; color:var(--sel-fg, var(--fg-color, #0f0));';
+                root.appendChild(titleEl);
+            }
+
+            if (cfg.subtitle) {
+                const subEl = document.createElement('div');
+                subEl.textContent = String(cfg.subtitle);
+                subEl.style.cssText = 'font-size:13px; line-height:1.35;';
+                root.appendChild(subEl);
+            }
+
+            if (cfg.image && cfg.image.src) {
+                const safeSrc = resolveImgSrc(cfg.image.src);
+                if (safeSrc) {
+                    const imgWrap = document.createElement('div');
+                    imgWrap.style.cssText = 'text-align:center; margin:2px 0;';
+                    const imgEl = document.createElement('img');
+                    imgEl.src = safeSrc;
+                    if (cfg.image.alt) imgEl.alt = String(cfg.image.alt);
+                    if (cfg.image.width) imgEl.width = Number(cfg.image.width) || 0;
+                    if (cfg.image.height) imgEl.height = Number(cfg.image.height) || 0;
+                    imgEl.style.cssText = 'display:block; margin:0 auto; image-rendering:pixelated;';
+                    imgWrap.appendChild(imgEl);
+                    root.appendChild(imgWrap);
+                }
+            }
+
+            const fieldEls = Object.create(null);
+            inputState.fieldEls = fieldEls;
+
+            const collectValues = () => {
+                const vals = {};
+                for (const name of Object.keys(fieldEls)) {
+                    vals[name] = fieldEls[name].value;
+                }
+                return vals;
+            };
+
+            const triggerAction = (actionName) => {
+                if (window.proxyInputInPopup) {
+                    this.resetProxyInputIfActive(inputState.key);
+                }
+                const values = collectValues();
+                if (typeof inputState.onAction === 'function') {
+                    inputState.onAction(actionName, values);
+                } else if (inputState.sourceWin && inputState.requestId) {
+                    const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+                    inputState.sourceWin.postMessage({
+                        type: 'CYLON_POP_INPUT_EVENT',
+                        requestId: inputState.requestId,
+                        action: actionName,
+                        values: values
+                    }, origin);
+                }
+            };
+
+            const makeBtnStyle = (primary) => [
+                'padding: 5px 10px',
+                'font-family: inherit',
+                'font-size: 13px',
+                'font-weight: bold',
+                'cursor: pointer',
+                'border-radius: 3px',
+                primary
+                    ? 'background: var(--sel-bg, #333); color: var(--sel-fg, #0f0); border: 1px solid var(--fg-color, #0f0)'
+                    : 'background: var(--menu-bg, #111); color: var(--menu-fg, #aaa); border: 1px solid var(--sel-bg, #333)'
+            ].join(';');
+
+            const makeLinkEl = (label, onClick) => {
+                const a = document.createElement('a');
+                a.href = '#';
+                a.textContent = String(label || '');
+                a.style.cssText = 'color: var(--html-link, #0066cc); text-decoration: underline; cursor: pointer; font-size: 13px;';
+                a.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    onClick();
+                });
+                return a;
+            };
+
+            if (Array.isArray(cfg.topLinks) && cfg.topLinks.length) {
+                const linksRow = document.createElement('div');
+                linksRow.style.cssText = 'display:flex; justify-content:center; gap:10px; flex-wrap:wrap;';
+                cfg.topLinks.forEach(item => {
+                    linksRow.appendChild(makeLinkEl(item.label, () => triggerAction(item.action || 'link')));
+                });
+                root.appendChild(linksRow);
+            }
+
+            const msgEl = document.createElement('div');
+            msgEl.style.cssText = 'color: #ff5555; font-size: 12px; font-weight: bold; min-height: 1em; word-wrap: break-word;';
+            if (cfg.align === 'center') msgEl.style.textAlign = 'center';
+            if (cfg.message) {
+                msgEl.textContent = String(cfg.message);
+            } else {
+                msgEl.style.display = 'none';
+            }
+            inputState.msgEl = msgEl;
+            root.appendChild(msgEl);
+
+            const fields = Array.isArray(cfg.fields) ? cfg.fields : [];
+            if (fields.length > 0) {
+                const isGrid = cfg.layout === 'grid';
+                const fieldsWrap = document.createElement('div');
+                fieldsWrap.style.cssText = isGrid
+                    ? 'display:inline-grid; grid-template-columns:auto auto auto; align-items:center; gap:5px 6px; margin:0 auto;'
+                    : 'display:flex; flex-direction:column; gap:6px;';
+
+                const buildFieldInput = (f) => {
+                    const fType = SAFE_PROXY_INPUT_TYPES.has(String(f.type || '').toLowerCase())
+                        ? String(f.type).toLowerCase()
+                        : 'text';
+                    const el = document.createElement(fType === 'textarea' ? 'textarea' : 'input');
+                    if (fType !== 'textarea') el.type = fType;
+                    el.id = 'qandy-pop-field-' + String(f.name || 'field').replace(/[^A-Za-z0-9_-]/g, '_');
+                    el.name = String(f.name || 'field');
+                    if (f.value !== undefined && f.value !== null) el.value = String(f.value);
+                    if (f.placeholder) el.placeholder = String(f.placeholder);
+                    if (f.maxLength) el.maxLength = Number(f.maxLength);
+                    el.setAttribute('autocomplete', 'off');
+                    el.style.cssText = [
+                        'box-sizing: border-box',
+                        'padding: 4px 6px',
+                        'font-family: inherit',
+                        'font-size: 13px',
+                        'background: var(--input-bg, #000)',
+                        'color: var(--input-fg, #0f0)',
+                        'border: 1px solid var(--sel-bg, #333)',
+                        'border-radius: 3px',
+                        f.width ? ('width:' + sanitizeCssVal(f.width, '100%')) : (isGrid ? 'width:130px' : 'width:100%')
+                    ].join(';');
+
+                    if (f.submitAction) {
+                        el.addEventListener('keydown', (ev) => {
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                triggerAction(f.submitAction);
+                            }
+                        });
+                    }
+
+                    fieldEls[el.name] = el;
+                    return el;
+                };
+
+                fields.forEach(f => {
+                    if (f.inlineAction) {
+                        const row = document.createElement('div');
+                        row.style.cssText = isGrid
+                            ? 'grid-column: 1 / -1; text-align: center; padding: 2px 0;'
+                            : 'display: flex; justify-content: center; padding: 2px 0;';
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = String(f.inlineAction.label || 'OK');
+                        btn.style.cssText = makeBtnStyle(!!f.inlineAction.primary);
+                        btn.addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            triggerAction(f.inlineAction.action || 'submit');
+                        });
+                        row.appendChild(btn);
+                        fieldsWrap.appendChild(row);
+                        return;
+                    }
+
+                    const el = buildFieldInput(f);
+                    if (isGrid) {
+                        const lbl = document.createElement('label');
+                        lbl.htmlFor = el.id;
+                        lbl.textContent = f.label ? String(f.label) : '';
+                        lbl.style.cssText = 'text-align:right; font-size:13px;';
+                        fieldsWrap.appendChild(lbl);
+                        fieldsWrap.appendChild(el);
+
+                        if (f.button) {
+                            const btn = document.createElement('button');
+                            btn.type = 'button';
+                            btn.textContent = String(f.button.label || 'OK');
+                            btn.style.cssText = makeBtnStyle(!!f.button.primary);
+                            btn.addEventListener('click', (ev) => {
+                                ev.stopPropagation();
+                                triggerAction(f.button.action || 'submit');
+                            });
+                            fieldsWrap.appendChild(btn);
+                        } else {
+                            fieldsWrap.appendChild(document.createElement('span'));
+                        }
+                    } else {
+                        if (f.label) {
+                            const lbl = document.createElement('label');
+                            lbl.htmlFor = el.id;
+                            lbl.textContent = String(f.label);
+                            lbl.style.cssText = 'font-size:12px;';
+                            fieldsWrap.appendChild(lbl);
+                        }
+                        fieldsWrap.appendChild(el);
+                    }
+                });
+
+                root.appendChild(fieldsWrap);
+            }
+
+            const actions = Array.isArray(cfg.actions) ? cfg.actions : [];
+            if (actions.length > 0) {
+                const actRow = document.createElement('div');
+                actRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;';
+                if (actions.length === 1) actRow.style.justifyContent = 'center';
+
+                actions.forEach(a => {
+                    if (a.kind === 'link') {
+                        actRow.appendChild(makeLinkEl(a.label, () => triggerAction(a.action || 'cancel')));
+                    } else {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = String(a.label || 'OK');
+                        btn.style.cssText = makeBtnStyle(!!a.primary);
+                        if (actions.length <= 2 && !actions.some(x => x.kind === 'link')) {
+                            btn.style.flex = '1';
+                        }
+                        btn.addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            triggerAction(a.action || 'submit');
+                        });
+                        actRow.appendChild(btn);
+                    }
+                });
+                root.appendChild(actRow);
+            }
+
+            frag.appendChild(root);
+            return frag;
+        },
+
+        callPopInputForContext: function(key, config, onAction, sourceWin, requestId) {
+            key = key || this.activeContextKey;
+            const st = this.getContextState(key);
+
+            if (st.mode === 'input' && st.inputState) {
+                this.notifyInputClosed(st.inputState);
+                this.resetProxyInputIfActive(key);
+            }
+
+            const cfg = config || {};
+            const inputState = {
+                key: key,
+                config: cfg,
+                onAction: typeof onAction === 'function' ? onAction : null,
+                onClose: typeof cfg.onClose === 'function' ? cfg.onClose : null,
+                sourceWin: sourceWin || null,
+                requestId: requestId || null,
+                fieldEls: {},
+                msgEl: null
+            };
+
+            const frag = this.buildPopInputFragment(inputState);
+
+            st.mode = 'input';
+            st.visible = true;
+            st.isMenuOpen = false;
+            st.menuElements = [];
+            st.menuActions = [];
+            st.selectedIndex = 0;
+            st.sanitizedHtml = '';
+            st.popForce = cfg.force ? 'visible' : 'hidden';
+            st.pos = cfg.position || cfg.pos || 'center';
+            st.inputState = inputState;
+
+            if (key === this.activeContextKey && !this.isTaskbarMenu) {
+                clearTimeout(window.PUV);
+                window.PopUserTouched = false;
+                st.fragment = null;
+                this.mountPopNode(frag, st.pos);
+                this.syncGlobalsFromActive();
+            } else {
+                st.fragment = frag;
+            }
+        },
+
+        callPopInput: function(config, onAction) {
+            this.callPopInputForContext(this.activeContextKey, config, onAction, window, null);
+        },
+
+        updatePopInputForContext: function(key, patch) {
+            key = key || this.activeContextKey;
+            const st = this.getContextState(key);
+            if (st.mode !== 'input' || !st.inputState || !patch) return;
+
+            const inputState = st.inputState;
+            if (Object.prototype.hasOwnProperty.call(patch, 'message') && inputState.msgEl) {
+                const msg = patch.message ? String(patch.message) : '';
+                inputState.msgEl.textContent = msg;
+                inputState.msgEl.style.display = msg ? '' : 'none';
+            }
+            if (patch.values && typeof patch.values === 'object' && inputState.fieldEls) {
+                for (const name of Object.keys(patch.values)) {
+                    const el = inputState.fieldEls[name];
+                    if (el) {
+                        el.value = String(patch.values[name] == null ? '' : patch.values[name]);
+                    }
+                }
+            }
+            if (key === this.activeContextKey && !this.isTaskbarMenu) {
+                this.repositionActivePop();
+            }
+        },
+
+        updatePopInput: function(patch) {
+            this.updatePopInputForContext(this.activeContextKey, patch);
+        },
+
+        callPopClipboardForContext: function(key, text, message) {
+            const payload = String(text == null ? '' : text);
+            const subtitle = message ? String(message) : `Ready to copy (${payload.length} bytes)`;
+
+            this.callPopInputForContext(key, {
+                id: 'clipboard',
+                subtitle: subtitle,
+                align: 'center',
+                position: 'center',
+                force: false,
+                actions: [
+                    { label: 'Copy to Clipboard', action: 'copy', kind: 'button', primary: true }
+                ]
+            }, (action) => {
+                if (action !== 'copy') return;
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(payload).catch(() => {});
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = payload;
+                    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try { document.execCommand('copy'); } catch (e) {}
+                    document.body.removeChild(ta);
+                }
+                this.callHpopForContext(key);
+            }, window, null);
+        },
+
+        callPopClipboard: function(text, message) {
+            this.callPopClipboardForContext(this.activeContextKey, text, message);
         },
 
         getPassthroughTarget: function(clientX, clientY) {
@@ -1936,7 +2625,6 @@ window.cycleActivePage = function() {
         getOrCreatePopWrapper: function() {
             let popWrapper = document.getElementById('cylon-pop-wrapper');
             if (!popWrapper) {
-
                 const activePassthrough = new Map();
                 const dismissCandidates = new Set();
 
@@ -1966,27 +2654,6 @@ window.cycleActivePage = function() {
                     align-items: center;
                     justify-content: center;
                 `;
-
-                popWrapper.addEventListener('click', function(e) {
-                    let link = e.target.closest('a');
-                    if (link) {
-                        let href = link.getAttribute('href');
-                        if (href && href.startsWith('gfx:')) {
-                            e.preventDefault();
-                            let cmd = href.substring(4);
-                            let activeFrame = document.querySelector('.page-frame.active');
-                            if (activeFrame && activeFrame.contentWindow) {
-                                activeFrame.contentWindow.postMessage({ type: 'gfx', cmd: cmd }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-                            } else {
-                                window.postMessage({ type: 'gfx', cmd: cmd }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-                            }
-                            if (window.PopForce !== 'visible') {
-                                window.hpop();
-                            }
-                            return;
-                        }
-                    }
-                });
 
                 popWrapper.addEventListener('pointerdown', (ev) => {
                     if (ev.target === popWrapper) {
@@ -2035,7 +2702,7 @@ window.cycleActivePage = function() {
                         ev.stopPropagation();
                         return;
                     }
-                    
+
                     const shouldDismiss = dismissCandidates.delete(ev.pointerId);
                     if (ev.target === popWrapper && shouldDismiss) {
                         if (this.isMenuOpen || window.PopForce !== 'visible') {
@@ -2058,7 +2725,6 @@ window.cycleActivePage = function() {
 
                 let popEl = document.createElement('div');
                 popEl.id = 'cylon-pop';
-
                 popEl.style.cssText = `
                     background: var(--menu-bg, #111);
                     color: var(--menu-fg, #aaa);
@@ -2080,6 +2746,8 @@ window.cycleActivePage = function() {
 
                 popEl.addEventListener('mouseleave', () => {
                     if (this.isMenuOpen) return;
+                    const st = this.getContextState(this.activeContextKey);
+                    if (st.mode === 'input') return;
                     if (window.PopUserTouched) {
                         window.PopUpVis = (window.PopForce === 'visible') ? 'visible' : 'hidden';
                         clearTimeout(window.PUV);
@@ -2097,18 +2765,52 @@ window.cycleActivePage = function() {
             return document.getElementById('cylon-pop-wrapper');
         },
 
-        createSimplePop: function(html, pos) {
-            let popWrapper = this.getOrCreatePopWrapper();
+        mountPopFrame: function(sanitizedHtml, pos) {
+            const popWrapper = this.getOrCreatePopWrapper();
+            const popEl = document.getElementById('cylon-pop');
+            const bounds = this.getViewportBounds();
+            const maxW = Math.max(120, Math.floor(bounds.maxRight * 0.9) - 16);
+
+            popEl.innerHTML = '';
+            popEl.style.visibility = 'hidden';
+
+            const frame = document.createElement('iframe');
+            frame.id = 'pop-frame';
+            frame.setAttribute('sandbox', 'allow-scripts');
+            frame.style.cssText = `display:block; border:none; background:transparent; margin:0; padding:0; width:${maxW}px; height:1px;`;
+            frame.srcdoc = buildPopFrameSrcdoc(sanitizedHtml);
+
+            popEl.appendChild(frame);
+            popWrapper.style.visibility = 'visible';
+            this.applyPopPosition(popEl, pos);
+        },
+
+        mountPopNode: function(node, pos) {
+            const popWrapper = this.getOrCreatePopWrapper();
             const popEl = document.getElementById('cylon-pop');
 
             popEl.innerHTML = '';
-            if (typeof html === 'string') {
-                popEl.innerHTML = html;
-            } else if (html instanceof Node) {
-                popEl.appendChild(html);
+            popEl.style.visibility = '';
+            if (node instanceof Node) {
+                popEl.appendChild(node);
             }
 
             popWrapper.style.visibility = 'visible';
+            this.applyPopPosition(popEl, pos);
+        },
+
+        repositionActivePop: function() {
+            const popWrapper = document.getElementById('cylon-pop-wrapper');
+            const popEl = document.getElementById('cylon-pop');
+            if (!popWrapper || !popEl || popWrapper.style.visibility !== 'visible') return;
+            const st = this.getContextState(this.activeContextKey);
+            if (!this.isTaskbarMenu && !st.visible) return;
+            this.applyPopPosition(popEl, st.pos);
+        },
+
+        applyPopPosition: function(popEl, pos) {
+            const bounds = this.getViewportBounds();
+            popEl.style.maxHeight = Math.max(80, bounds.maxBottom - 16) + 'px';
 
             popEl.style.position = 'relative';
             popEl.style.left = 'auto';
@@ -2120,19 +2822,14 @@ window.cycleActivePage = function() {
 
             const st = this.getContextState(this.activeContextKey);
             pos = pos || st.popAlign || window.PopAlign || 'center';
-            let targetZ = -1;
 
-            const clickZ = (st.lastClickZ !== undefined && st.lastClickZ !== -1)
-                ? st.lastClickZ
-                : ((window.lastClickZ !== undefined && window.lastClickZ !== -1) ? window.lastClickZ : window.lastClickedZ);
-
-            if (pos === 'click' && clickZ !== undefined) {
-                targetZ = clickZ;
-            }
-
-            const bounds = this.getViewportBounds();
-
-                        if (pos === 'topleft') {
+            if (pos === 'center') {
+                popEl.style.position = 'absolute';
+                popEl.style.margin = '0';
+                popEl.style.left = Math.round(bounds.maxRight / 2) + 'px';
+                popEl.style.top = Math.round(bounds.maxBottom / 2) + 'px';
+                popEl.style.transform = 'translate(-50%, -50%)';
+            } else if (pos === 'topleft') {
                 popEl.style.position = 'absolute';
                 popEl.style.margin = '0';
                 popEl.style.left = '0px';
@@ -2168,7 +2865,7 @@ window.cycleActivePage = function() {
                     const pxLeft = (typeof pos.x === 'number') ? pos.x : Math.round(bounds.maxRight / 2);
                     const kbOpen = document.body.classList.contains('kb-open');
                     const pxTop = (typeof pos.y === 'number')
-                        ? pos.y
+                        ? Math.min(pos.y, Math.round(bounds.maxBottom / 2))
                         : (kbOpen ? Math.round(bounds.maxBottom / 2) : Math.round(bounds.maxBottom * 0.25));
 
                     popEl.style.left = pxLeft + 'px';
@@ -2214,6 +2911,8 @@ window.cycleActivePage = function() {
                 window.parent.hpopWeb();
             } else {
                 const webPopWrapper = document.getElementById('cylon-popWeb-wrapper');
+                const webPopEl = document.getElementById('cylon-popWeb');
+                if (webPopEl) webPopEl.innerHTML = '';
                 if (webPopWrapper) webPopWrapper.style.visibility = 'hidden';
             }
         },
@@ -2255,6 +2954,15 @@ window.cycleActivePage = function() {
         },
 
         createSimplePopWeb: function(url) {
+            let safeUrl;
+            try {
+                const parsed = new URL(String(url), window.location.href);
+                if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+                safeUrl = parsed.href;
+            } catch (e) {
+                return;
+            }
+
             let webPopWrapper = document.getElementById('cylon-popWeb-wrapper');
             if (!webPopWrapper) {
                 webPopWrapper = document.createElement('div');
@@ -2291,8 +2999,14 @@ window.cycleActivePage = function() {
                 webPopWrapper.appendChild(webPopEl);
                 document.body.appendChild(webPopWrapper);
             }
+
             const webPopEl = document.getElementById('cylon-popWeb');
-            webPopEl.innerHTML = `<iframe src="${url}" style="width:100%; height:100%; border:none;"></iframe>`;
+            webPopEl.innerHTML = '';
+            const frame = document.createElement('iframe');
+            frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups');
+            frame.style.cssText = 'width:100%; height:100%; border:none;';
+            frame.src = safeUrl;
+            webPopEl.appendChild(frame);
             webPopWrapper.style.visibility = 'visible';
         },
 
@@ -2305,6 +3019,10 @@ window.cycleActivePage = function() {
             window.setPopAlign = function(align) { self.setPopAlign(align); };
             window.setPopForce = function(force) { self.setPopForce(force); };
             window.pop = window.popHtm;
+            window.popInput = function(config, onAction) { self.callPopInput(config, onAction); };
+            window.updatePopInput = function(patch) { self.updatePopInput(patch); };
+            window.hpopInput = function() { self.hidePopInputForContext(self.activeContextKey); };
+            window.popClipboard = function(text, message) { self.callPopClipboard(text, message); };
         }
     };
 

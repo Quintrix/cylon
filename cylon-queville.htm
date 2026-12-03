@@ -441,10 +441,9 @@ async function resolveServerFromOrigin() {
 function showConnectErrorPopup(errMsg) {
     if (typeof setPopForce === 'function') setPopForce('visible');
     const html =
-        `<div style="padding:12px 16px; text-align:center; font-family:var(--font-face,monospace);">` +
+        `<div style="padding:12px 16px; text-align:center;">` +
         `<div style="color:#ff5555; margin-bottom:8px;">${escapeAttr(errMsg)}</div>` +
-        `<button type="button" onclick="window.postMessage({type:'QANDY_RETRY_CONNECT'}, '*')" ` +
-        `style="padding:4px 12px; font-family:inherit; cursor:pointer; background:var(--sel-bg,#333); color:var(--sel-fg,#0f0); border:1px solid var(--fg-color,#0f0); border-radius:3px;">Retry</button>` +
+        `<a href="gfx:RETRY">Retry</a>` +
         `</div>`;
     if (typeof pop === 'function') pop(html, 'topcenter');
 }
@@ -481,6 +480,13 @@ function getInventoryActions(itemId) {
 
     return actions;
 }
+
+
+
+// Replace <a href="#" data-act="..."> in the fallback branch with gfx: 
+// links or plain text (e.g.
+// Drop via gfx:SDVd${itemId} / Wear via gfx:SDVu${itemId}) so it never sends
+// inert # anchors to popHtm.
 
 function showInvenItemMenu(itemId, e, slotEl) {
     const actions = getInventoryActions(itemId);
@@ -618,6 +624,7 @@ function flushNetworkNow() {
 }
 
 let loggedInUser = null;
+let activePopInputId = null;
 
 const LOGIN_ERRORS = {
     '03': 'Username must be letters and numbers only.',
@@ -889,43 +896,41 @@ function initLoginControls() {
 }
 
 function showSayPopup() {
-    if (typeof setPopForce === 'function') setPopForce('visible');
-
-    const commitScript =
-        `(function(el){` +
-        `var msg=(el.value||'').trim();` +
-        `window.proxyInputInPopup=false;` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `if(window.setPopForce)window.setPopForce('hidden');` +
-        `if(window.hpop)window.hpop();` +
-        `if(!msg)return;` +
-        `var f=document.querySelector('.page-frame.active');` +
-        `if(f&&f.contentWindow){` +
-        `f.contentWindow.postMessage({type:'QANDY_GFX_CMD',cmd:'say',data:msg},` +
-        `(window.location.origin&&window.location.origin!=='null'?window.location.origin:'*'));` +
-        `}` +
-        `})(this)`;
-
-    const cancelScript =
-        `window.proxyInputInPopup=false;` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `if(window.setPopForce)window.setPopForce('hidden');` +
-        `if(window.hpop)window.hpop();return false;`;
-
-    const html =
-        `<div style="padding:10px 14px; font-family:var(--font-face,monospace);">` +
-        `<div style="font-weight:bold; margin-bottom:6px;">Say Something</div>` +
-        `<input id="qSayInput" type="text" maxlength="80" placeholder="Type message, press ENTER" ` +
-            `onchange="${commitScript}" ` +
-            `style="width:220px; padding:4px; font-family:inherit; background:var(--input-bg,#000); color:var(--input-fg,#0f0); border:1px solid var(--fg-color,#0f0);">` +
-        `<div style="margin-top:6px; text-align:right; font-size:12px;">` +
-            `<a href="#" onclick="${cancelScript}">Cancel</a>` +
-        `</div>` +
-        `</div>`;
-
-    if (typeof pop === 'function') pop(html, 'topcenter');
+    if (typeof window.popInput !== 'function') return;
+    activePopInputId = 'say';
+    window.popInput({
+        id: 'say',
+        title: 'Say Something',
+        position: 'topcenter',
+        force: true,
+        fields: [
+            {
+                name: 'msg',
+                type: 'text',
+                maxLength: 80,
+                placeholder: 'Type message, press ENTER',
+                width: '220px',
+                submitAction: 'submit'
+            }
+        ],
+        actions: [
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ],
+        onClose: () => {
+            if (activePopInputId === 'say') activePopInputId = null;
+        }
+    }, (action, values) => {
+        if (action === 'cancel') {
+            activePopInputId = null;
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            return;
+        }
+        const msg = (values.msg || '').trim();
+        activePopInputId = null;
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+        if (!msg) return;
+        window.CylonGFX.handleGfxCommand('say', msg);
+    });
 }
 
 async function autoConnect() {
@@ -1090,6 +1095,13 @@ function gfxClick(bytecode) {
             );
         }
         window.CylonGFX.handleGfxCommand('guest', '');
+        return;
+    }
+
+    if (bytecode === 'RETRY') {
+        if (typeof setPopForce === 'function') setPopForce('hidden');
+        if (typeof hpop === 'function') hpop();
+        autoConnect();
         return;
     }
 
@@ -1359,16 +1371,12 @@ window.serverdown = function(code) {
             if (verb === 'LC') {
                 pendingNewUser = name;
                 if (typeof print === 'function') print(`Account saved as ${name}. Please log in.\n`);
-                try {
-                    const splashMsgEl = window.parent && window.parent.document
-                        ? window.parent.document.getElementById('qSplashMsg')
-                        : null;
-                    if (splashMsgEl) {
-                        splashMsgEl.textContent = `Account created as ${name}! Click LOGIN.`;
-                        const cEl = window.parent.document.getElementById('confirm');
-                        if (cEl) cEl.value = '';
-                    }
-                } catch (e) {}
+                if (activePopInputId === 'splash' && typeof window.updatePopInput === 'function') {
+                    window.updatePopInput({
+                        message: `Account created as ${name}! Click LOGIN.`,
+                        values: { confirm: '' }
+                    });
+                }
                 continue;
             }
 
@@ -1379,6 +1387,7 @@ window.serverdown = function(code) {
                 window.renderInventory();
             }
 
+            activePopInputId = null;
             if (typeof setPopForce === 'function') setPopForce('hidden');
             if (typeof hpop === 'function') hpop();
 
@@ -1403,6 +1412,7 @@ window.serverdown = function(code) {
                     (window.location.origin && window.location.origin !== 'null' ? window.location.origin : '*')
                 );
             }
+            activePopInputId = null;
             if (typeof setPopForce === 'function') setPopForce('hidden');
             if (typeof hpop === 'function') hpop();
 
@@ -1423,23 +1433,14 @@ window.serverdown = function(code) {
             const msg = LOGIN_ERRORS[errCode] || ('Login error (' + errCode + ').');
             if (typeof print === 'function') print(`Error: ${msg}\n`);
 
-            let joinErrEl = null;
-            let splashMsgEl = null;
-            try {
-                if (window.parent && window.parent.document) {
-                    joinErrEl = window.parent.document.getElementById('qJoinErr');
-                    splashMsgEl = window.parent.document.getElementById('qSplashMsg');
-                }
-            } catch (e) {}
-
-            if (joinErrEl) {
-                joinErrEl.textContent = msg;
+            if (activePopInputId === 'join' && typeof window.updatePopInput === 'function') {
+                window.updatePopInput({ message: msg });
             } else if (pendingLogoutSplash) {
                 pendingLogoutSplash.msg = msg;
-            } else if (splashMsgEl) {
+            } else if (activePopInputId === 'splash' && typeof window.updatePopInput === 'function') {
                 if (window.CylonGFX) window.CylonGFX.resetSession();
                 setSidebarLoggedIn(false);
-                splashMsgEl.textContent = msg;
+                window.updatePopInput({ message: msg });
             } else if (!loggedInUser) {
                 if (window.CylonGFX) window.CylonGFX.resetSession();
                 setSidebarLoggedIn(false);
@@ -1463,6 +1464,12 @@ window.serverdown = function(code) {
             const labelHtml = formatPopText(rawLabel);
             const target = escapeAttr('OC' + objId + objZ + opt);
             dialogParts.push(`<a href="gfx:${target}" style="color:var(--html-link,#00aaff); text-decoration:underline; cursor:pointer;">${labelHtml}</a> `);
+        } else if (verb === 'Vk') {
+            popNot = false;
+            const endIdx = code.indexOf('--', col);
+            const rawNum = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+            dialogParts.push(escapeAttr(rawNum));
         } else if (verb === 'Vo') {
             const itemCode = code.substring(col, col + 2);
             col += 2;
@@ -1704,50 +1711,46 @@ function showAvatarHeadPopup(sex) {
 let pendingNewUser = null;
 
 function showJoinModalPopup() {
-    if (typeof setPopForce === 'function') setPopForce('visible');
-
-    const submitScript =
-        `(function(){` +
-        `var u=(document.getElementById('qJoinUser').value||'').trim();` +
-        `var p=document.getElementById('qJoinPass').value||'';` +
-        `var c=document.getElementById('qJoinConfirm').value||'';` +
-        `var err=document.getElementById('qJoinErr');` +
-        `if(!u||!p||!c){if(err)err.textContent='All fields are required.';return;}` +
-        `if(p!==c){if(err)err.textContent='Passwords do not match.';return;}` +
-        `if(err)err.textContent='Saving...';` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `var f=document.querySelector('.page-frame.active');` +
-        `var target=(f&&f.contentWindow)?f.contentWindow:window;` +
-        `target.postMessage({type:'QANDY_GFX_CMD',cmd:'new',data:{user:u,pass:p}},` +
-        `(window.location.origin&&window.location.origin!=='null'?window.location.origin:'*'));` +
-        `})()`;
-
-    const cancelScript =
-        `window.proxyInputInPopup=false;` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `if(window.setPopForce)window.setPopForce('hidden');` +
-        `if(window.hpop)window.hpop();return false;`;
-
-    const html =
-        `<div style="padding:10px 14px; font-family:var(--font-face,monospace); width:230px; display:flex; flex-direction:column; gap:6px;">` +
-        `<div style="font-weight:bold; color:var(--fg-color,#0f0);">Save Player Account</div>` +
-        `<input id="qJoinUser" type="text" maxlength="15" placeholder="Player Name" ` +
-            `style="width:100%; box-sizing:border-box; padding:4px; font-family:inherit; background:var(--input-bg,#000); color:var(--input-fg,#0f0); border:1px solid var(--fg-color,#0f0);">` +
-        `<input id="qJoinPass" type="password" maxlength="32" placeholder="Password" ` +
-            `style="width:100%; box-sizing:border-box; padding:4px; font-family:inherit; background:var(--input-bg,#000); color:var(--input-fg,#0f0); border:1px solid var(--fg-color,#0f0);">` +
-        `<input id="qJoinConfirm" type="password" maxlength="32" placeholder="Confirm Password" ` +
-            `onkeydown="if(event.key==='Enter'){event.preventDefault();${submitScript}}" ` +
-            `style="width:100%; box-sizing:border-box; padding:4px; font-family:inherit; background:var(--input-bg,#000); color:var(--input-fg,#0f0); border:1px solid var(--fg-color,#0f0);">` +
-        `<div id="qJoinErr" style="color:#ff5555; font-size:12px; min-height:1em;"></div>` +
-        `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">` +
-            `<button type="button" onclick="${submitScript}" style="flex:1; padding:5px; font-family:inherit; font-weight:bold; cursor:pointer; background:var(--sel-bg,#333); color:var(--sel-fg,#0f0); border:1px solid var(--fg-color,#0f0); border-radius:4px;">Save</button>` +
-            `<a href="#" onclick="${cancelScript}" style="font-size:12px;">Cancel</a>` +
-        `</div>` +
-        `</div>`;
-
-    if (typeof pop === 'function') pop(html, 'center');
+    if (typeof window.popInput !== 'function') return;
+    activePopInputId = 'join';
+    window.popInput({
+        id: 'join',
+        title: 'Save Player Account',
+        position: 'center',
+        force: true,
+        width: '230px',
+        fields: [
+            { name: 'username', type: 'text', maxLength: 15, placeholder: 'Player Name' },
+            { name: 'password', type: 'password', maxLength: 32, placeholder: 'Password' },
+            { name: 'confirm', type: 'password', maxLength: 32, placeholder: 'Confirm Password', submitAction: 'save' }
+        ],
+        actions: [
+            { label: 'Save', action: 'save', kind: 'button', primary: true },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ],
+        onClose: () => {
+            if (activePopInputId === 'join') activePopInputId = null;
+        }
+    }, (action, values) => {
+        if (action === 'cancel') {
+            activePopInputId = null;
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            return;
+        }
+        const u = (values.username || '').trim();
+        const p = values.password || '';
+        const c = values.confirm || '';
+        if (!u || !p || !c) {
+            if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'All fields are required.' });
+            return;
+        }
+        if (p !== c) {
+            if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'Passwords do not match.' });
+            return;
+        }
+        if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'Saving...' });
+        window.CylonGFX.handleGfxCommand('new', { user: u, pass: p });
+    });
 }
 
 function triggerCylonPress(keyId) {
@@ -1963,115 +1966,79 @@ async function loadLogoImageInfo() {
 }
 
 async function showSplashPopup(statusMsg, prefillUser) {
-    if (typeof setPopForce === 'function') setPopForce('visible');
+    if (typeof window.popInput !== 'function') return;
 
     const logo = await loadLogoImageInfo();
-    let logoHtml = '';
+    let imageCfg = null;
     if (logo && logo.src) {
         const maxW = Math.max(160, Math.floor(window.innerWidth * 0.55));
         const maxH = Math.max(64, Math.floor(window.innerHeight * 0.25));
         let w = logo.width || maxW;
         let h = logo.height || maxH;
         const scale = Math.min(1, maxW / w, maxH / h);
-        w = Math.max(1, Math.round(w * scale));
-        h = Math.max(1, Math.round(h * scale));
-
-        logoHtml =
-            `<div style="margin:6px 0;">` +
-            `<img src="${logo.src}" width="${w}" height="${h}" alt="Queville" style="display:block; margin:0 auto; image-rendering:pixelated;">` +
-            `</div>`;
+        imageCfg = {
+            src: logo.src,
+            width: Math.max(1, Math.round(w * scale)),
+            height: Math.max(1, Math.round(h * scale)),
+            alt: 'Queville'
+        };
     }
 
-    const safeMsg = escapeAttr(statusMsg || SERVER_MESSAGE);
-    const safeUser = escapeAttr(prefillUser || '');
-
-    const loginScript =
-        `(function(){` +
-        `var u=(document.getElementById('username').value||'').trim();` +
-        `var p=document.getElementById('password').value||'';` +
-        `var msg=document.getElementById('qSplashMsg');` +
-        `if(!u||!p){if(msg)msg.textContent='Enter username and password.';return;}` +
-        `if(msg)msg.textContent='Logging in...';` +
-        `window.proxyInputInPopup=false;window.proxyInputMask=false;` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `var f=document.querySelector('.page-frame.active');` +
-        `var target=(f&&f.contentWindow)?f.contentWindow:window;` +
-        `target.postMessage({type:'QANDY_GFX_CMD',cmd:'login',data:{user:u,pass:p}},` +
-        `(window.location.origin&&window.location.origin!=='null'?window.location.origin:'*'));` +
-        `})()`;
-
-    const createScript =
-        `(function(){` +
-        `var u=(document.getElementById('username').value||'').trim();` +
-        `var p=document.getElementById('password').value||'';` +
-        `var c=document.getElementById('confirm').value||'';` +
-        `var msg=document.getElementById('qSplashMsg');` +
-        `if(!u||!p||!c){if(msg)msg.textContent='Enter username, password, and confirm.';return;}` +
-        `if(p!==c){if(msg)msg.textContent='Passwords do not match.';return;}` +
-        `if(msg)msg.textContent='Creating account...';` +
-        `window.proxyInputInPopup=false;window.proxyInputMask=false;` +
-        `if(window.setOSMode)window.setOSMode('app');` +
-        `if(window.hideFullKeyboard)window.hideFullKeyboard();` +
-        `var f=document.querySelector('.page-frame.active');` +
-        `var target=(f&&f.contentWindow)?f.contentWindow:window;` +
-        `target.postMessage({type:'QANDY_GFX_CMD',cmd:'new',data:{user:u,pass:p}},` +
-        `(window.location.origin&&window.location.origin!=='null'?window.location.origin:'*'));` +
-        `})()`;
-
-    const inputStyle =
-        `width:130px; box-sizing:border-box; padding:3px 5px; font-family:inherit; ` +
-        `background:var(--input-bg,#000); color:var(--input-fg,#0f0); border:1px solid var(--fg-color,#0f0); border-radius:3px;`;
-
-    const btnStyle =
-        `padding:4px 10px; font-family:inherit; font-weight:bold; cursor:pointer; ` +
-        `background:var(--sel-bg,#333); color:var(--sel-fg,#0f0); border:1px solid var(--fg-color,#0f0); border-radius:3px;`;
-
-    const html =
-        `<div style="padding:10px 16px; text-align:center; font-family:var(--font-face,monospace); line-height:1.4;">` +
-            `<div>An epic tale of Romance and Adventure...</div>` +
-            logoHtml +
-            `<div style="margin:4px 0;"><a href="gfx:GUEST">Play Now as a Guest Player!</a></div>` +
-            `<div id="qSplashMsg" style="color:#ff5555; font-weight:bold; font-size:12px; min-height:1.2em; margin:6px 0 8px;">${safeMsg}</div>` +
-            `<div style="display:inline-grid; grid-template-columns:auto auto auto; align-items:center; gap:5px 6px; text-align:left;">` +
-                `<label for="username" style="text-align:right;">Username:</label>` +
-                `<input id="username" type="text" maxlength="15" value="${safeUser}" autocomplete="off" ` +
-                    `onkeydown="if(event.key==='Enter'){event.preventDefault();if(document.getElementById('password').value){${loginScript}}}" ` +
-                    `style="${inputStyle}">` +
-                `<span></span>` +
-
-                `<label for="password" style="text-align:right;">Password:</label>` +
-                `<input id="password" type="password" maxlength="32" autocomplete="off" ` +
-                    `onkeydown="if(event.key==='Enter'){event.preventDefault();${loginScript}}" ` +
-                    `style="${inputStyle}">` +
-                `<span></span>` +
-
-                `<div style="grid-column:1 / -1; text-align:center; padding:3px 0;">` +
-                    `<button type="button" id="qSplashLoginBtn" onclick="${loginScript}" style="${btnStyle}">LOGIN</button>` +
-                `</div>` +
-
-                `<label for="confirm" style="text-align:right;">Confirm:</label>` +
-                `<input id="confirm" type="password" maxlength="32" autocomplete="off" ` +
-                    `onkeydown="if(event.key==='Enter'){event.preventDefault();${createScript}}" ` +
-                    `style="${inputStyle}">` +
-                `<button type="button" id="qSplashCreateBtn" onclick="${createScript}" style="${btnStyle}">CREATE</button>` +
-            `</div>` +
-        `</div>`;
-
-    const wrapper = document.getElementById('desktop-wrapper');
-    let pos = 'topcenter';
-    if (wrapper) {
-        const rect = wrapper.getBoundingClientRect();
-        if (rect.width > 0) {
-            pos = {
-                x: Math.round(rect.left + rect.width / 2),
-                y: 'topcenter',
-                center: true
-            };
+    activePopInputId = 'splash';
+    window.popInput({
+        id: 'splash',
+        subtitle: 'An epic tale of Romance and Adventure...',
+        image: imageCfg,
+        topLinks: [
+            { label: 'Play Now as a Guest Player!', action: 'guest' }
+        ],
+        message: statusMsg || SERVER_MESSAGE,
+        align: 'center',
+        layout: 'grid',
+        position: getMapPopupPos(),
+        force: true,
+        fields: [
+            { name: 'username', label: 'Username:', type: 'text', maxLength: 15, value: prefillUser || '', width: '130px', submitAction: 'enter_username' },
+            { name: 'password', label: 'Password:', type: 'password', maxLength: 32, width: '130px', submitAction: 'login' },
+            { inlineAction: { label: 'LOGIN', action: 'login', primary: true } },
+            { name: 'confirm', label: 'Confirm:', type: 'password', maxLength: 32, width: '130px', submitAction: 'create', button: { label: 'CREATE', action: 'create', primary: true } }
+        ],
+        onClose: () => {
+            if (activePopInputId === 'splash') activePopInputId = null;
         }
-    }
+    }, (action, values) => {
+        if (action === 'guest') {
+            gfxClick('GUEST');
+            return;
+        }
+        if (action === 'enter_username') {
+            if (!values.password) return;
+            action = 'login';
+        }
+        const u = (values.username || '').trim();
+        const p = values.password || '';
+        const c = values.confirm || '';
 
-    if (typeof pop === 'function') pop(html, pos);
+        if (action === 'login') {
+            if (!u || !p) {
+                window.updatePopInput({ message: 'Enter username and password.' });
+                return;
+            }
+            window.updatePopInput({ message: 'Logging in...' });
+            window.CylonGFX.handleGfxCommand('login', { user: u, pass: p });
+        } else if (action === 'create') {
+            if (!u || !p || !c) {
+                window.updatePopInput({ message: 'Enter username, password, and confirm.' });
+                return;
+            }
+            if (p !== c) {
+                window.updatePopInput({ message: 'Passwords do not match.' });
+                return;
+            }
+            window.updatePopInput({ message: 'Creating account...' });
+            window.CylonGFX.handleGfxCommand('new', { user: u, pass: p });
+        }
+    });
 }
 
 function fitDesktopToScreen() {

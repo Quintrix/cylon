@@ -1,0 +1,66 @@
+To support the Vk command, you need updates in two places:
+
+1.  qandyland-univac.js – evaluate Vk$$ (single value) and XnVk$$ (big
+    math 2-register value) inside runTape(), and emit S^Vk<number>--^S (or
+    S^Xh...<number>--^S when preceded by Xh).
+2.  cylon-queville.htm – parse Vk<number>-- in window.serverdown().
+
+(Note: Xn sets ifnot = true for the next 2-character opcode, so the big-math
+form is XnVk$$ — assuming XnVq in your note was a typo for XnVk. If you actually
+want Vq as an alias, you can add case 'Vq': right above case 'Vk':.)
+
+
+
+
+1. qandyland-univac.js
+
+In runTape(), add case 'Vk': inside switch (word) (for example, right after case
+'Vo':):
+
+        case 'Vk': {
+          var token = activeTape.slice(column, column + 2);
+          column += 2;
+
+          if (!switchopen && token.length === 2) {
+            var numVal = ifnot ? getBigMathVal(token) : getSingleMathVal(token);
+            var numStr = String(numVal);
+
+            if (linkOpt !== null) {
+              var objMeta = _parseObjPath(activeObjFile, zBase);
+              var targetId = objMeta ? objMeta.id : state.id;
+              var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+              output += "S^Xh" + targetId + targetZ + linkOpt + numStr + "--^S";
+              linkOpt = null;
+            } else {
+              output += "S^Vk" + numStr + "--^S";
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+How this handles each case using the existing helpers in qandyland-univac.js:
+
+  - Vk00–Vk99: getSingleMathVal returns 0–99.
+  - VkAa–VkZ@: getSingleMathVal decodes the Qandy base-52 math value (0–1299).
+  - VkW$: getSingleMathVal reads and decodes the single register W$ (0–1299).
+  - XnVkW$: ifnot is true, so getBigMathVal computes low + (high * 1300) using
+    getPushReg(token) (which returns null for W9, W%, and W@, treating their
+    second byte as 00).
+  - Xh##Vk$$: turns the displayed integer into a clickable OC link, matching Xh
+    + Vh/Vo.
+
+2. cylon-queville.htm
+
+In window.serverdown(code), add the Vk branch inside the while (col <
+code.length) loop (e.g. right after the Vh branch):
+
+        } else if (verb === 'Vk') {
+            popNot = false;
+            const endIdx = code.indexOf('--', col);
+            const rawNum = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+            dialogParts.push(escapeAttr(rawNum));
+
+This allows Vk to work both standalone (VkWa → 42) and inline with text
+(VhGold:_--VkWaVh_gp-- → Gold: 42 gp).

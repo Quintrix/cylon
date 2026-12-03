@@ -13,6 +13,14 @@ var sysopGfx = 'cylon-desktop.gfx'; // default .gfx file
 var IDLE_LOGOUT_MS = 60000;  // 1 minute without any ping removes disconnected player from /w/
 var IDLE_AFK_MS    = 60000;  // 1 minute without a non-RF command logs player off
 
+var ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS ||
+    'https://cylon.onrender.com,https://qandy.onrender.com,http://localhost:8080,http://127.0.0.1:8080')
+    .split(',')
+    .map(function (s) { return s.trim(); })
+    .filter(Boolean)
+);
+
 const UNIVAC   = require('./qandyland-univac.js');
 const Krystals = require('./qandyland-krystals.js');
 const DOS      = require('./qandyland-dos.js');
@@ -430,13 +438,13 @@ function saveUserSnapshot(player, session, overrides) {
   var gfxZBase = getDriveZBase(drive);
   var sp = getSpawnDefaults(drive, gfxZBase);
   
-  var cleanAvatar = String(player.avatar != null ? player.avatar : (existing.avatar || '')).split('-')[0];
-
   var existing = {};
   var exLoad = DOS.fileLoad(drive, '/', uPath, 'system');
   if (exLoad.success && exLoad.content) {
     existing = parsePlayerRecord(exLoad.content) || {};
   }
+
+  var cleanAvatar = String(player.avatar != null ? player.avatar : (existing.avatar || '')).split('-')[0];
 
   var invContent = existing.inventory !== undefined ? existing.inventory : DEFAULT_PLAYER_INV;
   if (player.fullPath) {
@@ -480,7 +488,39 @@ function isUserActiveOnDrive(drive, userKey) {
 }
 
 function removePlayerFromWorld(player, session) {
-  if (!player || !player.drive) return Promise.resolve();
+  if (!player || !player.drive) return Promise.resolve('');
+
+  var omegaOutput = '';
+  var isLoggedIn = !!(
+    player.fullPath &&
+    (player.username || (player.item && !player.item.startsWith('Za'))) &&
+    DOS.fileExists(player.drive, '/', player.fullPath).exists
+  );
+
+  if (isLoggedIn && typeof UNIVAC === 'function') {
+    var runOmegaScript = function (scriptPath) {
+      if (!DOS.fileExists(player.drive, '/', scriptPath).exists) return;
+      var uResult = UNIVAC(player.drive, player.fullPath, scriptPath, session || 'system', {
+        playerStatus: player.userKey ? (player.status || 'player') : 'guest',
+        suppressSectorHooks: true
+      });
+      if (uResult) {
+        player.map      = uResult.sector;
+        player.z        = uResult.z;
+        player.avatar   = uResult.avatar;
+        if (uResult.playerid) player.pubId = uResult.playerid;
+        if (uResult.item) player.item = uResult.item + player.pubId;
+        player.fullPath = uResult.fullPath;
+        if (uResult.output) omegaOutput += uResult.output;
+      }
+    };
+
+    if (player.map) {
+      runOmegaScript('w/' + player.map + '/z');
+    }
+    runOmegaScript('w/z');
+  }
+
   var syncPromise = Promise.resolve();
   if (player.userKey) {
     player.server = '';
@@ -510,7 +550,8 @@ function removePlayerFromWorld(player, session) {
   if (player.pubId) {
     DOS.fileDelete(player.drive, '/', 'p/' + player.pubId, session || 'system');
   }
-  return syncPromise;
+
+  return syncPromise.then(function () { return omegaOutput; });
 }
 
 setInterval(function () {
@@ -599,8 +640,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
     (Date.now() - player.lastActive >= IDLE_AFK_MS)
   ) {
     playerIndex.delete(session);
-    await removePlayerFromWorld(player, session);
-    return respondRetro(stacker, 'S^LO--LE24^S', null);
+    var afkOmegaOut = await removePlayerFromWorld(player, session);
+    return respondRetro(stacker, (afkOmegaOut || '') + 'S^LO--LE24^S', null);
   }
   
   if (!player) {
@@ -628,7 +669,16 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
   let tape = "";
   if (DOS.fileExists(drive, '/', 'w/b').exists) runfile('w/b');
-
+  if (
+    player.fullPath &&
+    player.item &&
+    !player.item.startsWith('Za') &&
+    player.map &&
+    DOS.fileExists(drive, '/', 'w/' + player.map + '/b').exists
+  ) {
+    runfile('w/' + player.map + '/b');
+  }
+	
   var refresh = true;
   let column = 0;
 
@@ -1032,7 +1082,10 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.lastActive = player.lastSeen;
 
         if (DOS.fileExists(drive, '/', 'w/a').exists) {
-          runfile('w/a');
+          runfile('w/a', { suppressSectorHooks: true });
+        }
+        if (player.map && DOS.fileExists(drive, '/', 'w/' + player.map + '/a').exists) {
+          runfile('w/' + player.map + '/a');
         }
 
         output += "S^LG" + guestName + "--^S";
@@ -1204,7 +1257,10 @@ async function plugboard(req, stacker, plugs, drive, session) {
           player.lastActive = player.lastSeen;
 
           if (DOS.fileExists(drive, '/', 'w/a').exists) {
-            runfile('w/a');
+            runfile('w/a', { suppressSectorHooks: true });
+          }
+          if (player.map && DOS.fileExists(drive, '/', 'w/' + player.map + '/a').exists) {
+            runfile('w/' + player.map + '/a');
           }
 
           saveUserSnapshot(player, session, {
@@ -1323,7 +1379,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
       case 'LO': {
         if (tape) { runtape(tape); tape = ""; }
         if (session) playerIndex.delete(session);
-        await removePlayerFromWorld(player, session);
+        var loOmegaOut = await removePlayerFromWorld(player, session);
+        if (loOmegaOut) output += loOmegaOut;
         session = null;
         output += "S^LO--^S";
         refresh = false; skipPostTick = true;
@@ -1371,7 +1428,17 @@ async function plugboard(req, stacker, plugs, drive, session) {
       }
     }
 
+    if (
+      player.fullPath &&
+      player.item &&
+      !player.item.startsWith('Za') &&
+      player.map &&
+      DOS.fileExists(drive, '/', 'w/' + player.map + '/c').exists
+    ) {
+      runfile('w/' + player.map + '/c');
+    }
     if (DOS.fileExists(drive, '/', 'w/c').exists) runfile('w/c');
+
 
     let curZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
     if (player.chatPath && player.chatLoc !== (player.map + curZStr)) {
@@ -1851,6 +1918,27 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         }
       }
 
+      var oldSec = player.map;
+      var sectorChanged = !!(oldSec && oldSec !== targetSec);
+      var isLoggedInPlayer = !!(player.fullPath && player.item && !player.item.startsWith('Za') && typeof UNIVAC === 'function');
+      var hookOutput = '';
+
+      if (sectorChanged && isLoggedInPlayer && DOS.fileExists(drive, '/', 'w/' + oldSec + '/z').exists) {
+        var zRes = UNIVAC(drive, player.fullPath, 'w/' + oldSec + '/z', session, {
+          playerStatus: player.status || 'player',
+          suppressSectorHooks: true
+        });
+        if (zRes) {
+          player.map      = zRes.sector;
+          player.z        = zRes.z;
+          player.avatar   = zRes.avatar;
+          if (zRes.playerid) player.pubId = zRes.playerid;
+          if (zRes.item) player.item = zRes.item + player.pubId;
+          player.fullPath = zRes.fullPath;
+          if (zRes.output) hookOutput += zRes.output;
+        }
+      }
+
       var targetZStr = encodeZ(targetZ, gfxZBase);
       var pId = (player.item && player.item.length >= 2) ? player.item.substring(0, 2) : DEFAULT_PLAYER_ITEM;
       var newPath = 'w/' + targetSec + '/' + pId + targetZStr + player.pubId + (player.avatar || '');
@@ -1875,9 +1963,27 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       player.map = targetSec;
       player.z = targetZ;
 
-      return sendDev(true, 'Teleported to sector ' + targetSec + ' (Z:' + targetZ + ')', {
-        sector: targetSec, z: targetZ, zStr: targetZStr
-      });
+      if (sectorChanged && isLoggedInPlayer && DOS.fileExists(drive, '/', 'w/' + targetSec + '/a').exists) {
+        var aRes = UNIVAC(drive, player.fullPath, 'w/' + targetSec + '/a', session, {
+          playerStatus: player.status || 'player'
+        });
+        if (aRes) {
+          player.map      = aRes.sector;
+          player.z        = aRes.z;
+          player.avatar   = aRes.avatar;
+          if (aRes.playerid) player.pubId = aRes.playerid;
+          if (aRes.item) player.item = aRes.item + player.pubId;
+          player.fullPath = aRes.fullPath;
+          if (aRes.output) hookOutput += aRes.output;
+        }
+      }
+
+      var finalZ = parseInt(player.z, 10) || 0;
+      var finalZStr = encodeZ(finalZ, gfxZBase);
+
+      return sendDev(true, 'Teleported to sector ' + player.map + ' (Z:' + finalZ + ')', Object.assign({
+        sector: player.map, z: finalZ, zStr: finalZStr
+      }, hookOutput ? { plugs: hookOutput } : {}));
     }
 
     case 'id':
@@ -2147,19 +2253,12 @@ setInterval(flushPendingUpstashUsers, 60000).unref();
 
 async function flushAllPlayersToUpstash() {
   var tasks = [];
-  for (var entry of playerIndex.entries()) {
+  for (var entry of Array.from(playerIndex.entries())) {
     var sess = entry[0];
     var p = entry[1];
-    if (p && p.userKey) {
-      p.server = '';
-      saveUserSnapshot(p, sess, { server: '' });
-      tasks.push((function (drive, userKey) {
-        return upstashSaveUser(drive, userKey).then(function (res) {
-          if (res && res.ok && res.status === 'saved') {
-            DOS.fileDelete(drive, '/', 'u/' + userKey, 'system');
-          }
-        });
-      })(p.drive, p.userKey));
+    playerIndex.delete(sess);
+    if (p) {
+      tasks.push(removePlayerFromWorld(p, sess));
     }
   }
   await Promise.allSettled(tasks);
@@ -2311,12 +2410,19 @@ var upstashAdmin = {
 // ── HTTP server ───────────────────────────────────────────────────────────────
 
 var server = http.createServer(function (req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-Token');
+
+  var origin = req.headers.origin;
+  var originAllowed = !origin || ALLOWED_ORIGINS.has(origin);
+
+  if (origin && originAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-Token');
+  }
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204);
+    res.writeHead(originAllowed ? 204 : 403);
     return res.end();
   }
 
@@ -2330,6 +2436,11 @@ var server = http.createServer(function (req, res) {
   var reqPathname = reqUrl.pathname;
 
   if ((reqPathname === '/qandyland.js') && req.method === 'POST') {
+    if (origin && !originAllowed) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('Forbidden Origin');
+    }
+
     readBody(req).then(async function (bodyText) {
       var command, drive, session;
 
@@ -2455,12 +2566,22 @@ var server = http.createServer(function (req, res) {
       return serve404(res);
     }
 
+    var ext = path.extname(resolvedPath).toLowerCase();
+    var headers = {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff'
+    };
+
+    if (ext === '.htm' || ext === '.html') {
+      // Prevent external sites from framing cylon.htm / app pages.
+      // (Use 'self' instead of 'none' if you ever load local .htm files inside popWeb's <iframe src="...">)
+      headers['X-Frame-Options'] = 'DENY';
+      headers['Content-Security-Policy'] = "frame-ancestors 'none'";
+    }
+
     fs.stat(resolvedPath, function (err, stat) {
       if (err || !stat.isFile()) return serve404(res);
-      res.writeHead(200, {
-        'Content-Type': MIME[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream',
-        'X-Content-Type-Options': 'nosniff'
-      });
+      res.writeHead(200, headers);
       fs.createReadStream(resolvedPath).pipe(res);
     });
   } catch (e) {

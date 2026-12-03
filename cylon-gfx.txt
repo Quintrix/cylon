@@ -84,6 +84,12 @@ gfxGridStretch if true, stretch grid to fill full screen
       gfxSpawn The first map sector player's start on
      gfxLobbyZ The z-location of the player item for gfxSpawn
 
+   univacMoves The player register that stores the number of moves a player has, 1 step = 1 move
+ univacBootsOn If file exists and is 'true' then travel boots are required to walk on travel tiles
+     univacTag If file exists, it is set to the player register that saves the Xt 'tag' code data
+      
+    
+
 
 
 ________________________________________________________________________________________
@@ -177,13 +183,19 @@ ________________________________________________________________________________
                  player file, change the Za to the $$ item and remove the item from the map
                  sector directory
                  
-       Vh Vh%%-- Assign text string %% to the object
+       Vh Vh%%-- Assign text string %% to the object, each Vh is appended to the last, used
+                 semi-colon ; for 'new line'. Can be displayed in client's popup.
        
        Vi Vi     inventory - outputs a server plug with the player item's inventory file.
 
        Vj 
-       
-       Vk 
+
+       Vk Vk$$   displays a number in the popup like the Vo command displays an item. $$ can be
+                 an integer from 00-99, a qandy code value from Aa-Z@, or W$ register which would
+                 display the value saved in the register. Use XnVq to display a big math number,
+                 $$ would be the register that holds the first byte, and the next register would
+                 hold the second byte, ie: Wa + Wb, or W0 + W1. W9 is the last register, at which
+                 point the second byte is 00
        
        Vl Vl     look around - returns list of players and sectors the user can see from
                  their current location 
@@ -193,11 +205,12 @@ ________________________________________________________________________________
 
        Vn Vn     north                     
 
-       Vo
+       Vo Vo$$   displays item $$'s image in the popup, can be used with Xh to turn image into
+                 a hyperlink, use XnXo to display the item's ItemID()
 
        Vp Vp$$   render $$ over head .8 of a second
 
-       Vq
+       Vq 
        
        Vr Vr$$   remove obj $$ from client's current map rendering (re-spawns on scroll),
                  object is expected to be on the player z-location
@@ -229,7 +242,10 @@ ________________________________________________________________________________
                  no team, team based games, or the teams could be used as classes in 
                  adventure games (Wizard, Bard, Warrior, etc).
                  
-       Xb   
+
+       Xb $$##   big math: adds ## to register $$ adding the push to register $$ +1, value ## can be
+                 integer from 00-99, qandy base52 value Aa-Z@, or the value in a W$ register (only one
+                 register, no push). Use XnXb to subtract ## from $$ using register $$ +1 as the pull.
 
        Xc Xc     close all logic switches
 
@@ -237,16 +253,26 @@ ________________________________________________________________________________
 
        Xe Xe#### if ## equal to ## (use XnXe for not equal to)
 
-       Xf
+       Xf Xf$$## big math if ## equal to register $$. Either option can be either an integer from 00-99, a
+                 Qandy base52 value, or a register with register +1 as the push. Use XnXf for not equal to.
+
+       Xf Xf$$## big math if ## equal to register $$ using register $$ +1 as the push,
+                 Xn for not equal to, ## can be an integer, or a register with register +1 as the push
+       
        Xg Xg     if guest
-       Xh
+
+       Xh Xh$$   assigns a 'href' for the Vh code that will turn the text into a hyperlink with
+                 $$ as the option being selected
        
        Xi Xi$$   if item $$ is in inventory close switch (if fails switch opens and code
                  is ignored until Xc). XnXi will close the switch if the item is NOT
                  in the player's inventory.
 
-       Xj
-       Xk
+       Xj Xj$$   if item $$ is in avatar string, close switch. Xn for if not in avatar string 
+
+       Xk Xk$$## big math if ## is less than $$ with register $$ +1 being the push, either option
+                 can be an integer from 00-99, a Qamdy base52 value, or a register with register +1
+                 as the push. Use XnXk for greater than. 
        
        Xl Xl#### if ## if less than ##, use XnXl for greater than
 
