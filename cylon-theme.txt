@@ -1,0 +1,91 @@
+Here is the complete mapping between the variable/input names in cylon-theme.htm
+(which are also the file names saved in /a/), their CSS variables, CylonColors
+keys, and where they are actually used across cylon.css, cylon.htm,
+cylon-command.js, cylon-sdk.js, cylon-desktop.htm, and cylon-theme.htm.
+
+1. Core & App Colors
+
+| `cylon-theme.htm` / `/a/` name | CSS Variable  | `CylonColors` property | What it controls                                                                                                                                                                                                                                                                           |
+| :----------------------------- | :------------ | :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `themeName`                    | *(none)*      | *(none)*               | Profile filename in `cylon-theme/<name>.cfg` (no CSS var; `cylon-theme.htm` has `--theme: default` in `:root` but never uses it).                                                                                                                                                          |
+| `themeFont`                    | `--font-face` | `Font`                 | Global font family (`<themeFont>, monospace`) for OS body, tooltips, popups, desktop, and theme app.                                                                                                                                                                                       |
+| `themeBackground`              | `--bg-color`  | `BackgroundColor`      | Main background for `html, body`, `#screen-wrapper`, `.page-frame`, `#app-frame`, `cylon-desktop.htm`, block-cursor/selection text color, and `printDOS` `[.5]` background.                                                                                                                |
+| `themeForeground`              | `--fg-color`  | `ForegroundColor`      | Default text color (`html, body`), fallback for `#video-layer` / `#kb-input-lines`, active taskbar tab/button border, `#taskbar-tooltip` border, block-cursor/selection fill, popup primary button border, and `printDOS` `[.0]` text.                                                     |
+| `themeMenuBG`                  | `--menu-bg`   | `MenuBgColor`          | Taskbar buttons/tabs (`.taskbar-sys-btn`, `.taskbar-app-tab`), `#taskbar-tooltip` background, `#cylon-pop` popup background, secondary `popInput` buttons, and `input[type="text"]` background in `cylon-theme.htm`.                                                                       |
+| `themeMenuFG`                  | `--menu-fg`   | `MenuFgColor`          | Taskbar button/tab text, `#cylon-pop` popup text & menu items, `cylon-theme.htm` input text & swatch borders.                                                                                                                                                                              |
+| `themeSelectBG`                | `--sel-bg`    | `SelectBgColor`        | Active taskbar tab/button background, `.taskbar-sys-btn` border, `#os-menu-btn:active` background, `#cylon-pop` outer border, popup menu highlight background, `popInput` primary button bg & input borders, `#desktop-wrapper` border, and `.btn-action` background in `cylon-theme.htm`. |
+| `themeSelectFG`                | `--sel-fg`    | `SelectFgColor`        | Active taskbar tab text, `#taskbar-tooltip` text, popup menu highlight text, `popInput` title & primary button text, and `.btn-action` text in `cylon-theme.htm`.                                                                                                                          |
+
+2. Input Bar & Virtual Keyboard Colors
+
+| `cylon-theme.htm` / `/a/` name | CSS Variable  | `CylonColors` property | What it controls                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| :----------------------------- | :------------ | :--------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `themeInputFG`                 | `--input-fg`  | `InputFgColor`         | `#video-layer` and `#kb-input-lines` text color (`cylon.htm`), and `popInput` input/textarea text (`cylon-command.js`).                                                                                                                                                                                                                                                                                                                             |
+| `themeInputBG`                 | `--input-bg`  | `InputBgColor`         | `#input-bar` background (`cylon.css` — note `#input-bar` is also in a later rule setting `background-color: var(--bg-color, #000)` which does not override `background: var(--input-bg)`? Actually `background-color` *does* override the `background-color` sub-property of `#input-bar`'s `background: var(--input-bg, #000)` because `#screen-wrapper, #input-bar, ...` appears later in `cylon.css`), and `popInput` input/textarea background. |
+| `themeCaseBG`                  | `--case-bg`   | `CaseBgColor`          | Virtual keyboard overlay background (`#kb-overlay`).                                                                                                                                                                                                                                                                                                                                                                                                |
+| `themeCaseFG`                  | `--case-fg`   | `CaseFgColor`          | `#kb-overlay` top border and individual `.kb-key` borders.                                                                                                                                                                                                                                                                                                                                                                                          |
+| `themeKeyUpBG`                 | `--key-bg`    | `KeyBgColor`           | Unpressed virtual key background (`.kb-key`).                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `themeKeyUpFG`                 | `--key-fg`    | `KeyFgColor`           | Unpressed virtual key text (`.kb-key`), and pressed key border (`.kb-key.active`).                                                                                                                                                                                                                                                                                                                                                                  |
+| `themeKeyDownBG`               | `--key-hl-bg` | `KeyHlBgColor`         | Pressed virtual key background (`.kb-key.active`).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `themeKeyDownFG`               | `--key-hl-fg` | `KeyHlFgColor`         | Pressed virtual key text (`.kb-key.active`).                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+3. Terminal printDOS Palette ([.0]–[.9])
+
+| `cylon-theme.htm` / `/a/` name             | CSS Variable | `CylonColors` property | What it controls                                                                                                                                                           |
+| :----------------------------------------- | :----------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `themeTextFg0` *(in JS `THEME_VARS` only)* | `--text-fg0` | `TextFg0`              | Intended for `[.0]`, but `printDOS` uses `--fg-color` for `[.0]`, and `cylon.htm` doesn't load `themeTextFg0` or set `--text-fg0` (only `cylon-sdk.js` sets `--text-fg0`). |
+| `themeTextFg1`                             | `--text-fg1` | `TextFg1`              | `printDOS` `[.1]` foreground text color.                                                                                                                                   |
+| `themeTextFg2`                             | `--text-fg2` | `TextFg2`              | `printDOS` `[.2]` foreground text color.                                                                                                                                   |
+| `themeTextFg3`                             | `--text-fg3` | `TextFg3`              | `printDOS` `[.3]` foreground text color.                                                                                                                                   |
+| `themeTextFg4`                             | `--text-fg4` | `TextFg4`              | `printDOS` `[.4]` foreground text color.                                                                                                                                   |
+| `themeTextBg5` *(in JS `THEME_VARS` only)* | `--text-bg5` | `TextBg5`              | Intended for `[.5]`, but `printDOS` uses `--bg-color` for `[.5]`, and `cylon.htm` doesn't load `themeTextBg5` or set `--text-bg5` (only `cylon-sdk.js` sets `--text-bg5`). |
+| `themeTextBg6`                             | `--text-bg6` | `TextBg6`              | `printDOS` `[.6]` background color.                                                                                                                                        |
+| `themeTextBg7`                             | `--text-bg7` | `TextBg7`              | `printDOS` `[.7]` background color.                                                                                                                                        |
+| `themeTextBg8`                             | `--text-bg8` | `TextBg8`              | `printDOS` `[.8]` background color.                                                                                                                                        |
+| `themeTextBg9`                             | `--text-bg9` | `TextBg9`              | `printDOS` `[.9]` background color.                                                                                                                                        |
+
+4. HTML Link Colors (Popups & Theme Preview)
+
+| `cylon-theme.htm` / `/a/` name | CSS Variable     | `CylonColors` property | What it controls                                                                       |
+| :----------------------------- | :--------------- | :--------------------- | :------------------------------------------------------------------------------------- |
+| `htmlLink`                     | `--html-link`    | `HtmlLink`             | Unvisited `<a>` links in popups (`popHtm` / `popInput`) and `cylon-theme.htm` preview. |
+| `htmlVisited`                  | `--html-visited` | `HtmlVisited`          | Visited `<a>` links (`a:visited`) in popups and `cylon-theme.htm` preview.             |
+| `htmlHover`                    | `--html-hover`   | `HtmlHover`            | Hovered `<a>` links (`a:hover`) in popups and `cylon-theme.htm` preview.               |
+| `htmlActive`                   | `--html-active`  | `HtmlActive`           | Active/clicked `<a>` links (`a:active`) in popups and `cylon-theme.htm` preview.       |
+
+Quirks in the current files that can make colors look "wrong"
+
+1.  CSS overrides in cylon.css:
+      - #os-menu-btn sets background: var(--menu-bg); border: 1px solid
+        var(--menu-fg); and then immediately overwrites both with background:
+        #111; border: 1px solid #333;.
+      - .kb-cursor-bar sets border-left: 2px solid var(--fg-color, #0f0); and
+        immediately overwrites it with border-left: 2px solid #0f0;.
+      - #input-bar sets background: var(--input-bg, #000);, but at the bottom of
+        cylon.css #screen-wrapper, #input-bar, .page-frame, #app-frame {
+        background-color: var(--bg-color, #000); } overrides its
+        background-color with --bg-color instead of --input-bg.
+2.  Legacy keys in cylon-theme.htm's applyTextToInputs(): If a .cfg file uses
+    the older names (Font, BackgroundColor, ForegroundColor, MenuBgColor,
+    MenuFgColor, SelectBgColor, SelectFgColor, InputFg, InputBg, CaseBg, CaseFg,
+    KeyBg, KeyFg, KeyHlBg, KeyHlFg), applyTextToInputs translates them to the
+    theme* IDs above.
+3.  cylon-theme.htm live preview: updateLivePreview() only updates --font-face,
+    --bg-color, --fg-color, --menu-bg, --menu-fg, --sel-bg, --sel-fg, and
+    --html-* inside the iframe — the keyboard/input/text-palette variables only
+    take effect system-wide after clicking APPLY CHANGES.
+
+
+Ugh, well they are all pretty much wrong and across the whole script it is as if they have just been randomly selected.
+
+And I can't seem to fix them because I can't figure out what the css variable is to the theme name, the css variable names were supposed to be the same as theme names so this problem wouldn't exist.
+
+And now I don't know how to solve it, because it would require editing each and every file to make it like it was desinged to be.
+
+Any thoughts on this problem?
+
+
+"Every existing .htm app keeps working immediately with zero edits."
+
+It works like it works now, which is wrong, and I can't figure out which variable name is which to fix the problems. The task bar buttons are white on white and I can't read them, and I can't figure out .
+

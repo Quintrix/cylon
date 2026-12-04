@@ -132,7 +132,23 @@
         }
 
         
-        /* --- TASKBAR / MENU BUTTON --- */
+        /* Taskbar hover tooltip (matches Cylon theme) */
+        #taskbar-tooltip {
+            position: fixed;
+            z-index: 2000;
+            pointer-events: none;
+            display: none;
+            padding: 3px 7px;
+            border-radius: 4px;
+            background: var(--menu-bg, #111);
+            color: var(--menu-fg, #0f0);
+            border: 1px solid var(--fg-color, #0f0);
+            font-family: var(--font-face, monospace);
+            font-size: 12px;
+            white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+        }
+
         #os-menu-btn {
             background: var(--menu-bg, #111); 
             border: 1px solid var(--menu-fg, #333); 
@@ -326,24 +342,25 @@ body.app-mode #app-taskbar {
     background: var(--menu-bg, #222);
     color: var(--menu-fg, #aaa);
     border: 1px solid var(--sel-bg, #333);
-    padding: 6px 12px;
+    padding: 4px;
     cursor: pointer;
-    font-weight: bold;
     border-radius: 4px;
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
-.taskbar-sys-btn:active { 
-    background: var(--sel-bg, #111); 
-    color: var(--sel-fg, #0f0); 
-    border-color: var(--sel-fg, #0f0);
+.taskbar-sys-btn.active {
+    background: var(--sel-bg, #111);
+    border-color: var(--fg-color, #0f0);
 }
 
 #taskbar-app-list {
     display: flex;
-    gap: 10px;
+    gap: 6px;
     flex: 1 1 auto;
     min-width: 0;
-    margin: 0 15px;
+    margin: 0 4px 0 0;
     overflow-x: auto;
     overflow-y: hidden;
 }
@@ -352,17 +369,20 @@ body.app-mode #app-taskbar {
     background: var(--menu-bg, #222);
     color: var(--menu-fg, #aaa);
     border-bottom: 2px solid transparent;
-    padding: 6px 12px;
+    padding: 4px;
+    border-radius: 4px;
     cursor: pointer;
-    white-space: nowrap;
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
+
 .taskbar-app-tab.active {
     background: var(--sel-bg, #111);
     color: var(--sel-fg, #0f0);
     border-bottom: 2px solid var(--fg-color, #0f0);
 }
-
 
 .taskbar-status {
     flex: 0 0 auto;

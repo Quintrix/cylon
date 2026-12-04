@@ -1254,7 +1254,41 @@ async function handleCylonCommand(line) {
       .toUpperCase();
   }
 
-function updateTaskbar() {
+  function resolveFaviconUrl(href) {
+    if (!href) return '';
+    href = String(href).trim();
+    if (!href) return '';
+    if (/^(data:|blob:|https?:\/\/)/i.test(href)) return href;
+
+    var base = (typeof global.getHostBasePath === 'function')
+      ? global.getHostBasePath().replace(/\/+$/, '')
+      : '';
+    if (!base) return href;
+
+    if (href.charAt(0) === '/') return base + href;
+    return base + '/' + href.replace(/^\.\//, '');
+  }
+
+  function extractFaviconFromHtml(html) {
+    try {
+      var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      var link = doc.querySelector('link[rel~="icon"], link[rel="shortcut icon"]');
+      return link ? resolveFaviconUrl(link.getAttribute('href')) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function updateTaskbar() {
+    if (typeof global.hideTaskbarTooltip === 'function') {
+      global.hideTaskbarTooltip();
+    }
+
+    var cmdBtn = document.getElementById('os-cmd-btn');
+    if (cmdBtn) {
+      cmdBtn.classList.toggle('active', activePage === null);
+    }
+
     var taskbar = document.getElementById('taskbar-app-list');
     if (!taskbar) return;
 
@@ -1262,35 +1296,54 @@ function updateTaskbar() {
 
     Object.keys(openPages).forEach(function (filename) {
       var frame = openPages[filename];
-      var button = document.createElement('div');
+      var title = frame.dataset.title || filename;
+      var iconSrc = frame.dataset.icon || global.QANDY_FALLBACK_ICON;
 
+      var button = document.createElement('div');
       button.className = 'taskbar-app-tab';
+      button.setAttribute('role', 'button');
+      button.setAttribute('aria-label', title);
       if (filename === activePage) {
         button.classList.add('active');
       }
 
-      button.textContent = frame.dataset.title;
-      
+      var img = document.createElement('img');
+      img.width = 32;
+      img.height = 32;
+      img.alt = title;
+      img.src = iconSrc;
+      img.style.imageRendering = 'pixelated';
+      img.style.display = 'block';
+      img.onerror = function () {
+        this.onerror = null;
+        this.src = global.QANDY_FALLBACK_ICON;
+      };
+      button.appendChild(img);
+
+      if (typeof global.bindTaskbarTooltip === 'function') {
+        global.bindTaskbarTooltip(button, title);
+      }
+
       button.onclick = function (e) {
-        if (e) e.stopPropagation(); 
-        
+        if (e) e.stopPropagation();
+
         if (filename !== activePage) {
-            global.showPage(filename);
+          global.showPage(filename);
         } else {
-            if (global.CylonPopManager && typeof global.CylonPopManager.showContextMenu === 'function') {
-                global.CylonPopManager.showContextMenu(e, [
-                    { label: 'Switch to ' + frame.dataset.title, action: () => { if (typeof window.hpop === 'function') window.hpop(); } },
-                    { label: 'Close ' + frame.dataset.title, action: () => global.PageClose(filename) }
-                ]);
-            } else {
-                global.PageClose(filename);
-            }
+          if (global.CylonPopManager && typeof global.CylonPopManager.showContextMenu === 'function') {
+            global.CylonPopManager.showContextMenu(e, [
+              { label: 'Switch to ' + title, action: () => { if (typeof window.hpop === 'function') window.hpop(); } },
+              { label: 'Close ' + title, action: () => global.PageClose(filename) }
+            ]);
+          } else {
+            global.PageClose(filename);
+          }
         }
       };
 
       taskbar.appendChild(button);
     });
-  }  
+  }
 
 global.showTerminal = function () {
     var video = document.getElementById('video-layer');
@@ -1382,14 +1435,35 @@ global.showTerminal = function () {
     var frame = document.createElement('iframe');
 
     frame.className = 'page-frame';
-    frame.tabIndex = 0; // NEW: Ensure the frame is naturally Tab-focusable
+    frame.tabIndex = 0;
     frame.dataset.title = pageTitle(filename, title);
     frame.dataset.filename = filename;
+    frame.dataset.icon = extractFaviconFromHtml(html) || global.QANDY_FALLBACK_ICON;
+
+    frame.addEventListener('load', function () {
+      try {
+        var doc = frame.contentDocument;
+        if (!doc) return;
+        var link = doc.querySelector('link[rel~="icon"], link[rel="shortcut icon"]');
+        if (link) {
+          var resolved = resolveFaviconUrl(link.getAttribute('href'));
+          if (resolved && frame.dataset.icon !== resolved) {
+            frame.dataset.icon = resolved;
+            updateTaskbar();
+          }
+        }
+      } catch (e) {}
+    });
+
     frame.srcdoc = html;
 
-    pageContainer().appendChild(frame);
-    openPages[filename] = frame;
+    var container = pageContainer();
+    if (!container) {
+      throw new Error('Browser container (#browser-layer-container) is not available');
+    }
 
+    openPages[filename] = frame;
+    container.appendChild(frame);
     global.showPage(filename);
   };
 
@@ -1422,9 +1496,7 @@ global.showTerminal = function () {
   global.handleCylonCommand = handleCylonCommand;
   global.parseCylonArgs = parseArgs;
 
-})(typeof window !== 'undefined' ? window : globalThis);
-
-window.cycleActivePage = function() {
+  window.cycleActivePage = function() {
       var pages = Object.keys(openPages);
       if (pages.length === 0) return; // Nothing to cycle
 
@@ -1442,6 +1514,8 @@ window.cycleActivePage = function() {
           }
       }
   };
+})(typeof window !== 'undefined' ? window : globalThis);
+
 
 (function() {
     "use strict";
@@ -1589,8 +1663,8 @@ window.cycleActivePage = function() {
                 `--menu-bg:${menuBg};--menu-fg:${menuFg};--font-face:${fontFace},monospace;` +
                 `--html-link:${htmlLink};--html-visited:${htmlVisited};--html-hover:${htmlHover};--html-active:${htmlActive};` +
             `}` +
-            `html,body{margin:0;padding:0;background:transparent;color:var(--menu-fg);font-family:var(--font-face);font-size:14px;}` +
-            `#pop-root{display:inline-block;max-width:100%;box-sizing:border-box;}` +
+            `html,body{margin:0;padding:0;background:transparent;color:var(--menu-fg);font-family:var(--font-face);font-size:14px;overflow:hidden;}` +
+            `#pop-root{display:block;width:max-content;max-width:100%;box-sizing:border-box;}` +
             `a{color:var(--html-link);text-decoration:underline;cursor:pointer;}` +
             `a:visited{color:var(--html-visited);}` +
             `a:hover{color:var(--html-hover);}` +
@@ -1663,6 +1737,18 @@ window.cycleActivePage = function() {
             if (typeof MutationObserver !== 'undefined' && document.body) {
                 new MutationObserver(() => this.repositionActivePop())
                     .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            }
+            const refit = () => this.repositionActivePop();
+            document.addEventListener('transitionend', (ev) => {
+                const id = ev.target && ev.target.id;
+                if (id === 'kb-overlay' || id === 'input-bar' || id === 'screen-wrapper') refit();
+            }, true);
+            if (typeof MutationObserver !== 'undefined' && document.body) {
+                let settleTimer = null;
+                new MutationObserver(() => {
+                    clearTimeout(settleTimer);
+                    settleTimer = setTimeout(refit, 450);
+                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
             }
             this.exposePopFunctions();
         },
@@ -1828,36 +1914,23 @@ window.cycleActivePage = function() {
         },
 
         getViewportBounds: function() {
+            // Use the FINAL layout implied by the current state, never live
+            // getBoundingClientRect() values: the input bar and keyboard slide with a
+            // 0.4s transform transition, so their on-screen rects are stale for the
+            // whole animation (this made the popup get cut in half after closing the
+            // keyboard). offsetHeight ignores transforms, so it is always the settled size.
             let maxBottom = window.innerHeight;
             let maxRight = window.innerWidth;
 
             const inputBar = document.getElementById('input-bar');
             const kbOverlay = document.getElementById('kb-overlay');
-            const kbOpen = document.body.classList.contains('kb-open') ||
-                           (kbOverlay && kbOverlay.classList.contains('is-open'));
+            const kbOpen = document.body.classList.contains('kb-open');
 
             const barH = inputBar ? inputBar.offsetHeight : 0;
             const kbH = (kbOpen && kbOverlay) ? kbOverlay.offsetHeight : 0;
 
-            if (barH > 0 || kbH > 0) {
-                maxBottom = Math.min(maxBottom, window.innerHeight - barH - kbH);
-            }
-
-            if (inputBar) {
-                const ibRect = inputBar.getBoundingClientRect();
-                if (ibRect.height > 0 && ibRect.top < maxBottom) {
-                    maxBottom = ibRect.top;
-                }
-            }
-
-            if (kbOpen && kbOverlay) {
-                const kbRect = kbOverlay.getBoundingClientRect();
-                if (kbRect.height > 0 && kbRect.top < maxBottom) {
-                    maxBottom = kbRect.top;
-                }
-            }
-
-            return { maxRight, maxBottom: Math.max(0, maxBottom) };
+            maxBottom = Math.max(0, window.innerHeight - barH - kbH);
+            return { maxRight, maxBottom };
         },
 
         handlePopMessage: function(e) {
@@ -1873,14 +1946,13 @@ window.cycleActivePage = function() {
                     const st = this.getContextState(this.activeContextKey);
                     if (st.mode !== 'htm' || !st.visible || this.isTaskbarMenu) return;
 
-                    const bounds = this.getViewportBounds();
-                    const maxW = Math.max(120, Math.floor(bounds.maxRight * 0.9) - 16);
-                    const maxH = Math.max(80, Math.floor(bounds.maxBottom) - 24);
-                    const w = Math.min(Math.max(1, Number(e.data.width) || 1), maxW);
-                    const h = Math.min(Math.max(1, Number(e.data.height) || 1), maxH);
-
-                    popFrame.style.width = w + 'px';
-                    popFrame.style.height = h + 'px';
+                    // Remember the iframe's natural content size so it can be re-clamped
+                    // (e.g. when the keyboard opens/closes) without a new report.
+                    this.popContentSize = {
+                        width: Math.max(1, Number(e.data.width) || 1),
+                        height: Math.max(1, Number(e.data.height) || 1)
+                    };
+                    this.applyPopFrameSize();
 
                     const popEl = document.getElementById('cylon-pop');
                     if (popEl) {
@@ -2773,6 +2845,7 @@ window.cycleActivePage = function() {
 
             popEl.innerHTML = '';
             popEl.style.visibility = 'hidden';
+            this.popContentSize = null;
 
             const frame = document.createElement('iframe');
             frame.id = 'pop-frame';
@@ -2799,12 +2872,28 @@ window.cycleActivePage = function() {
             this.applyPopPosition(popEl, pos);
         },
 
+        // Only the WIDTH of the sandboxed frame is clamped to the viewport. The height
+        // always matches the content so the frame never gets an internal scrollbar
+        // (a scrollbar steals width, which re-wraps the text and shrinks it further).
+        // If the popup is taller than the space above the keyboard, #cylon-pop
+        // (overflow:auto, max-height) scrolls instead.
+        applyPopFrameSize: function() {
+            const popFrame = document.getElementById('pop-frame');
+            const size = this.popContentSize;
+            if (!popFrame || !size) return;
+            const bounds = this.getViewportBounds();
+            const maxW = Math.max(120, Math.floor(bounds.maxRight * 0.9) - 16);
+            popFrame.style.width = Math.min(size.width, maxW) + 'px';
+            popFrame.style.height = size.height + 'px';
+        },
+
         repositionActivePop: function() {
             const popWrapper = document.getElementById('cylon-pop-wrapper');
             const popEl = document.getElementById('cylon-pop');
             if (!popWrapper || !popEl || popWrapper.style.visibility !== 'visible') return;
             const st = this.getContextState(this.activeContextKey);
             if (!this.isTaskbarMenu && !st.visible) return;
+            if (st.mode === 'htm') this.applyPopFrameSize();
             this.applyPopPosition(popEl, st.pos);
         },
 

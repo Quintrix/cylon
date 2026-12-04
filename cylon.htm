@@ -28,6 +28,48 @@
     <script src="cylon-gfx.js"></script>
     <script src="cylon-dos.js"></script>
     <script src="cylon-command.js"></script>
+    <script>
+        // placed in header to ensure it is loaded before command.js
+        window.QANDY_FALLBACK_ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB8AAAAfCAYAAAAfrhY5AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAr0lEQVRIiWP8z/CfYaAA04DZPGr5qOWjlo8Iy1mwCZ7f2kr1Ys/Qu5oRXWxwB3tPSQ0cI/PR5ZH52NgkWw7TXNLTwlDS04JTnlRLYQBrnCMDbJaSIk+R5ci+wGURcghh04cL4A12WHCT6ntiQ4OgzxkY8PuC2PjFBggmOGxBCgPIYuT4nhFbM2pEFDJYfU4MQA4dbL4iBgzu4nXU8mFnOdmpnRpg5Ab7gFkercn4HwBJuUorvtiu6gAAAABJRU5ErkJggg==";
+
+        window.getHostBasePath = function() {
+            var origin = window.location.origin;
+            if (origin && origin !== "null" && !origin.startsWith("file")) {
+                var path = window.location.pathname;
+                var dir = path.substring(0, path.lastIndexOf("/"));
+                return origin + dir;
+            }
+            return "https://qandy.onrender.com";
+        };
+
+        window.showTaskbarTooltip = function(anchorEl, text) {
+            var tip = document.getElementById("taskbar-tooltip");
+            if (!tip || !anchorEl || !text) return;
+            tip.textContent = text;
+            tip.style.display = "block";
+
+            var r = anchorEl.getBoundingClientRect();
+            var tr = tip.getBoundingClientRect();
+            var left = Math.max(4, Math.min(window.innerWidth - tr.width - 4, r.left + (r.width - tr.width) / 2));
+            var top = (r.top - tr.height - 6 >= 4) ? (r.top - tr.height - 6) : (r.bottom + 6);
+            tip.style.left = Math.round(left) + "px";
+            tip.style.top = Math.round(top) + "px";
+        };
+
+        window.hideTaskbarTooltip = function() {
+            var tip = document.getElementById("taskbar-tooltip");
+            if (tip) tip.style.display = "none";
+        };
+
+        window.bindTaskbarTooltip = function(el, text) {
+            if (!el) return;
+            el.addEventListener("pointerenter", function(e) {
+                if (e.pointerType === "mouse") window.showTaskbarTooltip(el, text);
+            });
+            el.addEventListener("pointerleave", window.hideTaskbarTooltip);
+            el.addEventListener("pointerdown", window.hideTaskbarTooltip);
+        };
+    </script>
 </head>
 <body>
 
@@ -54,10 +96,14 @@
     </div>
 
     <div id="app-taskbar">
-        <div class="taskbar-sys-btn" onclick="event.stopPropagation(); showTerminal()">Command</div>
+        <div id="os-cmd-btn" class="taskbar-sys-btn active" onclick="event.stopPropagation(); showTerminal()" aria-label="Command">
+            <img id="os-cmd-icon" src="i/Aq.png" width="32" height="32" alt="Command" onerror="this.onerror=null; this.src=window.QANDY_FALLBACK_ICON;" style="image-rendering: pixelated; display: block;">
+        </div>
         <div id="taskbar-app-list"></div>
     </div>
 </div>
+
+<div id="taskbar-tooltip" role="tooltip"></div>
     
 <!-- VIRTUAL KEYBOARD OVERLAY (Hidden until power on) -->
 <div id="kb-overlay" style="visibility: hidden;">
@@ -906,6 +952,7 @@ window.desktopInit = async function() {
     let dos = window.CylonDOS;
 
     let basePath = "";
+
     let origin = window.location.origin;
     
     // Evaluate if running off a valid webserver or sandbox/local file
@@ -923,10 +970,14 @@ window.desktopInit = async function() {
         console.warn("Could not save hostOrigin to cylon:/a/");
     }
 
-    // Fix OS menu icon if running standalone
+    // Fix OS menu and Command icons if running standalone
     let osMenuIcon = document.getElementById('os-menu-icon');
     if (osMenuIcon) {
         osMenuIcon.src = basePath + "/i/Lk.png";
+    }
+    let osCmdIcon = document.getElementById('os-cmd-icon');
+    if (osCmdIcon) {
+        osCmdIcon.src = basePath + "/i/Aq.png";
     }
     
     // 1. Load system colors from /a/ retro-objects BEFORE autoexec loads apps
@@ -1167,14 +1218,18 @@ function loadNext() {
     var promptEl = document.getElementById('kb-prompt');
     if (promptEl) promptEl.textContent = sysPrompt;
 
+    var cmdBtn = document.getElementById('os-cmd-btn');
+    if (cmdBtn && typeof window.bindTaskbarTooltip === 'function') {
+        window.bindTaskbarTooltip(cmdBtn, 'Command');
+    }
+
     // --- Initialize DOS AFTER the welcome message, not behind the click-overlay
     initializeDos().catch(function(err) {
         printDOS("Error: [.4]" + (err.message || String(err))+"[.]");
     });
 
-    printDOS("\n[.1]2029 Qandy Pocket Computer v.2n - Quintrix and Crew Software[.]\n");
+    printDOS("\n[.1]2029 Qandy Pocket Computer v.3q - Quintrix and Crew Software[.]\n");
     printDOS("[.2]Alpha Testing Prototype Release - Free Public Domain Software[.]\n");
-    printDOS("[.3]DISCLAIMER: Written with the assistance of Artificial Intelligence[.]\n\n");
 
     document.getElementById('video-layer').addEventListener('click', function() {
         if (typeof hideFullKeyboard === 'function') hideFullKeyboard();

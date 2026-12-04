@@ -1,4 +1,4 @@
-{"format":"qandy-ramdrive","version":2,"drive":"queville","created":"2026-12-03T15:00:02.638Z","entries":[
+{"format":"qandy-ramdrive","version":2,"drive":"queville","created":"2026-12-04T04:49:53.285Z","entries":[
 {"name":"a","type":"directory","size":0,"timestamp":"20261121215620","owner":"","session":"system","readOnly":false},
 {"name":"a/gfxAirLock","type":"file","content":"true","size":4,"timestamp":"20261106230850","owner":"system","session":"system","readOnly":false},
 {"name":"a/gfxGridStretch","type":"file","content":"true","size":4,"timestamp":"20261121210848","owner":"system","session":"system","readOnly":false},
@@ -82,6 +82,7 @@
 {"name":"w/Bb/m","type":"file","content":"U0Y7X1X0P0X0X1X0X1X0X1Y8U0U0U0A2F4F4B0F4F4G0G1G1G1A3U0U0U0A2G1F4B4B1B6G0G0G0G1A5U2U0U0U3A6G1G1G1B4B6G0G0G0G0A3U0U0U0A2G0G0G0G0B4B6G0R1G0A3U0U0U0A2C5C1C6G0B5B3G0R0G0A3U0U0U0A2C4C0C0B1B3F4F4F4A7U4U0U0U0A2C7C3C8F4F4F4F4A7U4U0U0U0U0U3A1A1A1A1A1A1A1U4U0U0U0U0U0U0U0U0U0U0U0U0U0U0U0U0U0","size":280,"timestamp":"20261106201710","owner":"system","session":"system","readOnly":false},
 {"name":"w/Bc","type":"directory","size":0,"timestamp":"20261121215620","owner":"","session":"system","readOnly":false},
 {"name":"w/Bc/ZeDxZa","type":"file","content":"VtCgZe","size":6,"timestamp":"20261126022123","owner":"","session":"","readOnly":false},
+{"name":"w/Bc/ZfBwZa","type":"file","content":"VhWelcome_to_Quevile!--","size":23,"timestamp":"20261203202617","owner":"","session":"","readOnly":false},
 {"name":"w/Bc/ZmBhBh","type":"file","content":"Vc","size":2,"timestamp":"20261126022123","owner":"","session":"","readOnly":false},
 {"name":"w/Bc/m","type":"file","content":"U7U6U6U5U0U0U0U0U0U0U5U6U6U7U6U6U5U1A0A0A0A0A0A0U2U5U6U6U6U5U0A2D2G0D3G0G0G0A3U0U5U6U5U5U1A4G1B0G1G0G0G0A5U2U5U5U5U0A2G1G1B4B1B6G0R2G0A3U0U5U5U0A2G1G1G1G1B0G0R0F4A3U0U5U0U1A4G0G1G1B5B3G1F4F4A5U2U0U0A2G0G0G0B5B3G0G1F4G1G0A3U0U0A2G0G0G0B4B6G0G0G1G1G0A3U0U0A2G0G0G0G0B0G0G0G0G0G0A3U0","size":280,"timestamp":"20261126022123","owner":"","session":"","readOnly":false},
 {"name":"w/Bd","type":"directory","size":0,"timestamp":"20261121215620","owner":"","session":"system","readOnly":false},
@@ -126,7 +127,7 @@
 {"name":"w/Cc","type":"directory","size":0,"timestamp":"20261121215620","owner":"","session":"system","readOnly":false},
 {"name":"w/Cc/TbBmZa","type":"file","content":"Xg XeW@Za VhWould_you_like_a_hat;to_save_your_player_file_in?;;-- Xh01 VhYes!-- Xc\nXg XeW@01 Vg Xc\n\nXnXg XeW@Za XnXiLc XnXiLd VhWhat_color_player;hat_would_you_like?;;-- \n\n  XhLcVoLc   XhLdVoLd Vh;--\nXhLcXnVoLc XhLdXnVoLd Vh;-- Xc\n\nXnXg XeW@Lc XrZaLc Vi Xc \nXnXg XeW@Ld XrZaLd Vi Xc\n\nXsW@00 XiLc XsW@01 Xc XiLd XsW@01 Xc\nXeW@01 VhThanks_for_playing!--","size":351,"timestamp":"20261129224701","owner":"","session":"","readOnly":false},
 {"name":"w/Cc/ZeEsEs","type":"file","content":"VtC2Ze","size":6,"timestamp":"20261126121554","owner":"","session":"","readOnly":false},
-{"name":"w/Cc/a","type":"file","content":"XsW@00\nXnXjLa XsW@01 Xc\nXnXjLb XsW@01 Xc\nXnXjLc XsW@01 Xc\nXnXjLd XsW@01 Xc\nXnXjLe XsW@01 Xc\nXeW@00 XnVzW_ VzEs VrZe VzW_ Xc\n","size":124,"timestamp":"20261203002721","owner":"","session":"","readOnly":false},
+{"name":"w/Cc/a","type":"file","content":"XsW@00\nXjLa XsW@01 Xc\nXjLb XsW@01 Xc\nXjLc XsW@01 Xc\nXjLd XsW@01 Xc\nXjLe XsW@01 Xc\nXeW@00 XnVzW_ VzEs VrZe VzW_ Xc\n","size":114,"timestamp":"20261203200155","owner":"","session":"","readOnly":false},
 {"name":"w/Cc/m","type":"file","content":"U0A2G0G0G0G0B0G0G0G0G0G0A3U0U0A2G0G0G0G0B0G0G0G0G0G0A3U0U0A2G0G0G0F1B0G0C5C1C1C6A5A0A0A4G0G0F1F1C4C1C0C0C3C8G0G0G0G0G0F1F1C5C0C0C0C8G0G0G0G0G0G0F1F1C5C0C0C0C2F1F1F1F1G0G0F1B5B1C3C3C3C3C3B1B1B1B1B1B1B1B3F1F1F1F1F1F1G0G0G0G0G0G0G0G0G0F1F1G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0G0","size":280,"timestamp":"20261126121554","owner":"","session":"","readOnly":false},
 {"name":"w/Cd","type":"directory","size":0,"timestamp":"20261121215620","owner":"","session":"system","readOnly":false},
 {"name":"w/Cd/m","type":"file","content":"U0U0A2G0G0G0G0G0B0G0G0G0G0G0U0U0A2G0G0G0G0G0B0G0G0G0G0G0A0A0A4G0C5C1C6G0B0G0C5C1C6G0G0G0G0C5C0C0C2G0B0G0C4C0C2G0G0G0G0C7C3C3C8F6B0F6C7C3C8G0G0G0G0G0G0G0F6F6B0F6F6G0G0G0B1B1B1B1B1B1B1B1B2B1B1B1B1B1G0G0G0G0F6F6F6F6B0F6F6F6F6G0G0G0G0G0G0G0F6F6B0F6F6G0G0G0G0G0G0G0G0G0G0G0B0G0G0G0G0G0","size":280,"timestamp":"20261106201710","owner":"system","session":"system","readOnly":false},

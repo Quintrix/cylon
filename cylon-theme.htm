@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="/i/Ay.png">
     <title>Cylon Theme</title>
     <script src="cylon-sdk.js"></script>
     <style>
@@ -313,74 +314,29 @@
         
         let activeColorInputId = null;
 
-        function showPicker(e, inputId) {
-            activeColorInputId = inputId;
-            let currentVal = document.getElementById(inputId).value || '#000000';
+function showPicker(e, inputId) {
+    activeColorInputId = inputId;
+    let currentVal = document.getElementById(inputId).value || '#000000';
+    let menuBg = document.getElementById('themeMenuBG').value || '#ccc';
+    let menuFg = document.getElementById('themeMenuFG').value || '#030';
+    let mainFg = document.getElementById('themeForeground').value || '#080';
 
-            // Read the active theme configurations to style the popup consistently
-            let menuBg = document.getElementById('themeMenuBG').value || '#ccc';
-            let menuFg = document.getElementById('themeMenuFG').value || '#030';
-            let mainFg = document.getElementById('themeForeground').value || '#080';
+    let html = `
+        <div style="display: flex; flex-direction: column; gap: 8px; background-color: ${menuBg}; padding: 12px; border: 2px solid ${mainFg}; color: ${menuFg}; font-family: Courier, monospace; font-size: 14px;">
+            <div style="font-weight: bold; text-align: center; border-bottom: 2px solid ${menuFg}; padding-bottom: 6px; margin-bottom: 2px;">${escapePopHTML(inputId)}</div>
+            <div style="display: grid; grid-template-columns: repeat(7, 30px); gap: 4px;">
+                ${PALETTE_COLORS.map(color => `<a href="gfx:color:${color}" title="${color}" style="display: block; width: 30px; height: 30px; border: 1px solid #000; box-sizing: border-box; background-color: ${color}; text-decoration: none;"></a>`).join('')}
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 2px solid ${menuFg}; padding-top: 8px; margin-top: 2px; font-weight: bold;">
+                <span>${escapePopHTML(currentVal)}</span>
+                <div style="width: 24px; height: 24px; border: 1px solid #000; background-color: ${currentVal};"></div>
+            </div>
+        </div>
+    `;
 
-            let html = `
-                <style>
-                    .cylon-color-cell { width: 30px; height: 30px; border: 1px solid #000; cursor: pointer; box-sizing: border-box; transition: transform 0.1s; }
-                    .cylon-color-cell:hover { border: 2px solid #fff !important; transform: scale(1.15); z-index: 10; position: relative; }
-                    .picker-container {
-                        display: flex; flex-direction: column; gap: 8px;
-                        background-color: ${menuBg}; padding: 12px; 
-                        border: 2px solid ${mainFg}; 
-                        box-shadow: 4px 4px 15px rgba(0,0,0,0.8);
-                        color: ${menuFg}; font-family: Courier, monospace; font-size: 14px;
-                    }
-                    .picker-header {
-                        font-weight: bold; text-align: center; 
-                        border-bottom: 2px solid ${menuFg}; 
-                        padding-bottom: 6px; margin-bottom: 2px;
-                    }
-                    .picker-footer {
-                        display: flex; justify-content: space-between; align-items: center; 
-                        border-top: 2px solid ${menuFg}; 
-                        padding-top: 8px; margin-top: 2px; font-weight: bold;
-                    }
-                    .picker-sample {
-                        width: 24px; height: 24px; border: 1px solid #000; 
-                        box-shadow: inset 0 0 0 1px rgba(255,255,255,0.4);
-                    }
-                </style>
-                <div class="picker-container" onmouseleave="if(window.hpop) window.hpop();">
-                    <div class="picker-header">${inputId}</div>
-                    <div style="display: grid; grid-template-columns: repeat(7, 30px); gap: 4px;">
-                        ${PALETTE_COLORS.map(color => `<div class="cylon-color-cell" title="${color}" style="background-color: ${color};" onclick="var f=document.querySelector('.page-frame.active'); if(f) f.contentWindow.selectColor('${color}'); else if(window.selectColor) window.selectColor('${color}'); if(window.hpop) window.hpop();"></div>`).join('')}
-                    </div>
-                    <div class="picker-footer">
-                        <span>${currentVal}</span>
-                        <div class="picker-sample" style="background-color: ${currentVal};"></div>
-                    </div>
-                </div>
-            `;
-            if (window.parent) {
-                // Pass calculated coordinates to the parent OS for accurate alignment
-                if (e) {
-                    let px = e.clientX;
-                    let py = e.clientY;
-                    if (window.frameElement) {
-                        let rect = window.frameElement.getBoundingClientRect();
-                        px += rect.left;
-                        py += rect.top;
-                    }
-                    window.parent.popX = px;
-                    window.parent.popY = py;
-                    window.parent.PopX = px; // Case fallback
-                    window.parent.PopY = py; // Case fallback
-                    window.parent.mouseX = px;
-                    window.parent.mouseY = py;
-                }
+    popHtm(html, e ? { x: e.clientX, y: e.clientY } : 'center');
+}
 
-                if (window.parent.PopAlign !== undefined) window.parent.PopAlign = "click";
-                if (typeof window.parent.popHtm === 'function') window.parent.popHtm(html);
-            }
-        } 
        
         function selectColor(color) {
             if (activeColorInputId) {
@@ -464,51 +420,50 @@
             });
         }
 
+
+        function escapePopHTML(str) {
+            return String(str).replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[tag] || tag));
+        }
+        
         // GUI Pop-up to load a saved profile
         async function loadThemePop() {
             let dos = window.parent.CylonDOS;
             if (!dos) return;
             await initThemes(dos);
             let files = await dos.dir(THEME_DIR);
-            
+
             let menuBg = document.getElementById('themeMenuBG').value || '#ccc';
             let menuFg = document.getElementById('themeMenuFG').value || '#030';
-            let selBg = document.getElementById('themeSelectBG').value || '#00c';
-            let selFg = document.getElementById('themeSelectFG').value || '#ccc';
             let mainFg = document.getElementById('themeForeground').value || '#080';
 
             let html = `
-                <div style="background-color: ${menuBg}; color: ${menuFg}; padding: 15px; border: 2px solid ${mainFg}; box-shadow: 4px 4px 15px rgba(0,0,0,0.8); font-family: Courier, monospace; min-width: 240px;" onmouseleave="if(window.hpop) window.hpop();">
-                    <h3 style="margin-top:0; border-bottom: 2px solid ${menuFg}; padding-bottom: 5px; text-align: center;">Load Profile</h3>
-                    <div style="display: flex; flex-direction: column; gap: 4px; max-height: 250px; overflow-y: auto;">
+            <div style="background-color: ${menuBg}; color: ${menuFg}; padding: 15px; border: 2px solid ${mainFg}; font-family: Courier, monospace; min-width: 240px;">
+            <h3 style="margin-top:0; border-bottom: 2px solid ${menuFg}; padding-bottom: 5px; text-align: center;">Load Profile</h3>
+            <div style="display: flex; flex-direction: column; gap: 4px; max-height: 250px; overflow-y: auto;">
             `;
-            
+
             let count = 0;
             files.forEach(f => {
                 if (f.name.endsWith('.cfg')) {
                     let tName = f.name.substring(f.name.lastIndexOf('/') + 1).replace('.cfg', '');
-                    html += `<div style="padding: 8px 12px; cursor: pointer; border: 1px solid transparent; background: ${menuBg}; font-weight: bold;" 
-                                  onmouseover="this.style.background='${selBg}'; this.style.color='${selFg}'; this.style.borderColor='${selFg}';" 
-                                  onmouseout="this.style.background='${menuBg}'; this.style.color='${menuFg}'; this.style.borderColor='transparent';"
-                                  onclick="var f=document.querySelector('.page-frame.active'); if(f) f.contentWindow.loadProfile('${tName}'); else if(window.loadProfile) window.loadProfile('${tName}'); if(window.hpop) window.hpop();">${tName}</div>`;
+                    html += `<a href="gfx:load:${encodeURIComponent(tName)}" style="display: block; padding: 8px 12px; background: ${menuBg}; color: ${menuFg}; font-weight: bold; text-decoration: none;">${escapePopHTML(tName)}</a>`;
                     count++;
                 }
             });
-            
+
             if (count === 0) html += `<div style="padding: 10px; text-align: center;">No profiles found.</div>`;
 
             html += `
-                    </div>
-                    <div style="margin-top: 15px; text-align: center;">
-                        <button onclick="if(window.hpop) window.hpop();" style="padding: 6px 16px; cursor: pointer; background: ${menuBg}; color: ${menuFg}; border: 1px solid ${menuFg}; font-weight: bold; font-family: inherit;">CANCEL</button>
-                    </div>
-                </div>
+            </div>
+            <div style="margin-top: 15px; text-align: center;">
+                <a href="gfx:hpop" style="display: inline-block; padding: 6px 16px; background: ${menuBg}; color: ${menuFg}; border: 1px solid ${menuFg}; font-weight: bold; text-decoration: none;">CANCEL</a>
+            </div>
+            </div>
             `;
 
-            if (window.parent && window.parent.popHtm) {
-                if (window.parent.PopAlign !== undefined) window.parent.PopAlign = "center";
-                window.parent.popHtm(html);
-            }
+            popHtm(html, 'center');
         }
         
         // Exposed to global so the pop window can trigger it
@@ -635,6 +590,22 @@
         }
 
         window.onload = init;
+ 
+        window.addEventListener('message', function(e) {
+            if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+            if (e.source !== window && e.source !== window.parent) return;
+            if (!e.data || e.data.type !== 'gfx') return;
+
+            const cmd = String(e.data.cmd || '').trim();
+            if (cmd.startsWith('load:')) {
+                window.loadProfile(decodeURIComponent(cmd.slice(5)));
+            } else if (cmd.startsWith('color:')) {
+                selectColor(cmd.slice(6));
+            } else if (cmd === 'apply') {
+                applyTheme();
+            }
+        });
+
     </script>
 </body>
 </html>
