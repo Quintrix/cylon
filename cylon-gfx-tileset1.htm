@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/i/Ay.png">
+<title>Cylon GFX Tileset</title>
+<script src="cylon-sdk.js"></script>
+<style>
+    /* Theme variables are filled in by cylon-sdk.js (applyColors); these are only fallbacks. */
+    :root {
+        --bg-color: #000;
+        --fg-color: #0f0;
+        --font-face: Courier, monospace;
+        --menu-bg: #ccc;
+        --menu-fg: #030;
+        --sel-bg: #00c;
+        --sel-fg: #ccc;
+        --lab: clamp(14px, 2.4vw, 26px);
+    }
+
+    html, body {
+        margin: 0; padding: 0; width: 100%; height: 100%;
+        background: var(--bg-color); color: var(--fg-color);
+        font-family: var(--font-face); font-size: 15px; font-weight: bold;
+        box-sizing: border-box; overflow: hidden;
+        /* This is a DevTeam inspection tool: text selection and the browser
+           context menu ("Open image in new tab") are deliberately left enabled. */
+    }
+    body { display: flex; flex-direction: column; }
+
+    button {
+        font: inherit; color: var(--menu-fg); background: var(--menu-bg);
+        border: 1px solid var(--menu-fg); border-radius: 4px;
+        padding: 5px 12px; cursor: pointer; touch-action: manipulation;
+    }
+    button:focus-visible { outline: 2px solid var(--fg-color); outline-offset: 1px; }
+    button.on { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--fg-color); }
+
+    #tabs, #sub {
+        flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
+        gap: 6px; padding: 6px 8px;
+    }
+    #sub { padding-top: 0; }
+    #status { flex: 1 1 auto; text-align: right; font-size: 13px; opacity: .85; min-width: 120px; }
+    #dirnote { flex: 0 0 100%; font-size: 12px; opacity: .65; font-weight: normal; padding-top: 2px; }
+
+    #scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 4px 24px; }
+
+    #grid {
+        display: grid;
+        grid-template-columns: var(--lab) repeat(26, minmax(0, 1fr));
+        gap: 1px;
+    }
+    .lab {
+        display: flex; align-items: center; justify-content: center;
+        font-size: clamp(7px, 1.5vw, 13px); opacity: .8; user-select: none; -webkit-user-select: none;
+    }
+    .colhead { position: sticky; top: 0; z-index: 2; background: var(--bg-color); padding: 3px 0; }
+
+    .cell {
+        position: relative; aspect-ratio: 1 / 1; min-width: 0;
+        background: rgba(128, 128, 128, .14); cursor: pointer;
+    }
+    #grid.chars .cell { aspect-ratio: 1 / 2; }
+    .cell img {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        object-fit: contain; image-rendering: pixelated; display: block;
+    }
+    .cell.miss { background: rgba(128, 128, 128, .05); }
+    .cell.miss img { display: none; }
+    .cell.miss::after {
+        content: ''; position: absolute; left: 25%; top: 50%; width: 50%; height: 1px;
+        background: var(--fg-color); opacity: .25;
+    }
+    .cell.ok:hover, .cell.miss:hover { outline: 1px solid var(--fg-color); z-index: 1; }
+
+    #tip {
+        position: fixed; z-index: 2000; pointer-events: none; display: none;
+        padding: 3px 7px; border-radius: 4px; white-space: nowrap; font-size: 12px;
+        background: var(--menu-bg); color: var(--menu-fg); border: 1px solid var(--fg-color);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .8);
+    }
+
+    /* Used only when the page is opened outside Cylon (no parent popup manager). */
+    #localpop {
+        position: fixed; inset: 0; z-index: 3000; display: none;
+        align-items: center; justify-content: center; background: rgba(0, 0, 0, .55);
+    }
+    #localpop a { cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="tabs" role="tablist">
+    <button type="button" data-tab="t" role="tab">Tileset</button>
+    <button type="button" data-tab="i" role="tab">Items</button>
+    <button type="button" data-tab="c" role="tab">Characters</button>
+    <button type="button" data-page="lower">Aa &ndash; Zz</button>
+    <button type="button" data-page="sym">A0 &ndash; Z@</button>
+    <button type="button" id="scanbtn" title="Request every image on this page, not just the visible ones">Check all</button>
+    <span id="status"></span>
+    <div id="dirnote"></div>
+</div>
+
+<div id="scroll"><div id="grid"></div></div>
+
+<div id="tip"></div>
+<div id="localpop"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    // ---- Code alphabets (must match cylon-gfx.js) ----------------------------
+    const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const LOWER = "abcdefghijklmnopqrstuvwxyz";
+    const SYM   = "0123456789_()[]{}^,:;+-=%@";
+
+    const PAGE_CHARS = { lower: LOWER, sym: SYM };
+    const PAGE_LABEL = { lower: 'Aa \u2013 Zz', sym: 'A0 \u2013 Z@' };
+
+    // Tabs. "key" is the Cylon drive setting that CylonGFX reads; "def" is its default.
+    const TABS = {
+        t: { label: 'Tileset',    key: 'gfxTileDir', def: 't/', pages: ['lower', 'sym'] },
+        i: { label: 'Items',      key: 'gfxIconDir', def: 'i/', pages: ['lower', 'sym'] },
+        c: { label: 'Characters', key: 'gfxCharDir', def: 'c/', pages: ['sym'] }
+    };
+
+    const VIEW_FILE = 'cylon:/a/tilesetView';
+    const embedded = (window.parent && window.parent !== window);
+
+    const state = { tab: 't', page: 'lower' };
+    const dirs = { t: 't/', i: 'i/', c: 'c/' };
+    let gen = 0;                  // bumps on every re-render so stale callbacks are ignored
+    let stats = { found: 0, missing: 0, total: 0 };
+    let selected = null;          // info for the open popup
+    let observer = null;
+
+    const $ = id => document.getElementById(id);
+    const scrollEl = $('scroll'), gridEl = $('grid'), tipEl = $('tip');
+
+    // ---- Cylon file system helpers ------------------------------------------
+    function getDOS() {
+        try { return window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS; }
+        catch (e) { return null; }
+    }
+    async function dosLoad(path) {
+        const dos = getDOS();
+        if (!dos) return null;
+        try { const v = await dos.load(path); return v == null ? null : String(v); }
+        catch (e) { return null; }
+    }
+    async function dosSave(path, data) {
+        const dos = getDOS();
+        if (!dos) return;
+        try { await dos.save(path, data); } catch (e) {}
+    }
+
+    // Resolve image directories the same way cylon-gfx.js does (drive settings + host origin).
+    async function loadDirs() {
+        let origin = (await dosLoad('cylon:/a/cylonHostOrigin') || '').trim();
+        if (origin && !origin.endsWith('/')) origin += '/';
+        for (const k of Object.keys(TABS)) {
+            const tab = TABS[k];
+            let d = (await dosLoad('cylon:/a/' + tab.key) || '').trim() || tab.def;
+            if (!d.endsWith('/')) d += '/';
+            if (origin && !/^https?:\/\//i.test(d) && !d.startsWith('data:')) d = origin + d;
+            dirs[k] = d;
+        }
+    }
+
+    async function loadView() {
+        const raw = await dosLoad(VIEW_FILE);
+        if (!raw) return;
+        const [t, p] = raw.trim().split('|');
+        if (TABS[t]) {
+            state.tab = t;
+            state.page = TABS[t].pages.includes(p) ? p : TABS[t].pages[0];
+        }
+    }
+    function saveView() { dosSave(VIEW_FILE, state.tab + '|' + state.page); }
+
+    // ---- Paths ---------------------------------------------------------------
+    // Symbols such as % : ; [ ] are percent-encoded for the request (as cylon-gfx.js does for
+    // characters); the path shown to the developer is the plain, unencoded file name.
+    const urlFor  = code => dirs[state.tab] + encodeURIComponent(code) + '.png';
+    const pathFor = code => dirs[state.tab] + code + '.png';
+
+    // ---- Rendering -----------------------------------------------------------
+    function render() {
+        gen++;
+        const myGen = gen;
+        if (observer) observer.disconnect();
+        stats = { found: 0, missing: 0, total: 0 };
+
+        const tab = TABS[state.tab];
+        const seconds = PAGE_CHARS[state.page];
+        gridEl.className = state.tab === 'c' ? 'chars' : '';
+
+        // Tab / page buttons
+        document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+        document.querySelectorAll('[data-page]').forEach(b => {
+            const allowed = tab.pages.includes(b.dataset.page);
+            b.style.display = allowed ? '' : 'none';
+            b.classList.toggle('on', b.dataset.page === state.page);
+        });
+        // Characters has a single page: show its range as a plain label instead of a toggle.
+        $('dirnote').textContent = tab.label + ' folder: ' + dirs[state.tab] +
+            (tab.pages.length === 1 ? '   (one page: ' + PAGE_LABEL[state.page] + ')' : '');
+
+        const frag = document.createDocumentFragment();
+
+        // Column header row
+        const corner = document.createElement('div');
+        corner.className = 'lab colhead';
+        frag.appendChild(corner);
+        for (const ch of seconds) {
+            const h = document.createElement('div');
+            h.className = 'lab colhead';
+            h.textContent = ch;
+            frag.appendChild(h);
+        }
+
+        // 26 rows x 26 cells
+        const cells = [];
+        for (const first of UPPER) {
+            const rl = document.createElement('div');
+            rl.className = 'lab';
+            rl.textContent = first;
+            frag.appendChild(rl);
+            for (const second of seconds) {
+                const code = first + second;
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.code = code;
+                cell._st = 0;               // 0 = not requested, 1 = loading, 2 = ok, 3 = missing
+                cell._gen = myGen;
+                const img = document.createElement('img');
+                img.alt = '';
+                img.decoding = 'async';
+                cell.appendChild(img);
+                frag.appendChild(cell);
+                cells.push(cell);
+            }
+        }
+        stats.total = cells.length;
+        gridEl.replaceChildren(frag);
+        scrollEl.scrollTop = 0;
+
+        // Lazy loading: only request images that scroll near the viewport.
+        observer = new IntersectionObserver(entries => {
+            for (const en of entries) {
+                if (en.isIntersecting) {
+                    observer.unobserve(en.target);
+                    loadCell(en.target);
+                }
+            }
+        }, { root: scrollEl, rootMargin: '300px 0px' });
+        cells.forEach(c => observer.observe(c));
+
+        updateStatus();
+    }
+
+    function loadCell(cell) {
+        if (cell._st !== 0) return Promise.resolve();
+        cell._st = 1;
+        const img = cell.firstChild;
+        return new Promise(resolve => {
+            img.onload = () => { settle(cell, true); resolve(); };
+            img.onerror = () => { settle(cell, false); resolve(); };
+            img.src = urlFor(cell.dataset.code);
+        });
+    }
+
+    function settle(cell, ok) {
+        cell._st = ok ? 2 : 3;
+        cell.classList.add(ok ? 'ok' : 'miss');
+        if (cell._gen === gen) {
+            if (ok) stats.found++; else stats.missing++;
+            updateStatus();
+        }
+    }
+
+    let statusQueued = false;
+    function updateStatus() {
+        if (statusQueued) return;
+        statusQueued = true;
+        requestAnimationFrame(() => {
+            statusQueued = false;
+            const checked = stats.found + stats.missing;
+            $('status').textContent = stats.found + ' found \u00b7 ' + stats.missing + ' missing \u00b7 ' +
+                checked + ' of ' + stats.total + ' checked';
+        });
+    }
+
+    // "Check all": request every image on the page, a few at a time.
+    let scanning = false;
+    async function scanAll() {
+        if (scanning) return;
+        scanning = true;
+        const btn = $('scanbtn');
+        btn.textContent = 'Checking\u2026';
+        const myGen = gen;
+        const queue = Array.from(gridEl.querySelectorAll('.cell')).filter(c => c._st === 0);
+        const worker = async () => {
+            while (queue.length && gen === myGen) await loadCell(queue.shift());
+        };
+        await Promise.all(Array.from({ length: 16 }, worker));
+        btn.textContent = 'Check all';
+        scanning = false;
+    }
+
+    // ---- Click popup ---------------------------------------------------------
+    function esc(s) {
+        return String(s).replace(/[&<>'"]/g, t => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[t]));
+    }
+    function cssVar(name, fallback) {
+        const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        return v || fallback;
+    }
+
+    function openPopup(cell) {
+        const code = cell.dataset.code;
+        const img = cell.firstChild;
+        const found = cell._st === 2 && img.naturalWidth > 0;
+        const path = pathFor(code);
+        selected = { code, path };
+
+        const menuBg = cssVar('--menu-bg', '#ccc'), menuFg = cssVar('--menu-fg', '#030');
+        const fg = cssVar('--fg-color', '#080'), bg = cssVar('--bg-color', '#000');
+
+        let preview, size;
+        if (found) {
+            const w = img.naturalWidth, h = img.naturalHeight;
+            const scale = Math.max(1, Math.min(6, Math.floor(180 / Math.max(w, h))));
+            const abs = new URL(urlFor(code), location.href).href;
+            preview = `<img src="${esc(abs)}" width="${w * scale}" height="${h * scale}" alt="${esc(code)}" ` +
+                      `style="image-rendering:pixelated;display:block;margin:0 auto;border:1px solid ${menuFg};background:${bg};">`;
+            size = `${w} &times; ${h} px`;
+        } else if (cell._st === 3) {
+            preview = `<div style="padding:18px 10px;border:1px dashed ${menuFg};">No image found</div>`;
+            size = '&mdash;';
+        } else {
+            preview = `<div style="padding:18px 10px;border:1px dashed ${menuFg};">Not loaded yet</div>`;
+            size = '&mdash;';
+        }
+
+        const linkCss = `display:inline-block;padding:6px 12px;margin:3px;background:${menuBg};color:${menuFg};` +
+                        `border:1px solid ${menuFg};font-weight:bold;text-decoration:none;`;
+        const html =
+            `<div style="background:${menuBg};color:${menuFg};border:2px solid ${fg};padding:12px;` +
+            `font-family:Courier, monospace;font-size:14px;min-width:230px;max-width:80vw;text-align:center;">` +
+            `<div style="font-size:22px;font-weight:bold;margin-bottom:8px;">${esc(code)}</div>` +
+            preview +
+            `<table style="margin:10px auto 6px;text-align:left;font-size:14px;" cellpadding="2" cellspacing="0">` +
+            `<tr><td>Code</td><td><b>${esc(code)}</b></td></tr>` +
+            `<tr><td>File</td><td><b>${esc(path)}</b></td></tr>` +
+            `<tr><td>Size</td><td><b>${size}</b></td></tr>` +
+            `</table>` +
+            `<div>` +
+            `<a href="gfx:copycode" style="${linkCss}">Copy code</a>` +
+            `<a href="gfx:copypath" style="${linkCss}">Copy path</a>` +
+            `<a href="gfx:hpop" style="${linkCss}">Close</a>` +
+            `</div></div>`;
+
+        showPop(html);
+    }
+
+    function showPop(html) {
+        if (embedded && typeof window.pop === 'function') {
+            window.pop(html, 'center');
+        } else {
+            const lp = $('localpop');
+            lp.innerHTML = html;
+            lp.style.display = 'flex';
+        }
+    }
+    function hidePop() {
+        if (embedded && typeof window.hpop === 'function') window.hpop();
+        $('localpop').style.display = 'none';
+    }
+
+    function copyText(text, msg) {
+        if (embedded && typeof window.popClipboard === 'function') {
+            window.popClipboard(text, msg);
+            return;
+        }
+        // Standalone fallback
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(() => {});
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+        hidePop();
+    }
+
+    function handleCmd(cmd) {
+        if (cmd === 'copycode' && selected) copyText(selected.code, 'Copy code ' + selected.code);
+        else if (cmd === 'copypath' && selected) copyText(selected.path, 'Copy path ' + selected.path);
+        else if (cmd === 'hpop') hidePop();
+    }
+
+    // Popup links (gfx:...) are posted to the app by the Cylon popup manager.
+    window.addEventListener('message', e => {
+        if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+        if (e.source !== window && e.source !== window.parent) return;
+        if (!e.data || e.data.type !== 'gfx') return;
+        handleCmd(String(e.data.cmd || '').trim());
+    });
+
+    // Standalone popup links and backdrop click
+    $('localpop').addEventListener('click', e => {
+        const a = e.target.closest('a[href^="gfx:"]');
+        if (a) { e.preventDefault(); handleCmd(a.getAttribute('href').slice(4)); }
+        else if (e.target === $('localpop')) hidePop();
+    });
+
+    // ---- Tooltip (mouse only; touch uses the click popup) ---------------------
+    function showTip(e, cell) {
+        const st = cell._st === 2 ? '' : cell._st === 3 ? ' (missing)' : '';
+        tipEl.textContent = cell.dataset.code + st;
+        tipEl.style.display = 'block';
+        const pad = 14, w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+        let x = e.clientX + pad, y = e.clientY + pad;
+        if (x + w > window.innerWidth - 4) x = e.clientX - w - pad;
+        if (y + h > window.innerHeight - 4) y = e.clientY - h - pad;
+        tipEl.style.left = Math.max(4, x) + 'px';
+        tipEl.style.top = Math.max(4, y) + 'px';
+    }
+    function hideTip() { tipEl.style.display = 'none'; }
+
+    gridEl.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse') return;
+        const cell = e.target.closest('.cell');
+        if (cell) showTip(e, cell); else hideTip();
+    });
+    gridEl.addEventListener('pointerleave', hideTip);
+    scrollEl.addEventListener('scroll', hideTip, { passive: true });
+
+    // Left-click opens the popup. The browser's own right-click menu is left alone.
+    gridEl.addEventListener('click', e => {
+        const cell = e.target.closest('.cell');
+        if (!cell) return;
+        hideTip();
+        openPopup(cell);
+    });
+
+    // ---- Tabs and page switching (in-page only: no navigation, no reload) -----
+    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+        const t = b.dataset.tab;
+        if (t === state.tab) return;
+        state.tab = t;
+        if (!TABS[t].pages.includes(state.page)) state.page = TABS[t].pages[0];
+        hidePop(); render(); saveView();
+    }));
+    document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
+        const p = b.dataset.page;
+        if (p === state.page || !TABS[state.tab].pages.includes(p)) return;
+        state.page = p;
+        hidePop(); render(); saveView();
+    }));
+    $('scanbtn').addEventListener('click', scanAll);
+
+    // ---- Start ---------------------------------------------------------------
+    (async function init() {
+        await loadDirs();
+        await loadView();
+        render();
+    })();
+})();
+</script>
+</body>
+</html>

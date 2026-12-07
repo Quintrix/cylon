@@ -2278,8 +2278,8 @@ window.CylonGFX = {
             if (wornMap[c0] && c1 >= 'a' && c1 <= 'z') {
                 const spec = wornMap[c0];
                 type = spec.type;
-                const num = c1.charCodeAt(0) - 97; // 'a'->0, 'b'->1, 'c'->2, 'd'->3 ...
-                const suffix = (num >= 0 && num <= 9) ? String(num) : c1;
+                const num = c1.charCodeAt(0) - 97; // 'a'->0 ... 'z'->25
+                const suffix = (num >= 0 && num < QANDY_SYM.length) ? QANDY_SYM.charAt(num) : c1;
                 partCode = (facingLeft ? spec.left : spec.right) + suffix;
             }
 
@@ -2292,7 +2292,7 @@ window.CylonGFX = {
             const partCode = currentParts[type];
             if (partCode) {
                 let el = document.createElement('img');
-                el.src = this.gfxCharDir + partCode + '.png';
+                el.src = this.gfxCharDir + encodeURIComponent(partCode) + '.png';
                 el.style.position = 'absolute';
                 el.style.width = '100%';
                 el.style.height = '200%';
@@ -2896,6 +2896,9 @@ window.CylonGFX = {
                 else if (typeof window.playerDo === 'string' && window.playerDo) {
                     if (window.gfxDo === "RF") window.gfxDo = "";
                     window.gfxDo += window.playerDo;
+                    if (window.remoteQandylandUrl && !this.isSyncing) {
+                        this.networkTick();
+                    }
                 }
                 window.playerDo = null;
             }

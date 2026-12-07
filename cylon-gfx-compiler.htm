@@ -1353,8 +1353,8 @@ function normalizePunchSpaces(src) {
         }
 
         switch (word) {
-            case 'Xi': case 'Vd': case 'Vm': case 'Vr': case 'Vu': case 'Vp': case 'Vx':
-            case 'Vy': case 'Vz': case 'Xh': case 'Vo':
+            case 'Xi': case 'Xj': case 'Vd': case 'Vm': case 'Vr': case 'Vu': case 'Vp': case 'Vx':
+            case 'Vy': case 'Vz': case 'Xh': case 'Vo': case 'Vk':
                 consumeOperand();
                 break;
             case 'Xo':
@@ -1364,6 +1364,7 @@ function normalizePunchSpaces(src) {
                 consumeOperand();
                 break;
             case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Vt':
+            case 'Xb': case 'Xf': case 'Xk':
             case 'Xt':
                 consumeOperand();
                 consumeOperand();
@@ -2119,6 +2120,17 @@ function decompilepunchcode(initialCode) {
                     break;
                 }
 
+                case 'Xj': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const itemStr = renderOperand(readOperand2(), 'item');
+                    addHumanLine(blk, wasNot
+                        ? `if not wearing ${itemStr}:`
+                        : `if wearing ${itemStr}:`);
+                    blk.indent++;
+                    break;
+                }
+
                 case 'Vd': {
                     renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
@@ -2164,6 +2176,16 @@ function decompilepunchcode(initialCode) {
                     ifnot = false;
                     const itemStr = renderOperand(readOperand2(), 'item');
                     addHumanLine(blk, wasNot ? `pop item name ${itemStr}` : `pop item image ${itemStr}`);
+                    break;
+                }
+
+                case 'Vk': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const valStr = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot
+                        ? `pop number ${valStr} (big math)`
+                        : `pop number ${valStr}`);
                     break;
                 }
 
@@ -2237,6 +2259,17 @@ function decompilepunchcode(initialCode) {
                     break;
                 }
 
+                case 'Xb': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot
+                        ? `subtract ${b} from ${a} ${b} (big math pull)`
+                        : `add ${b} to ${a} ${b} (big math push)`);
+                    break;
+                }
+
                 case 'Xl': {
                     renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
@@ -2253,6 +2286,30 @@ function decompilepunchcode(initialCode) {
                     const a = renderOperand(readOperand2(), 'value');
                     const b = renderOperand(readOperand2(), 'value');
                     addHumanLine(blk, wasNot ? `if ${a} does not equal ${b}:` : `if ${a} equals ${b}:`);
+                    blk.indent++;
+                    break;
+                }
+
+                case 'Xf': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot
+                        ? `if ${a} does not equal ${b} (big math):`
+                        : `if ${a} equals ${b} (big math):`);
+                    blk.indent++;
+                    break;
+                }
+
+                case 'Xk': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const a = renderOperand(readOperand2(), 'value');
+                    const b = renderOperand(readOperand2(), 'value');
+                    addHumanLine(blk, wasNot
+                        ? `if ${a} is greater than or equal to ${b} (big math):`
+                        : `if ${a} is less than ${b} (big math):`);
                     blk.indent++;
                     break;
                 }

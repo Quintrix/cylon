@@ -993,25 +993,44 @@ function handleTileClick(z, clientX, clientY) {
     const canViewCode = devMode || hasPlayerHat();
     const menuItems = [];
 
-    document.querySelectorAll(`.icon-wrap.static-obj[data-z="${z}"]`).forEach(el => {
-        const objId = el.getAttribute('data-id');
-        const objZStr = el.getAttribute('data-zstr') || zStr;
-        const label = el.getAttribute('data-label') || getItemLabel(objId);
-        menuItems.push({
-            label: label,
-            action: () => gfxClick(`OD${objId}${objZStr}`)
-        });
-        if (canViewCode) {
-            const origId = el.getAttribute('data-orig-id') || objId;
+    document.querySelectorAll(`.icon-wrap[data-z="${z}"]`).forEach(el => {
+        const code = el.getAttribute('data-code') || '';
+        if (code.length < 4) return;
+        const itemId = code.substring(0, 2);
+        const origId = el.getAttribute('data-orig-id') || itemId;
+        const itemZStr = code.substring(2, 4);
+        const label = el.getAttribute('data-label') || getItemLabel(itemId);
+
+        if (code.length === 4 && /^[A-P]/.test(itemId)) {
             menuItems.push({
-                label: devMode ? `Edit Code ${label}` : `View Code ${label}`,
-                action: () => walkAndRunGfx(z, devMode ? 'edit' : 'view', devMode ? objId : origId)
+                label: `Get ${label}`,
+                action: () => gfxClick(`ID${code}`)
             });
-        }
-        if (devMode) {
+        } else if (code.length === 6) {
             menuItems.push({
-                label: `Delete ${label}`,
-                action: () => walkAndRunGfx(z, 'del', objId)
+                label: label,
+                action: () => gfxClick(`OD${itemId}${itemZStr}`)
+            });
+            if (canViewCode) {
+                menuItems.push({
+                    label: `View Code ${label}`,
+                    action: () => walkAndRunGfx(z, 'view', origId)
+                });
+            }
+            if (devMode) {
+                menuItems.push({
+                    label: 'Edit Code',
+                    action: () => walkAndRunGfx(z, 'edit', origId)
+                });
+                menuItems.push({
+                    label: `Delete ${label}`,
+                    action: () => walkAndRunGfx(z, 'del', origId)
+                });
+            }
+        } else if (itemId >= 'Sa' && itemId < 'Ua') {
+            menuItems.push({
+                label: label,
+                action: () => gfxClick(`ID${code}`)
             });
         }
     });

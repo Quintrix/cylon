@@ -69,6 +69,11 @@ function loadPunchCode(driveName, objfile) {
 
 // ── Z-Coordinate Engine Encoders ──────────────────────────────────────────────
 
+//
+// proposed replacement QANDY_SYM that is more filename friendly:
+// const QANDY_SYM = "0123456789_-+=@.~!$&,;()[]";
+//
+  
 const QANDY_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const QANDY_LOWER = "abcdefghijklmnopqrstuvwxyz";
 const QANDY_SYM   = "0123456789_()[]{}^,:;+-=%@";

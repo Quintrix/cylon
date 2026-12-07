@@ -381,10 +381,10 @@ ________________________________________________________________________________
        I — raw food 
        J — cooked food
        K — mining items
-       L — hats and helms
-       M — swords and shields
-       N — unused
-       O — unused
+       L — hats
+       M — helm
+       N — swords
+       O — shields
        P — unused
        Q — unused
        R — unused

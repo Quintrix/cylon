@@ -105,10 +105,17 @@ window.gfxItemID = function(i) {
         "Lb": "White Hat",
         "Lc": "Blue Hat",
         "Ld": "Pink Hat",
+        "Le": "DevTeam Hat",
         "Lf": "Red Bandana",
         "Lg": "Blue Bandana",
+        "Lh": "Sunglasses",
+        "Li": "Clown Wig",
+        "Lj": "Crown",
         "Lk": "Cylon Helm",
         "Ll": "Cylon Helm",
+        "Lm": "Santy Hat",
+        "Ln": "Scrooge Hat",
+        "Lo": "Mask",
 
         // Weapons
         "Ma": "Sword",
