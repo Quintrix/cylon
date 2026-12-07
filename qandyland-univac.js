@@ -215,7 +215,12 @@ function _isValidExit(driveName, currentSector, targetSector) {
   var eLoad = _deps.fileLoad(driveName, '/', 'w/' + currentSector + '/e', 'UNIVAC');
   if (!eLoad.success) return true;
   if (!eLoad.content) return false;
-  return eLoad.content.indexOf(targetSector) > -1;
+  var exits = String(eLoad.content).replace(/\s+/g, '');
+  if (!exits) return false;
+  for (var i = 0; i + 2 <= exits.length; i += 2) {
+    if (exits.substring(i, i + 2) === targetSector) return true;
+  }
+  return false;
 }
 
 var _CITY_CHARSET = "abcdefghijklmnopqrstuvwxyz0123456789_()[]{}^,:;+-=%@";
@@ -373,16 +378,63 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  function findItemZ(sectorCode, token) {
+  function getGridDimensions() {
+    var cols = 8;
+    var rows = 12;
+
+    var aWideLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
+    if (!aWideLoad.success) aWideLoad = _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
+    if (aWideLoad.success && aWideLoad.content) {
+      cols = parseInt(aWideLoad.content, 10) || cols;
+    }
+
+    var aTallLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
+    if (!aTallLoad.success) aTallLoad = _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
+    if (aTallLoad.success && aTallLoad.content) {
+      rows = parseInt(aTallLoad.content, 10) || rows;
+    }
+
+    return { cols: cols, rows: rows, maxTiles: cols * rows };
+  }
+
+  function parseValidZ(str, maxTiles) {
+    if (!str || str.length !== 2) return null;
+    if (zBase === 52) {
+      var z52 = decodeZ(str, 52);
+      if (encodeZ(z52, 52) !== str) return null;
+      if (z52 < 0 || z52 >= maxTiles) return null;
+      return { z: z52, zStr: str };
+    }
+    var digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.slice(0, zBase);
+    var upper = str.toUpperCase();
+    if (digits.indexOf(upper.charAt(0)) === -1 || digits.indexOf(upper.charAt(1)) === -1) {
+      return null;
+    }
+    var zNum = parseInt(upper, zBase);
+    if (isNaN(zNum) || zNum < 0 || zNum >= maxTiles) return null;
+    return { z: zNum, zStr: encodeZ(zNum, zBase) };
+  }
+
+  function resolveParam(token) {
+    if (!token || token.length !== 2) return '';
+    if (isAnyReg(token)) {
+      return register[token] || '';
+    }
+    return token;
+  }
+
+  function findItemZ(sectorCode, token, maxTiles) {
+    if (!token || token.length !== 2) return null;
     if (typeof _deps.fileList === 'function') {
       var listRes = _deps.fileList(driveName, 'w/' + sectorCode, null, 'UNIVAC');
       if (listRes && listRes.success && listRes.listing) {
-        var paddedList = ' ' + listRes.listing;
-        var searchToken = ' ' + token;
-        var idx = paddedList.indexOf(searchToken);
-        if (idx !== -1) {
-          var zStart = idx + searchToken.length;
-          return paddedList.substring(zStart, zStart + 2);
+        var files = listRes.listing.trim().split(/\s+/);
+        for (var i = 0; i < files.length; i++) {
+          var fname = files[i];
+          if (fname.length < 4) continue;
+          if (fname.substring(0, 2) !== token) continue;
+          var valid = parseValidZ(fname.substring(2, 4), maxTiles);
+          if (valid) return valid;
         }
       }
     }
@@ -940,6 +992,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             } else {
               if (state.content.indexOf(noun) > -1) {
                 state.content = state.content.replace(noun, 'Za');
+                if (state.avatar.indexOf(noun) > -1 && state.content.indexOf(noun) === -1) {
+                  state.avatar = state.avatar.replace(noun, '');
+                }
                 var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
                 let ts = 'X' + _deps.futureTimestamp(1);
                 _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
@@ -1161,39 +1216,25 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Vt': {
-          var targetSector = activeTape.slice(column, column + 2); column += 2;
-          var zToken       = activeTape.slice(column, column + 2); column += 2;
+          var secToken  = activeTape.slice(column, column + 2); column += 2;
+          var itemToken = activeTape.slice(column, column + 2); column += 2;
 
           if (!switchopen) {
-            var targetZStr = state.zStr;
-            if (!ifnot) {
-              if (!_isValidExit(driveName, state.sector, targetSector)) {
-                break;
-              }
+            var targetSector = resolveParam(secToken);
+            var targetItem   = resolveParam(itemToken);
+            if (!targetSector || targetSector.length !== 2) {
+              ifnot = false;
+              break;
+            }
+            if (!ifnot && !_isValidExit(driveName, state.sector, targetSector)) {
+              ifnot = false;
+              break;
             }
 
-            var isValidZ = false;
-            if (zBase === 10) {
-              isValidZ = /^\d{2}$/.test(zToken);
-            } else if (zBase === 52) {
-              isValidZ = zToken.length === 2 && encodeZ(decodeZ(zToken, 52), 52) === zToken;
-            } else {
-              var zNum = parseInt(zToken, zBase);
-              isValidZ = !isNaN(zNum) && zToken.toUpperCase() === encodeZ(zNum, zBase);
-            }
-
-            var normZToken = (zBase === 52) ? zToken : zToken.toUpperCase();
-
-            if (isValidZ && !/^[A-Z][a-z0-9]$/.test(zToken)) {
-              targetZStr = normZToken;
-            } else if (/^[A-Z]/.test(zToken)) {
-              var foundZ = findItemZ(targetSector, zToken);
-              if (foundZ !== null) {
-                targetZStr = (zBase === 52) ? foundZ : foundZ.toUpperCase();
-              } else if (isValidZ) {
-                targetZStr = normZToken;
-              }
-            }
+            var bounds     = getGridDimensions();
+            var foundZInfo = findItemZ(targetSector, targetItem, bounds.maxTiles);
+            var targetZStr = foundZInfo ? foundZInfo.zStr : state.zStr;
+            var targetZ    = foundZInfo ? foundZInfo.z    : state.z;
 
             var oldSector = state.sector;
             var sectorChanged = (targetSector !== oldSector);
@@ -1203,7 +1244,46 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
             state.sector = targetSector;
             state.zStr   = targetZStr;
-            state.z      = decodeZ(targetZStr, zBase);
+            state.z      = targetZ;
+
+            if (sectorChanged) {
+              runScrollOn(targetSector);
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vv': {
+          var secToken = activeTape.slice(column, column + 2); column += 2;
+          var zToken   = activeTape.slice(column, column + 2); column += 2;
+
+          if (!switchopen) {
+            var targetSector = resolveParam(secToken);
+            var resolvedZTok = resolveParam(zToken);
+            if (!targetSector || targetSector.length !== 2) {
+              ifnot = false;
+              break;
+            }
+            if (!ifnot && !_isValidExit(driveName, state.sector, targetSector)) {
+              ifnot = false;
+              break;
+            }
+
+            var bounds     = getGridDimensions();
+            var validZInfo = parseValidZ(resolvedZTok, bounds.maxTiles);
+            var targetZStr = validZInfo ? validZInfo.zStr : state.zStr;
+            var targetZ    = validZInfo ? validZInfo.z    : state.z;
+
+            var oldSector = state.sector;
+            var sectorChanged = (targetSector !== oldSector);
+            if (sectorChanged) {
+              runScrollOff(oldSector);
+            }
+
+            state.sector = targetSector;
+            state.zStr   = targetZStr;
+            state.z      = targetZ;
 
             if (sectorChanged) {
               runScrollOn(targetSector);

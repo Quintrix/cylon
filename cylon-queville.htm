@@ -1648,6 +1648,15 @@ window.keydown = function(key, e) {
     }
 };
 
+window.onGfxReset = function() {
+    avatarWizardStep = null;
+    avatarSubmitTicks = 0;
+    activePopInputId = null;
+    if (typeof setPopForce === 'function') setPopForce('hidden');
+    if (typeof hpop === 'function') hpop();
+    if (typeof window.renderInventory === 'function') window.renderInventory();
+};
+
 let avatarWizardStep = null; // null | 'sex' | 'head' | 'submitting'
 let avatarSubmitTicks = 0;
 

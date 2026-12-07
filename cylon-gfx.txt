@@ -227,7 +227,8 @@ ________________________________________________________________________________
                           
        Vw Vw     west
        
-       Vx
+       Vx Vx$$## teleport player to sector $$ at z-location ##
+       
        Vy
        
        Vz Vz##   move player item's z-location to ## on the current sector, this bypasses
@@ -323,8 +324,8 @@ ________________________________________________________________________________
        Xu
        Xv
        Xw
-       Xx
-       Xy
+       Xx        terminate punch card script, stop running the code
+       Xy        
 
        Xz Xz$$##%% modify 'm' tile on sector $$ at z-location ## to tile %% (Aa-Zz or A0-Z9)
         

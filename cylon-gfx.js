@@ -1793,6 +1793,59 @@ window.CylonGFX = {
                 }
                 break;
 
+            case 'reset': {
+                if (window.remoteQandylandUrl) {
+                    while (this.isSyncing) {
+                        await new Promise(r => setTimeout(r, 25));
+                    }
+                    let res = await this.sendRemoteGfxCommand('reset');
+                    if (res && res.ok && res.sector) {
+                        let drive = window.desktopDrive || this.currentPath.split(':')[0] || 'queville';
+                        window.playerWalk = -1;
+                        window.playerDo = '';
+                        window.movingItems = {};
+                        window.playerAvatar = '';
+                        window.playerZ = res.z;
+                        window.map = res.sector;
+                        this.fillTileCode = null;
+                        this.isLooking = false;
+                        if (this.lookCanvas) this.lookCanvas.style.display = 'none';
+                        this.currentPath = `${drive}:/w/${res.sector}`;
+                        this._loadedSector = null;
+                        this.lastRenderedItems = null;
+                        if (typeof window.onGfxReset === 'function') {
+                            window.onGfxReset(res);
+                        }
+                        if (res.plugs && typeof window.serverdown === 'function') {
+                            window.serverdown(res.plugs);
+                        }
+                        if (!this.isSyncing) await this.networkTick();
+                    }
+                    break;
+                }
+
+                let drive = this.currentPath.split(':')[0] || 'ram';
+                let dos = this.getDOS();
+                let spawnSec = 'Aa';
+                let spawnZ = 0;
+                if (dos) {
+                    let sLoad = await this.qdosLoadSafe(dos, `${drive}:/a/gfxSpawn`);
+                    if (sLoad && sLoad.trim().length === 2) spawnSec = sLoad.trim();
+                    let zLoad = await this.qdosLoadSafe(dos, `${drive}:/a/gfxSpawnZ`);
+                    if (zLoad && zLoad.trim()) spawnZ = this.decodeZ(zLoad.trim(), this.gfxZBase);
+                }
+                window.playerWalk = -1;
+                window.playerDo = '';
+                window.movingItems = {};
+                this.fillTileCode = null;
+                await this.persistState(`${drive}:/a/gfxSector`, spawnSec);
+                await this.persistState(`${drive}:/a/playerZ`, this.encodeZ(spawnZ, this.gfxZBase));
+                await this.init(`${drive}:/w/${spawnSec}`);
+                this.setCursorZ(spawnZ);
+                this.printTerminal(`Reset to ${spawnSec} (Z:${spawnZ})`);
+                break;
+            }
+
             case 'save': {
 
                 let targetSectorArg = data ? data.trim() : '';

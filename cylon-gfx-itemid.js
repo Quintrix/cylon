@@ -154,6 +154,16 @@ window.gfxItemID = function(i) {
         "Tn": "Fountain",
         "To": "Bunker",
         "Tp": "Dead Tree",
+        "Tq": "Stump",
+        "Tr": "Crystal",
+        "Ts": "Cave",
+        "Tt": "Ladder",
+        "Tu": "Stairs",
+        "Tv": "Ant Hill",
+        "Tw": "House",
+        "Tx": "Big House",
+        "Ty": "Huge House",
+        
 
         // Structures
         "Ua": "Stove",
@@ -168,6 +178,17 @@ window.gfxItemID = function(i) {
         "Uj": "Grand Tree",
         "Uk": "Red Gate",
         "Ul": "Blue Gate",
+        "Um": "Gate",
+        "Un": "Pipe",
+        "Uo": "Pipe",
+        "Up": "Ladder",
+        "Uq": "Mine",
+        "Ur": "Miner Guild",
+        "Us": "Statue",
+        "Ut": "Wind Mill",
+        "Uu": "Box",
+        "Uv": "Sewer",
+        "Uw": "Mine Cart",
 
         // UI / Verb Commands
         "Va": "set avatar string",

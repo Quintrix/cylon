@@ -1582,8 +1582,8 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     if (!isNaN(parsedB) && ((parsedB >= 2 && parsedB <= 36) || parsedB === 52)) gfxZBase = parsedB;
   }
 
-  var gridWide = 14;
-  var gridTall = 10;
+  var gridWide = 8;
+  var gridTall = 12;
   var gwRes = DOS.fileLoad(drive, '/', 'a/gfxGridWide', 'system');
   if (!gwRes.success) gwRes = DOS.fileLoad(drive, '/', 'a/mapx', 'system');
   if (gwRes.success && gwRes.content) {
@@ -1596,7 +1596,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     var gt = parseInt(gtRes.content.trim(), 10);
     if (!isNaN(gt) && gt > 0) gridTall = gt;
   }
-
+  
   // 4. Parse command
   var trimmed = String(rawCmd || '').trim();
   if (!trimmed) return sendDev(false, 'Error: [.4]Empty GFX command.[.]');
@@ -1718,6 +1718,94 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       return sendDev(true, 'Saved item ' + sector + '/' + itemFilename, {
         sector: sector, z: curZ, zStr: zStr, filename: itemFilename
       });
+    }
+    
+    case 'reset': {
+      var sp = getSpawnDefaults(drive, gfxZBase);
+      var targetSec = sp.sector;
+      if (!isValidSectorId(targetSec) || !DOS.dirExists(drive, 'w/' + targetSec)) {
+        return sendDev(false, 'Error: [.4]Spawn sector "' + targetSec + '" does not exist.[.]');
+      }
+
+      var targetZ = decodeZ(sp.zStr, gfxZBase);
+      if (isNaN(targetZ) || targetZ < 0 || targetZ >= maxTiles) targetZ = 0;
+      var targetZStr = encodeZ(targetZ, gfxZBase);
+
+      var oldSec = player.map;
+      var sectorChanged = !!(oldSec && oldSec !== targetSec);
+      var isLoggedInPlayer = !!(player.fullPath && player.item && !player.item.startsWith('Za') && typeof UNIVAC === 'function');
+      var hookOutput = '';
+
+      if (sectorChanged && isLoggedInPlayer && DOS.fileExists(drive, '/', 'w/' + oldSec + '/z').exists) {
+        var zRes = UNIVAC(drive, player.fullPath, 'w/' + oldSec + '/z', session, {
+          playerStatus: player.status || 'player',
+          suppressSectorHooks: true
+        });
+        if (zRes) {
+          player.map      = zRes.sector;
+          player.z        = zRes.z;
+          player.avatar   = zRes.avatar;
+          if (zRes.playerid) player.pubId = zRes.playerid;
+          if (zRes.item) player.item = zRes.item + player.pubId;
+          player.fullPath = zRes.fullPath;
+          if (zRes.output) hookOutput += zRes.output;
+        }
+      }
+
+      var pubId = player.pubId || UNIVAC.tickOdometer(drive);
+      player.pubId = pubId;
+
+      var pId = (player.item && player.item.length >= 2 && !player.item.startsWith('Za'))
+        ? player.item.substring(0, 2)
+        : DEFAULT_PLAYER_ITEM;
+      var newPath = 'w/' + targetSec + '/' + pId + targetZStr + pubId;
+
+      var invLoad = player.fullPath ? DOS.fileLoad(drive, '/', player.fullPath, session) : { success: false };
+      var invContent = (invLoad.success && typeof invLoad.content === 'string') ? invLoad.content : DEFAULT_PLAYER_INV;
+
+      var pSave = DOS.fileSave(drive, '/', newPath, invContent, session, session);
+      if (!pSave.success) return sendDev(false, 'Error: [.4]' + pSave.error + '[.]');
+
+      if (player.fullPath && player.fullPath !== newPath) {
+        DOS.fileDelete(drive, '/', player.fullPath, session);
+      }
+      if (player.chatPath) {
+        DOS.fileDelete(drive, '/', player.chatPath, session);
+        player.chatPath = null;
+        player.chatLoc = null;
+      }
+
+      player.fillTileCode = null;
+      player.avatar = '';
+      player.item = pId + pubId;
+      player.fullPath = newPath;
+      player.map = targetSec;
+      player.z = targetZ;
+      DOS.fileSave(drive, '/', 'p/' + pubId, targetSec + targetZStr, session, session);
+
+      if (sectorChanged && isLoggedInPlayer && DOS.fileExists(drive, '/', 'w/' + targetSec + '/a').exists) {
+        var aRes = UNIVAC(drive, player.fullPath, 'w/' + targetSec + '/a', session, {
+          playerStatus: player.status || 'player'
+        });
+        if (aRes) {
+          player.map      = aRes.sector;
+          player.z        = aRes.z;
+          player.avatar   = aRes.avatar;
+          if (aRes.playerid) player.pubId = aRes.playerid;
+          if (aRes.item) player.item = aRes.item + player.pubId;
+          player.fullPath = aRes.fullPath;
+          if (aRes.output) hookOutput += aRes.output;
+        }
+      }
+
+      saveUserSnapshot(player, session);
+
+      var finalZ = parseInt(player.z, 10) || 0;
+      var finalZStr = encodeZ(finalZ, gfxZBase);
+
+      return sendDev(true, 'Reset to spawn ' + player.map + ' (Z:' + finalZ + '). Select a new avatar.', Object.assign({
+        sector: player.map, z: finalZ, zStr: finalZStr, avatar: ''
+      }, hookOutput ? { plugs: hookOutput } : {}));
     }
 
     case 'save': {
