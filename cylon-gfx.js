@@ -30,7 +30,8 @@ if (typeof UNIVAC !== 'undefined' && window.GfxSyncFS) {
 
 const QANDY_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const QANDY_LOWER = "abcdefghijklmnopqrstuvwxyz";
-const QANDY_SYM   = "0123456789_()[]{}^,:;+-=%@";
+const QANDY_SYM   = "0123456789_,-+=;'()[]@%{}^";
+const QANDY_SYM_ESC = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
 
 window.CylonGFX = {
     // --- GFX Configuration Defaults ---
@@ -2095,7 +2096,7 @@ window.CylonGFX = {
                 let objId = editMatch ? editMatch[1] : null;
                 let newCode = editMatch ? editMatch[2] : undefined;
 
-                if (objId && !/^[A-Z][A-Za-z0-9_()[\]{}^,:;+\-=%@]$/.test(objId)) {
+                if (objId && !(new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$')).test(objId)) {
                     this.printTerminal(`Usage: gfx ${cmd} <2-char id>${isViewOnly ? '' : ' [punchcode|null]'}`);
                     break;
                 }

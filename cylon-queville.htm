@@ -647,7 +647,12 @@ const LOGIN_ERRORS = {
 };
 
 function escapeAttr(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function setSidebarLoggedIn(isLoggedIn) {
@@ -1288,15 +1293,16 @@ window.invdown = function(code) {
         const verb = code.substring(col, col + 2);
         col += 2;
         if (!verb || verb.length < 2) break;
+        if (verb === 'Za') continue;
 
-        if (verb < 'Pa') {
+        if (verb >= 'Aa' && verb < 'Pa') {
             outputItems += `<a href="gfx:IN-${verb}${code}">`;
             outputItems += `<img src="${iconDir}${verb}.png" width="32" height="32" alt="${verb}" style="image-rendering:pixelated;"></a> &nbsp; `;
         } else {
             const valStr = code.substring(col, col + 2);
             col += 2;
-            if (verb === 'Wz') wzValue = parseInt(valStr, 10) || 0;
-            if (verb.charAt(0) === 'W') wRegisters[verb] = valStr;
+            if (verb === '$z') wzValue = parseInt(valStr, 10) || 0;
+            if (verb.charAt(0) === '$') wRegisters[verb] = valStr;
         }
     }
 
@@ -1897,7 +1903,7 @@ window.renderInventory = function(invenStr) {
             continue;
         }
 
-        if (verb >= 'Pa') {
+        if (verb.charAt(0) === '$' || verb >= 'Pa') {
             col += 2;
             continue;
         }

@@ -1,4 +1,3 @@
-
 _______________________________________________________________________________
 
                        Quintrix and Crew Software           
@@ -9,14 +8,26 @@ _______________________________________________________________________________
 
 
 
-Qandy Punch Code is a 2-character language of 'nouns' and 'verbs', the first character
-is always an upper-case letter and the second character is either a lower-case letter,
-a numeral, or a symbol. This gives the Qandy 1,352 unique ID codes. 
+Qandy Punch Code is a 2-character language of 'nouns' and 'verbs'. The first
+character is always an upper-case letter (A-Z) and the second character is a
+lower-case letter (a-z), a numeral (0-9), or a symbol. This gives the Qandy
+26 x 52 = 1,352 unique ID codes (Base 52).
 
-The /t/ directory has the .png images of the 2d background tiles.
-The /i/ directory has the .png images of the 'items' (and objects).
-The /m/ directory has the .png images of the background tiles at 4x4 pixels for world maps.
-The /c/ directory has the .png images of the player avatars.
+Symbol Order = 0123456789_,-+=;'()[]@%{}^
+
+Image Directories:
+  /t/  2D background tile PNGs (for world sectors)
+  /i/  Item and object PNGs
+  /m/  4x4 pixel background tile PNGs (for Vl radar / world maps)
+  /c/  Player avatar component PNGs
+
+.gfx World Drive Directories:
+  /a/  Alpha variables (config settings & saved global UNIVAC registers)
+  /q/  Qandy Punch Code (QPC) [tag] macro files (3+ lowercase a-z / 0-9)
+  /w/  World root and sector folders (e.g. /w/Aa/)
+  /p/  Active online player position/avatar registry
+  /u/  Saved user account JSON snapshots
+  /b/  Active expiring chat bubble files
 
 ________________________________________________________________________________________
 
@@ -24,433 +35,451 @@ ________________________________________________________________________________
 ________________________________________________________________________________________
 
 
-The 'gfx' terminal command is the bridge to the Qandy's gfx co-processor that renders
-the world maps:
+The 'gfx' terminal command is the bridge to the Qandy's gfx co-processor that
+renders local .gfx worlds and connects to remote qandyland.js servers:
 
-           gfx refresh - refresh the current displayed sector
+  gfx [refresh]              Refresh the current displayed sector
+  gfx list                   List available remote and local GFX worlds
+  gfx connect <url> [world]  Connect to a qandyland.js server and world
+  gfx login <user> <pass>    Log into a player account on the server
+  gfx new <user> <pass>      Create a new player account on the server
+  gfx guest                  Log in as a guest player
+  gfx logout                 Log out of the current server session
 
-              gfx tile - pop() the tile code the cursor is currently on
-
-       gfx tile [code] - change the tile code the cursor is currently on
-
-       gfx item [code] - add 'item' to the tile the cursor is currently on
-
- gfx obj [code] [data] - add 'object' to the tile the cursor is currently on, if no data
-                         is passed then defaults to 'Za' (Nothing)   
-
-
-
-Cylon OS was designed to mount and unmount .json files a disk drives, the Cylon OS itself
-is all stored in the cylon.json file as a 'Live CD' .json file that can be installed to indexDB.
-
-A .gfx file is a JSON drive with a special file structure that the graphics co-processor
-can render into a graphical 'world' with objects, items, and players. The Cylon Desktop
-is a .gfx file where the desktop is the world, the icons are the objects, and the cursor 
-is the player's avatar. 
-
-This file format is compatiable with the node qandyland.js server and it's UNIVAC mutliplayer
-processor, so users can use their Qandy to write and design .gfx worlds and then they can be
-run on the Qandyland Server.
-
-In the .gfx format, any file or directory name that is 1 character is a 'system file'. Because
-the Qandy uses a 2-character bytecode, a 1-character file or directory name cannot belong
-to any object, item, or player. The fact that the system can violate the 2-character
-code is what makes it a system file. 
-
-The /a/ directory stands for Alpha (run first), every file in this directory is the name of a
-variable and the file's contents are the variable's value. This allows all systems to know
-the variables without any code: the Cylon OS, the Qandyland.js server, the UNIVAC processor,
-as well as the developer and even the user can access them via the terminal without needing
-to access any code.
+  gfx tile                   Popup the tile code the cursor is currently on
+  gfx tile [code]            Change the tile code the cursor is currently on
+  gfx fill [code|off|none]   Toggle continuous tile painting as cursor moves
+  gfx tele <sector> [z]      Teleport cursor/player to sector [and Z-location]
+  gfx item <code2>           Add item <code2> to the tile at cursor
+  gfx obj <code2> [data] [punchcode]
+                             Add object <code2> at cursor (data defaults to Za)
+  gfx del <code2>            Delete static item/object <code2> at cursor (also: rm)
+  gfx code <id|sec/file> [punchcode|null]
+                             View or set an object's punch code on the server
+  gfx view [code2]           Open object punch code at cursor (read-only)
+  gfx edit [code2] [punchcode|null]
+                             Edit object punch code in cylon-gfx-compiler.htm
+  gfx exits [sectors|none]   View or set valid sector exits ('e' file)
+  gfx sector <sector>        Create a new blank sector folder (m and e files)
+  gfx [drive] <id|mod> <item> [description]
+                             View or override an ItemID description (a/gfxItemID)
+  gfx say <message>          Broadcast a chat bubble at your location
+  gfx reset                  Return to spawn sector/Z (and reset avatar remotely)
+  gfx save [sector]          Sync remote server sector files down to local drive
+  gfx export <file.gfx|<c>> [-y]
+                             Export remote server drive to file or clipboard (<c>)
 
 
-    gfxCharDir character image directory
-    gfxIconDir icon image directory
-    gfxTileDir tile image directory
-    gfxMapsDir map image directory 
-   gfxIconSize size of icons (32, 48, 64, etc)
-   gfxGridTall sector height in number of tiles
-   gfxGridWide sector width in number of tiles
- gfxLowerBound lower bounds of map (ie: Hh, Zz)
-gfxGridStretch if true, stretch grid to fill full screen
- gfxRoundWorld if true, world is round and can scroll A <-> Z
-    gfxAirLock if true, automatic scrolling on edge tiles
- gfxCommandLog if true, commands sent via CylonCommand() as if the user had typed them,
-               leaving a terminal record of each command and it's output for the developer.
-      gfxCycle speed player moves from tile to tile   
-     gfxSector current map sector being rendered
-   gfxRickRate How often client pings the server, 0 = single player, capflag = 1 second
+Cylon OS mounts and unmounts .json files as disk drives; Cylon OS itself is
+stored in cylon.json as a 'Live CD' that can be installed to IndexedDB.
 
-      gfxSpawn The first map sector player's start on
-     gfxLobbyZ The z-location of the player item for gfxSpawn
+A .gfx file is a JSON drive with a special file structure that the graphics
+co-processor renders into a graphical 'world' with objects, items, and players.
+The Cylon Desktop is a .gfx file where the desktop is the world, the icons are
+the objects, and the cursor is the player's avatar.
 
-   univacMoves The player register that stores the number of moves a player has, 1 step = 1 move
- univacBootsOn If file exists and is 'true' then travel boots are required to walk on travel tiles
-     univacTag If file exists, it is set to the player register that saves the Xt 'tag' code data
-      
-    
+This format is compatible with the Node qandyland.js server and its UNIVAC
+multiplayer processor, so users can design .gfx worlds on their Qandy and
+host them on a Qandyland server.
+
+In the .gfx format, any file or directory name that is 1 character is a
+'system file'. Because Qandy punch codes are 2 characters, a 1-character name
+cannot belong to any object, item, or player.
+
+________________________________________________________________________________________
+
+                       /a/ Alpha Variables & System Files
+________________________________________________________________________________________
 
 
+The /a/ directory stands for Alpha (run first). Every file in /a/ is a variable
+name whose file contents are its value. This lets Cylon OS, qandyland.js,
+UNIVAC, developers, and users inspect or edit configuration directly from the
+terminal without touching code.
+
+  gfxCharDir       Character avatar image directory (default: c/)
+  gfxIconDir       Item/object icon image directory (default: i/)
+  gfxTileDir       Background tile image directory (default: t/)
+  gfxMapsDir       4x4 radar map tile image directory (default: m/)
+  gfxTileSize      Pixel size of tiles/icons (32, 48, 64, etc.)
+  gfxGridWide      Sector width in number of tiles (fallback: mapx)
+  gfxGridTall      Sector height in number of tiles (fallback: mapy)
+  gfxGridStretch   If 'true', stretch grid to fill available screen
+  gfxLowerBound    Lower-right sector bounds of map (e.g. Hh, Zz)
+  gfxRoundWorld    If 'true', world wraps A <-> lower bound on edge scroll
+  gfxAirLock       If 'true', walking onto edge tiles triggers sector scroll
+  gfxZBase         Number base for Z-locations (10, 16, 36, or 52; default 10)
+  gfxCycle         Step animation speed in seconds (e.g. 0.2 = 200ms)
+  gfxTickRate      Server ping rate in ms (0 = single-player, 1000 = 1 second)
+  gfxCommandLog    If 'true', logs GFX actions via CylonCommand() in terminal
+
+  gfxSector        Current map sector being rendered locally
+  gfxSpawn         First map sector new/reset players start on
+  gfxSpawnZ        Z-location on gfxSpawn for new/reset players
+  gfxOdometer      4-char counter for assigning unique player IDs (e.g. AaAa)
+  gfxItemID        JSON map of ItemID overrides local to this .gfx drive
+  gfxUpstash       Upstash Redis namespace for persistent accounts (or off)
+
+  playerZ          Local cursor Z-location
+  playerItem       Local cursor item ID
+  playerDevTeam    Newline-separated lowercase usernames allowed remote GFX: edits
+
+  univacRegisters  Saved global UNIVAC registers ($_ through $@)
+  univacMoves      Player register (e.g. $m) storing remaining movement points
+  univacBootsOn    '00' = off; 2-char boot/mode code (Aa-Ae) enforces terrain
+                   walking rules and movement costs
+  univacTag        '00' = off; 2-char register (e.g. $z) used as dice max by Xt
+
+World & Sector 1-Character System Files (/w/ and /w/<sector>/):
+
+  m   Terrain map data string (2 chars per tile across gridWide * gridTall)
+  e   Valid exits from this sector (concatenated 2-char sector IDs)
+  a   Scroll-on / login script (w/a on login, w/<sec>/a on entering sector)
+  b   Before-tick script (w/b and w/<sec>/b, run before each client plug batch)
+  c   After-tick script (w/c and w/<sec>/c, run after each client plug batch)
+  z   Scroll-off / logout script (w/<sec>/z on leaving sector, w/z on logout)
+  f   Global click script (w/f, run when clicking item Zj)
+  t   Global tag script (w/t, run on player receiving Xt tag; $^ = attack value)
 
 ________________________________________________________________________________________
 
                               Plugboard and Punch Code
 ________________________________________________________________________________________
 
-     Punch card machines such as the UNIVAC were programmed by inserting 'plugs' into
-     holes on a 'plug board'; the gfx.js sends a series of 'plugs' to qandyland.js where
-     plugboard() processes them. All 'plugs' are two upper-case characters we call 'verbs'
-     with two-character 'nouns' attached, the server will respond to the plugs with plugs
-     so some of these plugs are client plugs sent to the server, and others are server plugs
-     sent to the client: 
+     Punch card machines such as the UNIVAC were programmed by inserting 'plugs'
+     into holes on a 'plugboard'. cylon-gfx.js sends a series of 'plugs' to
+     qandyland.js where plugboard() processes them. Plugs are 2-character verbs
+     with parameters attached; client plugs trigger server actions, and server
+     plugs return state or S^...^S instructions to the client's serverdown().
 
-      Client:  Server:
+      Client -> Server:
 
-           ST   ST<token> — request session token                 
-       ID$$##             — Item $$ down (user has clicked item $$ on z-location ##)
-       OD$$##             — Object $$ down (user has clicked object $$ on z-location ##)
-                XX%%..    — Error %%
-           LK   LK<data>  — Look Around (use LOS to see beyond current sector)
-           RF   RF<data>  — Refresh current sector
-                PI$$##    — Player has been assigned item $$ at ## z-location
-                VA        — Server request for player avatar (triggers select avatar)
-                S%..%S    — Server Plugs for gfx.js engine to pass on to client, these let
-                            UNIVAC send plugs to gfx.js which sends them to client's serverdown()
-                            function which gives developers access to the UNIVAC's results.   
-                
-     ——————————————————————————————————————————————————————————————————————————————————————————
+           ST                 Request session token -> returns ST<token>
+           RF                 Refresh current sector (idle poll)
+           Vl                 Look around (LOS radar beyond current sector)
+           Vn / Vs / Ve / Vw  Move North / South / East / West
+           Vu$$               Toggle wearing inventory item $$
+           Vd$$               Drop inventory item $$ at current location
+           ID$$##             Item $$ clicked at Z-location ##
+           OD$$##             Object $$ clicked at Z-location ## ($^ = obj data)
+           OC$$##%%           Object $$ clicked at Z-location ## with option %%
+           Xt%%%%             Tag player with 4-char public ID %%%%
+           Vb%%--             Broadcast chat bubble message %%
+           VA<avatar>--       Set player avatar string
+           LG                 Log in as guest
+           LI<user>--<pass>-- Log into existing account
+           LC<user>--<pass>-- Create new account
+           LO                 Log out
+           OO                 No-op (skip refresh and post-tick)
 
-     The 'UNIVAC Punch Code Processor' emulates a binary coded decimal computer, but
-     with a base of 36 instead of 10. It processes text files as if they were punch cards
-     programmed via a 'plugboard' using a retro-future 'plug code' language similar to
-     'short code' that was used on what would become the UNIVAC. It is composed of two-character
-     words that we divide into 'nouns' (the items), the 'verbs' (game instructions), the
-     'registers' which are the variables, and the 'logic gates' that do the math.
-     
-     Let's say a game designer needs 'hit points', so they assign 'Wh' to be hit points.
-     The player file is it's 'inventory', if a player has the item Wh in their file they
-     have 1 hit point. If they have 'WhWh', they have 2 hit points. 'WhWhWh' would be 3,
-     or they can be stacked from 'Wh00' to 'Wh99'.
-     
-     XiLaVtA1YeXcXiLbVtH8ZeXc = if player's inventory (Xi) has 'black hat' (La) teleport (Vt)
-     to sector A1's 'Ze' (teleport), clear gate (xc). if player's inventory (Xi) has 'blue hat'
-     (Lb) teleport (Vt) to sector H8's 'Ze' (teleport), clear gate (Xc).
-     
-     Because there are no jumps/branches/goto/gosub these files are processed from
-     start to finish just a like a punch card, where you can't just move the card in
-     and out of the machine - it is read from the start to the finish and yields
-     blinding fast processing speeds that combined with a RAM drive with no moving parts
-     and tiny data packets allows for a massive multiplayer gaming environment. 
+      Server -> Client:
 
-     Punch Codes start with an upper-case letter followed by a lower-case letter or a
-     numeral. Codes that have two-capital letters are codes for the 'plugboard'. The
-     plugboard() runs the player file through the UNIVAC() that processes the codes in
-     the objects. So if you 'use well', the UNIVAC() will run the 'well' object's code
-     and output a new player file, in this case replacing an empty bucket in the player's
-     inventory with a bucket of water. Or it could be programmed to return 'nothing',
-     game developers can write their own code for each and every object in the game.
+           ST<token>          Assigned session token
+           PI$$##%%%%         Player assigned item $$, Z-location ##, pubId %%%%
+           RF<sec><z><items>  Sector state + tilde-separated items/markers/chat
+           Vl<sec><z><data>   Look radar payload (players|visible|explored)
+           S^...^S            Server Plugs passed to client's serverdown():
+             S^Vi<inv>--^S        Sync player inventory string
+             S^Va--^S             Request client avatar selection
+             S^Vg^S               Display guest modal
+             S^Vh<text>--^S       Display popup text
+             S^Xh<id><z><opt><text>--^S  Clickable popup text link
+             S^Vo<item>^S         Display item image (S^XnVo<item>^S = item name)
+             S^Xo<id><z><opt><item>^S    Clickable item image (XnXo = item name)
+             S^Vk<num>--^S        Display number in popup
+             S^Vr<id><z>^S        Hide object <id> at <z> on client
+             S^LG/LI/LC/LO/LE##   Auth status & error codes (LE##)
 
-     These codes allow .gfx developers to create any type of world they desire, where
-     they can program a 'dumb server to do smart things'.   
-      
-     Legend:     $$ = byte code (Aa-Zz or A0-Z0)
-                 $* = *wildcard (A*-Z*)
-                 ## = numeral 00-99
-                 %% = text validated: A-Za-z0-9 !@#$%^&*()-+=;:?,."'
-                 -- = used by some codes to terminate string input, ie: Vhstrings-- 
-                 
-               (NA) = not implemented yet, code's purpose reserved
+     ——————————————————————————————————————————————————————————————————————————
 
-       ——————————————————————————————————————————————————————————————————————————————————————————
-       
+     The 'UNIVAC Punch Code Processor' processes text files as if they were
+     punch cards programmed via a plugboard. Numbers 00-99 represent 0..99, and
+     Base 52 codes Aa-Z^ represent 0..1,351 (radix 1352) for big math and
+     extended coordinates.
+
+     Let's say a game designer needs 'hit points', so they assign '$h' as a
+     player register (stored inside the player's inventory file as $h05), or
+     tracks items directly in inventory:
+
+       XiLaVtA1ZeXcXiLbVtH8ZeXc
+
+     If player's inventory (Xi) has 'black hat' (La), teleport (Vt) to sector
+     A1 at item Ze's location, then close gate (Xc). If player's inventory (Xi)
+     has 'blue hat' (Lb), teleport (Vt) to sector H8 at item Ze's location,
+     then close gate (Xc).
+
+     Because there are no jumps/branches/goto/gosub, files are processed from
+     start to finish just like a punch card. Combined with a RAM drive and
+     tiny packets, this yields fast multiplayer processing.
+
+     Punch Codes start with an upper-case letter followed by a lower-case
+     letter, numeral, or symbol. Whitespace, and newlines are stripped before
+     execution. Inside Vh text strings, use '_' for spaces and ';' for line
+     breaks.
+
+     Qandy Punch Code (QPC) Macros:
+       Any [tag] (3+ lowercase letters/numerals a-z, 0-9) is expanded from
+       /q/<tag> before execution (single/multi-pass up to 8 levels).
+
+     Legend:
+       $$ = 2-char item/code or register ($a-$^)
+       $r = 2-char register ($a-$z, $0-$9, $_-$@, $%, ${, $}, $^)
+       ## = 2-char number (00-99), Base 52 math value (Aa-Z^), Z-loc, or $r
+       %% = text validated: A-Za-z0-9_!@#$%^&*()-+=;:?,."'
+       -- = string/list terminator (e.g. VhHello_World!--)
+
+       ————————————————————————————————————————————————————————————————————————
+
      Code Format Description:
 
-       Va Va$$-- avatar: if the player has been assigned a unique player id, then set the
-                 player-item's avatar to $$ until -- (ie: VaB0D0La-- = B0D0La)
-                 XnVa has client popup join menu
-                 
-       Vb Vb%%-- Chat Bubbles
-       
-       Vc Vc     city: enters city 
+       [tag]       QPC Macro: expands contents of /q/<tag> (a-z0-9, 3+ chars).
 
-       Vd Vd$$   drop: if player has $$ drop it (remove the if 'not drop' then get $$) 
+       S^   S^...^S
+                   Server Plug: emits raw plug string '...' directly to client's
+                   serverdown() via S^...^S wrapper.
 
-       Ve Ve     east
-       
-       Vf
-       
-       Vg Vg$$   get: if item is on player's z-location, and player has a Za item in their
-                 player file, change the Za to the $$ item and remove the item from the map
-                 sector directory
-                 
-       Vh Vh%%-- Assign text string %% to the object, each Vh is appended to the last, used
-                 semi-colon ; for 'new line'. Can be displayed in client's popup.
-       
-       Vi Vi     inventory - outputs a server plug with the player item's inventory file.
+       Va   Va$$--
+                   Avatar: if player has a pubId, sets player's avatar string
+                   to $$ until '--' (e.g. VaB0D0La--). Validated against
+                   [ABEF][0-9][CDGH][0-9]([LMN][a-z...])* .
 
-       Vj 
+       Vb   Vb%%--
+                   Chat Bubble (Plugboard/Compiler): displays text %% as a chat
+                   bubble above player's tile (spaces entered as '_' in raw).
 
-       Vk Vk$$   displays a number in the popup like the Vo command displays an item. $$ can be
-                 an integer from 00-99, a qandy code value from Aa-Z@, or W$ register which would
-                 display the value saved in the register. Use XnVq to display a big math number,
-                 $$ would be the register that holds the first byte, and the next register would
-                 hold the second byte, ie: Wa + Wb, or W0 + W1. W9 is the last register, at which
-                 point the second byte is 00
-       
-       Vl Vl     look around - returns list of players and sectors the user can see from
-                 their current location 
+       Vc   Vc     Enter city: moves player from world sector (e.g. Aa) to its
+                   corresponding extended city sector (e.g. A0).
+                   Use XnVc to exit city back to the overworld sector.
 
-       Vm Vm$$## make item $$ and z-location ##, items will expire in 1 minute if not
-                 picked up by a player.
+       Vd   Vd$$   Drop: if player has $$ in inventory, replace first $$ with
+                   Za and drop item $$ at current sector/Z (1-minute expiry).
+                   Use XnVd$$ to pick up item $$ at current sector/Z into an
+                   empty Za inventory slot.
 
-       Vn Vn     north                     
+       Ve   Ve     Move East (supports univacBootsOn, univacMoves, airLock,
+                   roundWorld, edge scrolling, and avatar direction flip).
 
-       Vo Vo$$   displays item $$'s image in the popup, can be used with Xh to turn image into
-                 a hyperlink, use XnXo to display the item's ItemID()
+       Vg   Vg     Guest modal: emits S^Vg^S to prompt guest login/signup on
+                   client. (Takes no operand; use XnVd$$ to pick up items.)
 
-       Vp Vp$$   render $$ over head .8 of a second
+       Vh   Vh%%-- Text: sends popup text %% (use '_' for space, ';' for newline).
+                   If preceded by Xh$$, emits clickable S^Xh<id><z>$$%%--^S.
 
-       Vq 
-       
-       Vr Vr$$   remove obj $$ from client's current map rendering (re-spawns on scroll),
-                 object is expected to be on the player z-location
-                 
-       Vs Vs     south 
-       
-       Vt Vt$$## teleport to map sector $$, must be in the valid 'e' (exits) file, will
-                 place player on z-location ##, if ## starts with an upper-case letter, it
-                 will put player on that item's z-location on the new map sector. If
-                 'Xn' (not) flag is set, it will teleport the player if item ## is in their
-                 inventory even if the teleport is not a valid destination.
+       Vi   Vi     Inventory: outputs S^Vi<inventory>--^S to client.
 
-       Vu        Wear an item
-                          
-       Vw Vw     west
-       
-       Vx Vx$$## teleport player to sector $$ at z-location ##
-       
-       Vy
-       
-       Vz Vz##   move player item's z-location to ## on the current sector, this bypasses
-                 all movement restrictions and does not cost any movement points.  
+       Vk   Vk$$   Number: displays value of $$ (00-99, Base 52 Aa-Z^, or $r)
+                   in popup via S^Vk<num>--^S (or S^Xh... if Xh$$ is active).
+                   Use XnVk$$ for big math pair value ($$ + next register).
 
-       Xa Xa$$   alpha, claim player-item $$ to be assigned unique player-id (AaAa-ZzZz). 
-                 If the player item is 'Za' (nothing) then it is a ghost player that has
-                 not selected a 'team' yet, the developer will write 'lobby' punch code
-                 for the player and call the Xa$$ again this time with Sa, Sb, Sc, or Sd.
-                 Once a team has been selected, the UNIVAC() will not allow it to be 
-                 changed (disables turn-coat exploit). This allows for RPG games with
-                 no team, team based games, or the teams could be used as classes in 
-                 adventure games (Wizard, Bard, Warrior, etc).
-                 
+       Vl   Vl     Look around: returns player positions and explored sectors
+                   from active player locations.
 
-       Xb $$##   big math: adds ## to register $$ adding the push to register $$ +1, value ## can be
-                 integer from 00-99, qandy base52 value Aa-Z@, or the value in a W$ register (only one
-                 register, no push). Use XnXb to subtract ## from $$ using register $$ +1 as the pull.
+       Vm   Vm$$   Make item: spawns item $$ at player's current sector and Z
+                   with a 1-minute expiry. Use XnVm$$ to remove item $$ at
+                   player's current sector and Z.
 
-       Xc Xc     close all logic switches
+       Vn   Vn     Move North.
 
-       Xd XdW$## dice roll, set register W$ to random numer from value of Wd to ##  
+       Vo   Vo$$   Object/Item image: displays item $$'s icon via S^Vo$$^S.
+                   Use XnVo$$ to display item's ItemID() name instead of image.
+                   If preceded by Xh$$, emits clickable S^Xo (or S^XnXo).
 
-       Xe Xe#### if ## equal to ## (use XnXe for not equal to)
+       Vp   Vp$$   Popup overhead: renders item $$ (or register value) above
+                   the player's head for 0.8 seconds.
 
-       Xf Xf$$## big math if ## equal to register $$. Either option can be either an integer from 00-99, a
-                 Qandy base52 value, or a register with register +1 as the push. Use XnXf for not equal to.
+       Vr   Vr$$   Remove object: hides object $$ at player's current Z on the
+                   client (re-spawns on sector scroll).
 
-       Xf Xf$$## big math if ## equal to register $$ using register $$ +1 as the push,
-                 Xn for not equal to, ## can be an integer, or a register with register +1 as the push
-       
-       Xg Xg     if guest
+       Vs   Vs     Move South.
 
-       Xh Xh$$   assigns a 'href' for the Vh code that will turn the text into a hyperlink with
-                 $$ as the option being selected
-       
-       Xi Xi$$   if item $$ is in inventory close switch (if fails switch opens and code
-                 is ignored until Xc). XnXi will close the switch if the item is NOT
-                 in the player's inventory.
+       Vt   Vt$$%% Teleport to sector $$ at the Z-location of item %% in that
+                   sector (e.g. VtA1Ze). Requires $$ to be listed in the current
+                   sector's 'e' exits file; use XnVt$$%% to bypass exit check.
+                   Fires w/<old>/z and w/<new>/a sector hooks.
 
-       Xj Xj$$   if item $$ is in avatar string, close switch. Xn for if not in avatar string 
+       Vu   Vu$$   Wear/Unwear: toggles wearing item $$ ([LMN][a-z...]) if
+                   present in player's inventory.
 
-       Xk Xk$$## big math if ## is less than $$ with register $$ +1 being the push, either option
-                 can be an integer from 00-99, a Qamdy base52 value, or a register with register +1
-                 as the push. Use XnXk for greater than. 
-       
-       Xl Xl#### if ## if less than ##, use XnXl for greater than
+       Vv   Vv$$## Teleport to sector $$ at explicit Z-location ##. Requires $$
+                   in current sector's 'e' exits file unless XnVv$$## is used.
+                   Fires w/<old>/z and w/<new>/a sector hooks.
 
-       Xm XmW$## math, add ## to value in register W$, use Xn not to subtract
-       
-       Xn Xn     not (flips next logic gate)
-       
-       Xo
-       
-       Xp
-       
-       Xq
-       
-       Xr Xr$$$$ replace inventory item $$ with $$ (XrZaIa = replace empty slot
-                 with crab, XrIaZa = replace crab with empty space. 
-       
-       Xs XsW$## set register W$ to equal ##
-       
-       Xt Xt%%%% tag player with unique id %%%%, server should ensure they are on opposite
-                 teams by comparing the S$ 'team item' which will be either Sa or Sb
-                 depending on which team they are on. 
-                 
-                 This function should check the W7 register to see which W$ register to
-                 use for the dice roll, if W7 is not set tag is disabled. 
-                 
-                 It should then create a code-item file in the map sector directory Xt%%%%
-                 where %%%% is the unique player ID being tagged. Inside the file will
-                 be %%%%## where %%%% is the unique player ID that sent the tag, and ##
-                 is the value of their W$ register W7 is set to use. 
-                 
-                 So now when the plugboard is scanning for code-items and see an item
-                 starting with Vt it can check the %%%% player id to see if it is the
-                 current player being processed, and if so execute a global 't' punch
-                 code file, setting the W@ register to the ## value in the file.
-                 
-                 This script will calculate how much damage the tag did, and then send
-                 a tag back which means each game can write their own rules on how
-                 PVP should work. Example punch code tag script:
-                 
-                 XsWaW@ XsW@00 XdW@Wa // set Wa = W@, set W@ = 00, set W@ to dice roll 00-Wa (opponents Wz)
-                 XsWa00 XdWaWz        // set Wa = 00, set Wa to dice roll 00-Wz 
-                 XlWaW@ XnXm          // If Wa less than W@, W@ wins, calc damage: 
-                   XnXmW@Wa XnXmWzW@  // Wz = Wz - (W@ - Wa)
-                 Xc
+       Vw   Vw     Move West.
 
+       Vx   Vx$$   Object ID: renames the active object's ID to $$ (and emits
+                   1-minute Vx sync marker). Use XnVx$r to read the active
+                   object's current 2-char ID into register $r.
 
+       Vy   Vy##   Object Z: moves the active object to Z-location ## (and emits
+                   1-minute Vy sync marker). Use XnVy$r to read the active
+                   object's current 2-char Z into register $r.
 
-       Xu
-       Xv
-       Xw
-       Xx        terminate punch card script, stop running the code
-       Xy        
+       Vz   Vz##   Player Z: moves player to Z-location ## on current sector,
+                   bypassing terrain and move-point limits. Use XnVz$r to read
+                   the player's current 2-char Z into register $r.
 
-       Xz Xz$$##%% modify 'm' tile on sector $$ at z-location ## to tile %% (Aa-Zz or A0-Z9)
-        
-       
-      ** If appending code, can start with this to avoid logic overflow bugs and exploits   
+       Xa   Xa$$<inv>--
+                   Alpha / Claim player: assigns player item $$ and optional
+                   starting inventory string until '--'. On first claim,
+                   generates unique 4-char pubId from a/gfxOdometer and spawns
+                   at a/gfxSpawn & a/gfxSpawnZ. If upgrading a 'Za' ghost
+                   player, swaps to $$ and sends S^Va--^S. Cannot change team
+                   once $$ != Za (prevents turn-coat exploit).
 
-     ——————————————————————————————————————————————————————————————————————————————————————————
+       Xb   Xb$$## Big math: adds single value ## (00-99, Base 52 Aa-Z^, or $r
+                   without push) to register $$ with push into register $$ + 1
+                   (radix 1352 per register; max pair 1,352^2 - 1 = 1,827,903).
+                   Use XnXb$$## to subtract ## from $$ with pull from $$ + 1.
+                   Note: push/pull stops at $9, $@, $%, $}, and $^ ($z pushes
+                   into $0).
 
-        W* Registers:
-        
-        There are two sets of registers that can be used as 'variables':
+       Xc   Xc     Close logic switch: resets switchopen = false and
+                   ifnot = false.
 
-          W0-W9 — global, stored in the 'a' (alpha) file and used as the UNIVAC's 'memory', these
-                  variables are global.
-          
-                   W0 — first spawn map sector, the 'lobby'
-                   W1 — first byte of next unique player id
-                   W2 — second byte of the next unique player id
-                   W3-W9 — reserved for future use
-     
-          Wa-Wz — local, can be used by game developers for points, levels, quest flags, etc.
-          
-          W_-W@ - the 'illegal' registers named after the C64 registers that are not
-                  documented but work because of the way the CPU was made. These registers
-                  are valid extended city symbols that don't get saved in the player's
-                  file so they can be used for temporary purposes: _()[]{}^,:;+-=%@
-          
-     ——————————————————————————————————————————————————————————————————————————————————————————
+       Xd   Xd$r## Dice roll: sets register $r to a random integer between the
+                   current value of $r and ## (clamped 00-99).
 
-     The client's serverplug() function:
-     
-          
-     
-     ——————————————————————————————————————————————————————————————————————————————————————————
+       Xe   Xe#### If equal: closes switch if arg1 == arg2 (use XnXe for !=).
 
-     Item ID Codes - the 'nouns' in the punchcode language, the first character will always
-     be a capital letter, the second character is a lower-case letter or numeral.  The file
-     gfx-itemid.js contains the master list of all ItemID codes, which can be edited using
-     the 'gfx-mods.htm' stand-alone tool, which allows a developer to edit the master
-     gfx-item.js file, or insert mods into a .gfx file that will only affect that particular
-     .gfx game. It is recommend you add mods to your .gfx file so it remains compatiable with
-     any server it is run on. 
-     
-     Items are sorted by the first character of their id:
+       Xf   Xf$$## Big math if equal: compares big math pair value of $$ and ##
+                   (register operands include their push register $$ + 1).
+                   Use XnXf$$## for !=.
 
-       A — travel items
-       B — tools
-       C — items
-       D — quest items
-       E — stacked items
-       F — ingredient
-       G — plant based food
-       H — baked food
-       I — raw food 
-       J — cooked food
-       K — mining items
-       L — hats
-       M — helm
-       N — swords
-       O — shields
-       P — unused
-       Q — unused
-       R — unused
-       S — player items, will have an avatar attached
-       T — buildings - images can be bigger than 32x32
-       U — buildings - images can be bigger than 32x32 
-       V — v-verbs (game commands)
-       W — registers (variables)
-       X — x-logic (logic gates)
-       Y — server items that have punchcode
-       Z — server items that have punchcode 
+       Xg   Xg     If guest: executes block only if current player is a guest.
+                   Use XnXg for logged-in (non-guest) players.
 
-     ——————————————————————————————————————————————————————————————————————————————————————————
+       Xh   Xh$$   Href: sets option $$ for the next Vh, Vo, or Vk so the
+                   popup item/text becomes a clickable link sending OC back to
+                   the clicked object with option $$.
 
-      Map sectors can run from 'Az' to 'Zz', the W4 register holds the lower bound
-      map sector, the default used in capflag.js being 'Hh' which is eight sectors tall
-      and eight sectors wide, the dimensions of a chess board. 
-      
-      If the second character of the map code is a numeral or symbol, it is considered an
-      'extended city'. There are 26 valid symbols so each map has one extended city sector,
-      using graphics and roleplay this can be 'up' with blue sky and clouds, or it can
-      be 'down' as a dark dungeon or sewer giving the engine the illusion of three dimensions,
-      the player is on a world map that can go either up or down.
+       Xi   Xi$$   If inventory: checks if $$ is in player's inventory.
+                   Use XnXi$$ to require $$ NOT in inventory.
 
-      Symbol Order  = 0123456789%()+,-:;=[]^_{}@
-      
-      As a 'dumb server that can do smart things' the UNIVAC does not validate registers,
-      thus there is room to expand the V$ W$ and X$ codes to use these symbols, in theory
-      registers W% - W} are not used by the UNIVAC and DevTeam considers them 'illegal
-      registers' in the context of Commodore 64's 'illegal oprends' that are not documented
-      but just exist because of the way the hardware was made.  
+       Xj   Xj$$   If wearing: checks if $$ is in player's avatar string.
+                   Use XnXj$$ to require $$ NOT in avatar string.
 
-     ——————————————————————————————————————————————————————————————————————————————————————————
-     
-     The gfx-compiler.js can edit several server files, these one character filenames get
-     saved in the qandyland.js RAM drive to be used by the UNIVAC():
+       Xk   Xk$$## Big math compare: executes block if big math pair value of $$
+                   is less than ## ($$ < ##). Use XnXk$$## for strictly
+                   greater than ($$ > ##).
 
-       a — alpha, the UNIVAC()'s 'inventory' with config data
-       b — before, executed before the player's 1-second tick
-       c — after, executed after the player's 1-second tick
- 
-     UNIVAC() inventory file that can include these items:
+       Xl   Xl#### If less than: executes block if arg1 < arg2.
+                   Use XnXl#### for greater than (>).
 
-       W0$$ — spawn new players on map $$  
-       W1## — spawn new players on map z-location ##
-       W2## — player id counter (1st bit)
-       W3## — player id counter (2nd bit)
-               
-     ——————————————————————————————————————————————————————————————————————————————————————————
+       Xm   Xm$r## Math: adds ## to value in register $r (clamped 00-99).
+                   Use XnXm$r## to subtract ## from $r (clamped 00-99).
+
+       Xn   Xn     NOT gate: flips the next logic condition or verb modifier.
+
+       Xr   Xr$$$$ Replace: replaces first occurrence of item1 with item2 in
+                   player's inventory (e.g. XrZaIa = gain crab, XrIaZa = lose).
+
+       Xs   Xs$r## Set register: sets register $r equal to literal ## or value
+                   of another register.
+
+       Xt   Xt%%%% Tag player with 4-char public ID %%%%. Requires target to be
+                   on an opposite team (Sa-Sd) and a/univacTag to name a valid
+                   register (e.g. $z). Creates w/<sec>/Xt%%%% containing
+                   <attackerId><roll> (1-min expiry). When target ticks, w/t
+                   runs with $^ set to the incoming attack value.
+
+                   Example tag script (w/t):
+                     Xs$a$^ Xs$^00 Xd$^$a   // $a = incoming $^, roll 00..$a
+                     Xs$a00 Xd$a$z          // roll $a = 00..$z
+                     Xl$a$^                 // if player $a < attacker $^:
+                       XnXm$^$a XnXm$z$^    //   $z = $z - ($^ - $a)
+                     Xc
+
+       Xx   Xx     Exit: terminates execution of the current punch card script
+                   immediately (when switch is closed).
+
+       Xz   Xz$$##%%
+                   Tile edit: changes 'm' tile on sector $$ at Z-location ##
+                   to tile %% and places a temporary 1-minute Xz sync marker.
+
+     ——————————————————————————————————————————————————————————————————————————
+
+        $* Registers (Variables):
+
+        Registers use a '$' prefix followed by one character:
+
+          $a-$z, $0-$9  Player registers (36 total). Saved inside the player's
+                        inventory file (e.g. $h10). Setting a register to '00'
+                        removes it from the inventory file.
+
+          $_-$@         UNIVAC global registers (12 total), using the first 12
+                        symbols: _ , - + = ; ' ( ) [ ] @
+                        Saved globally per drive in /a/univacRegisters.
+
+          $%, ${, $}, $^
+                        Unsaved memory registers (4 total, stripped on save).
+                        $^ is the accumulator / incoming option parameter
+                        (set by OD/OC object clicks and w/t tag attacks);
+                        $%, ${, and $} serve as temporary index/scratch
+                        registers.
+
+     ——————————————————————————————————————————————————————————————————————————
+
+     Item ID Codes - the 'nouns' in the punch code language.
+     cylon-gfx-itemid.js contains the master list of ItemID codes, which can
+     be overridden per .gfx drive using 'gfx mod' or cylon-gfx-mods.htm
+     (saved to /a/gfxItemID so worlds remain portable across servers).
+
+     Items are sorted by the first character of their ID:
+
+       A -- travel items (boots: Aa-Ae)
+       B -- tools
+       C -- items
+       D -- quest items
+       E -- stacked items
+       F -- ingredients
+       G -- plant-based food
+       H -- baked food
+       I -- raw food
+       J -- cooked food
+       K -- mining items
+       L -- hats (worn in avatar)
+       M -- swords / helms (worn in avatar)
+       N -- shields / swords (worn in avatar)
+       O -- shields
+       P -- unused
+       Q -- unused
+       R -- unused
+       S -- player items (have pubId + avatar attached; teams Sa-Sd)
+       T -- buildings (images can be larger than 32x32)
+       U -- buildings (images can be larger than 32x32)
+       V -- v-verbs (game commands)
+       W -- reserved / legacy
+       X -- x-logic (logic gates)
+       Y -- server items that have punch code
+       Z -- server items that have punch code (Za = nothing/null, Zj = trigger w/f)
+
+     ——————————————————————————————————————————————————————————————————————————
+
+      Map sectors run from 'Aa' up to the bounds in a/gfxLowerBound (default
+      'Hh', 8x8 sectors).
+
+      If the second character of a sector code is a numeral or symbol from
+      QANDY_SYM (positions 26-51), it is an 'extended city' sector linked to
+      the corresponding overworld sector (positions 0-25, a-z):
+
+        a-z  = overworld sectors
+        0-9_,-+=;'()[]@%{}^ = matching extended city / interior sectors
+
+      Using Vc / XnVc, a player can enter/exit interiors, dungeons, or upper
+      levels seamlessly, giving worlds a third spatial dimension.
+
+     ——————————————————————————————————————————————————————————————————————————
 
      Programming Clients:
-     
-     The gfx.js engine is designed to work with any type of game that wants to use
-     the UNIVAC() to process data, in fact gfx.js by itself does nothing. To use 
-     the engine, a developer must write a 'client.js', the capflag.js will be the
-     flagship game of the 'multiplayer graphics engine' and can be used as a template.
-     
-     The gfx.js checks to see if certain functions have been defined, and if so sends
-     data to them:
-     
-          objdown(code) — the player clicks an object (code = itemid + itemz, ie: Yj44)
-         itemdown(code) — the player clicks an item (code = itemid + itemz, ie: Sa33)
-       playerdown(code) — itemdown() sends clicks on 'player items' here
-          invdown(code) — the player requests to see their inventory file
-       serverdown(code) — the UNIVAC() sends punchcode here for direct client access
-     keydown(key,event) — the Qandy sends virtual key press events here
 
+     cylon-gfx.js handles networking (ST/RF/Vl), rendering, avatar layering,
+     movement prediction, and chat bubbles. A game client (such as
+     cylon-capflag.htm or cylon-queville.htm) plugs into cylon-gfx.js using
+     these optional global callbacks:
 
+       serverdown(plugs)            Receives S^...^S server plugs from UNIVAC
+       renderInventory()            Called when playerInven or playerAvatar updates
+       walkdown()                   Custom per-tick step handler for auto-walk
+       gfxCollisionHook(z, item)    Return false to block client-side movement to z
+       onGfxReset(res)              Called after 'gfx reset' completes
+       keydown(key, event)          Receives keyboard events routed via cylon-sdk.js

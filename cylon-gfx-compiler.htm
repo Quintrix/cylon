@@ -329,9 +329,36 @@
     }
 
     .punchcode-space { width: 14px; height: 32px; display: inline-flex; align-items: center; justify-content: center; background: transparent; }
-    .punchcode-text { display: inline-flex; align-items: center; justify-content: center; background-color: var(--sel-bg, #006600); color: var(--sel-fg, #fff); font-family: monospace; font-size: 16px; font-weight: bold; border-radius: 4px; width: 32px; height: 32px; vertical-align: middle; margin: 1px; }
-    .punchcode-img { width: 32px; height: 32px; display: inline-block; vertical-align: middle; margin: 1px; background-size: cover; box-sizing: border-box; }
-    .punchcode-img img { width: 32px; height: 32px; display: block; image-rendering: pixelated; }
+    .punchcode-text {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background-color: var(--sel-bg, #006600);
+        color: var(--sel-fg, #fff); 
+        font-family: monospace;
+        font-size: 16px;
+        font-weight: bold;
+        border-radius: 4px;
+        width: 32px; 
+        height: 32px;
+        vertical-align: middle;
+        margin: 1px;
+    }
+    .punchcode-img {
+        width: 32px;
+        height: 32px;
+        display: inline-block;
+        vertical-align: middle;
+        margin: 1px; 
+        background-size: cover;
+        box-sizing: border-box;
+    }
+    .punchcode-img img { 
+        width: 32px;
+        height: 32px;
+        display: block;
+        image-rendering: pixelated;
+    }
     .punchcode-not-fallback { outline: 1px solid var(--text-fg3, #ff4444); outline-offset: -1px; }
 
     /* Cohesive String Text Block (uses themeTextBg6 / themeTextFg1) */
@@ -373,14 +400,16 @@
         margin: 1px;
         max-width: 100%;
     }
+
+    /* Half-width data values (numbers, sectors, Z-locations, etc.) */
     .punchcode-half {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         width: 16px;
         height: 32px;
-        background-color: var(--sel-bg, #006600);
-        color: var(--sel-fg, #fff);
+        background-color: var(--text-bg6, var(--sel-bg, #ffffff));
+        color: var(--text-fg1, var(--sel-fg, #000000));
         font-family: monospace;
         font-size: 15px;
         font-weight: bold;
@@ -388,6 +417,7 @@
         box-sizing: border-box;
         user-select: none;
     }
+
     .punchcode-half:first-child { border-radius: 4px 0 0 4px; }
     .punchcode-half:last-child  { border-radius: 0 4px 4px 0; border-right: none; }
     .punchcode-half:only-child  { border-radius: 4px; border-right: none; }
@@ -403,6 +433,19 @@
         background-color: var(--text-fg3, #770000);
         color: #fff;
     }
+
+    .punchcode-half.is-reg {
+        background-color: var(--sel-bg, #006600);
+        color: var(--sel-fg, #fff);
+    }
+
+    .punchcode-half.is-reg:first-child {
+        border-left: 1px solid var(--fg-color, #0f0);
+    }
+    .punchcode-half.is-reg:last-child {
+        border-right: 1px solid var(--fg-color, #0f0);
+    }
+
 
     /* Server Plug S^...^S container */
     .punchcode-plug {
@@ -662,7 +705,6 @@ async function checkEditTarget() {
                 await openFileInEditor(parsed.path, { readOnly: true });
                 return true;
             }
-
         }
 
         const colonIdx = targetRaw.indexOf(':');
@@ -1180,6 +1222,7 @@ async function openRemoteTargetInEditor(target) {
 
     decompilepunchcode(content);
 }
+
 async function openFileInEditor(targetPath, opts) {
     remoteTarget = null;
     isReadOnly = !!(opts && opts.readOnly);
@@ -1363,7 +1406,7 @@ function normalizePunchSpaces(src) {
                 consumeOperand();
                 consumeOperand();
                 break;
-            case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Vt':
+            case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Vt': case 'Vv':
             case 'Xb': case 'Xf': case 'Xk':
             case 'Xt':
                 consumeOperand();
@@ -1530,8 +1573,29 @@ async function saveLogic() {
 // MINI-VAC SEQUENTIAL DECOMPILER ENGINE (with Text Blocks & Collapsible Logic)
 // ============================================================================
 
+const REG_PREFIX       = '$';
+const PLAYER_REG_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789'; // $a-$z, $0-$9 (saved in player file)
+const UNIVAC_REG_CHARS = "_,-+=;'()[]@";                         // $_-$@ (saved in a/univacRegisters)
+const MEMORY_REG_CHARS = '%{}^';                                 // $%, ${, $}, $^ (unsaved memory registers)
+const ALL_REG_CHARS    = PLAYER_REG_CHARS + UNIVAC_REG_CHARS + MEMORY_REG_CHARS;
+
+function isRegisterToken(tok) {
+    return typeof tok === 'string' && tok.length === 2 &&
+        tok.charAt(0) === REG_PREFIX && ALL_REG_CHARS.indexOf(tok.charAt(1)) !== -1;
+}
+
+function getRegisterDescription(tok) {
+    if (!isRegisterToken(tok)) return null;
+    if (tok === '$^') return '$^ (accumulator — unsaved)';
+    const ch = tok.charAt(1);
+    if (MEMORY_REG_CHARS.indexOf(ch) !== -1) return `${tok} (memory register — unsaved)`;
+    if (UNIVAC_REG_CHARS.indexOf(ch) !== -1) return `${tok} (UNIVAC register — saved globally)`;
+    return `${tok} (player register — saved in player file)`;
+}
+
 function getCodeDescription(code) {
     if (code === "Za") return "nothing (null)";
+    if (isRegisterToken(code)) return `Register: ${getRegisterDescription(code)}`;
     const itemText = resolveItemName(code);
     if (itemText !== "Item " + code && itemText !== "Unknown") return itemText;
     return `code "${code}"`;
@@ -1548,7 +1612,9 @@ function resolveNotBranch(desc, isNot) {
 
 function formatHumanOperand(tok, kind) {
     if (!tok) return '?';
-    if (tok.charAt(0) === 'W' || /^\d{2}$/.test(tok)) return tok;
+    if (tok === '$^') return '$^ (accumulator)';
+    if (isRegisterToken(tok)) return tok;
+    if (/^\d{2}$/.test(tok)) return tok;
     if (kind === 'sector' || kind === 'z' || kind === 'tile') return tok;
     const itemName = resolveItemName(tok);
     if (itemName && itemName !== 'Unknown' && itemName !== 'Item ' + tok) {
@@ -1578,7 +1644,10 @@ function decompilepunchcode(initialCode) {
         return;
     }
 
-    const editingQpc = currentTargetPath ? isPathInQDir(currentTargetPath) : false;
+    const editingQpcName = (currentTargetPath && isPathInQDir(currentTargetPath))
+        ? currentTargetPath.substring(currentTargetPath.lastIndexOf('/') + 1)
+        : null;
+    const MAX_QPC_DEPTH = 8;
 
     function bindHover(element, desc, startIdx, endIdx) {
         element.style.cursor = "pointer";
@@ -1674,7 +1743,10 @@ function decompilepunchcode(initialCode) {
     }
 
     function renderSequence(srcString, opts) {
-        const allowTags = !!(opts && opts.allowTags);
+        const tagDepth = (opts && typeof opts.tagDepth === 'number') ? opts.tagDepth : 0;
+        const tagStack = (opts && opts.tagStack)
+            ? opts.tagStack
+            : (editingQpcName ? [editingQpcName] : []);
         const mapIndices = !(opts && opts.fixedRange);
         const fixedStart = opts && opts.fixedRange ? opts.fixedRange[0] : null;
         const fixedEnd = opts && opts.fixedRange ? opts.fixedRange[1] : null;
@@ -1806,13 +1878,34 @@ function decompilepunchcode(initialCode) {
                     return tok;
                 }
                 if (tok === '##') {
-                    renderHalfText(param.tok, start, param.end, `Number: ${param.tok}`, '');
+                    renderHalfText(param.tok, start, param.end, `Number: ${param.tok}`, 'is-num');
+                } else if (isRegisterToken(param.tok)) {
+                    renderHalfText(param.tok, start, param.end, `Register: ${getRegisterDescription(param.tok)}`, 'is-reg');
+                } else if (param.tok.charAt(0) === REG_PREFIX) {
+                    renderHalfText(param.tok, start, param.end, `Invalid register "${param.tok}"`, 'is-unterminated');
+                } else if (param.tok === 'Za') {
+                    const desc = (kind === 'tile') ? 'Tile: Za (nothing)' : getCodeDescription('Za');
+                    renderHalfText(param.tok, start, param.end, desc, 'is-num');
                 } else if (kind === 'tile') {
                     renderSpriteBox(param.tok, driveTileDir, `Tile: ${param.tok}`, spanStart(start), spanEnd(param.end), false);
                 } else {
                     renderSpriteBox(param.tok, driveIconDir, (tok === '%%' ? 'Param: ' : 'Item: ') + getCodeDescription(param.tok), spanStart(start), spanEnd(param.end), false);
                 }
                 return formatHumanOperand(param.tok, kind);
+            }
+
+            if (isRegisterToken(tok)) {
+                renderHalfText(tok, start, end, `Register: ${getRegisterDescription(tok)}`, 'is-reg');
+                return formatHumanOperand(tok, kind);
+            }
+            if (tok.charAt(0) === REG_PREFIX) {
+                renderHalfText(tok, start, end, `Invalid register "${tok}"`, 'is-unterminated');
+                return tok;
+            }
+            if (tok === 'Za') {
+                const desc = (kind === 'tile') ? 'Tile: Za (nothing)' : getCodeDescription('Za');
+                renderHalfText(tok, start, end, desc, 'is-num');
+                return formatHumanOperand(tok, kind);
             }
 
             const s = spanStart(start);
@@ -1824,37 +1917,13 @@ function decompilepunchcode(initialCode) {
             }
 
             if (kind === 'sector') {
-                if (tok.charAt(0) === 'W') {
-                    renderSpriteBox(tok, driveIconDir, `Register: ${getCodeDescription(tok)}`, s, e, false);
-                } else {
-                    renderHalfText(tok, start, end, `Sector: ${tok}`, '');
-                }
+                renderHalfText(tok, start, end, `Sector: ${tok}`, '');
                 return tok;
             }
 
             if (kind === 'z') {
-                if (tok.charAt(0) === 'W') {
-                    renderSpriteBox(tok, driveIconDir, `Register: ${getCodeDescription(tok)}`, s, e, false);
-                } else {
-                    renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
-                }
+                renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
                 return tok;
-            }
-
-            if (kind === 'zOrItem') {
-                if (tok.charAt(0) === 'W') {
-                    renderSpriteBox(tok, driveIconDir, `Register: ${getCodeDescription(tok)}`, s, e, false);
-                } else if (/^\d{2}$/.test(tok)) {
-                    renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
-                } else {
-                    const known = resolveItemName(tok);
-                    if (known !== 'Unknown' && known !== 'Item ' + tok) {
-                        renderSpriteBox(tok, driveIconDir, `Target Item: ${known}`, s, e, false);
-                    } else {
-                        renderHalfText(tok, start, end, `Z-Location: ${tok}`, '');
-                    }
-                }
-                return formatHumanOperand(tok, kind);
             }
 
             if (/^\d{2}$/.test(tok) || /^\d/.test(tok)) {
@@ -1947,13 +2016,24 @@ function decompilepunchcode(initialCode) {
                         continue;
                     }
 
-                    if (!allowTags) {
-                        const nestedBadge = document.createElement('div');
-                        nestedBadge.className = 'punchcode-tag-badge punchcode-tag-missing';
-                        nestedBadge.textContent = `[${tagName}]`;
-                        bindHover(nestedBadge, `Nested tag "[${tagName}]" (UNIVAC expands tags single-pass only)`, spanStart(tagStart), spanEnd(tagEnd));
-                        targetEl.appendChild(nestedBadge);
-                        addHumanLine(blk, `[${tagName}] (nested tag)`, blk.indent, 'is-tag');
+                    if (tagStack.includes(tagName)) {
+                        const circBadge = document.createElement('div');
+                        circBadge.className = 'punchcode-tag-badge punchcode-tag-invalid';
+                        circBadge.textContent = `[${tagName}]`;
+                        bindHover(circBadge, `Circular QPC tag "[${tagName}]" (cannot reference itself)`, spanStart(tagStart), spanEnd(tagEnd));
+                        targetEl.appendChild(circBadge);
+                        addHumanLine(blk, `[!] circular macro [${tagName}]`, blk.indent, 'is-warn');
+                        ifnot = false;
+                        continue;
+                    }
+
+                    if (tagDepth >= MAX_QPC_DEPTH) {
+                        const depthBadge = document.createElement('div');
+                        depthBadge.className = 'punchcode-tag-badge punchcode-tag-missing';
+                        depthBadge.textContent = `[${tagName}]`;
+                        bindHover(depthBadge, `Max QPC macro depth (${MAX_QPC_DEPTH}) reached for "[${tagName}]"`, spanStart(tagStart), spanEnd(tagEnd));
+                        targetEl.appendChild(depthBadge);
+                        addHumanLine(blk, `[!] max macro depth (${MAX_QPC_DEPTH}) for [${tagName}]`, blk.indent, 'is-warn');
                         ifnot = false;
                         continue;
                     }
@@ -2019,6 +2099,12 @@ function decompilepunchcode(initialCode) {
                 } else if (word === '##') {
                     renderHalfText(param.tok, wordStart, param.end, `Number: ${param.tok}`, '');
                     addHumanLine(blk, `number ${param.tok}`);
+                } else if (isRegisterToken(param.tok)) {
+                    renderHalfText(param.tok, wordStart, param.end, `Register: ${getRegisterDescription(param.tok)}`, 'is-reg');
+                    addHumanLine(blk, `${word === '%%' ? 'param' : 'item'} ${formatHumanOperand(param.tok, 'item')}`);
+                } else if (param.tok.charAt(0) === REG_PREFIX) {
+                    renderHalfText(param.tok, wordStart, param.end, `Invalid register "${param.tok}"`, 'is-unterminated');
+                    addHumanLine(blk, `[!] invalid register "${param.tok}"`, blk.indent, 'is-warn');
                 } else {
                     renderSpriteBox(param.tok, driveIconDir, (word === '%%' ? 'Param: ' : 'Item: ') + getCodeDescription(param.tok), spanStart(wordStart), spanEnd(param.end), false);
                     addHumanLine(blk, `${word === '%%' ? 'param' : 'item'} ${formatHumanOperand(param.tok, 'item')}`);
@@ -2265,8 +2351,8 @@ function decompilepunchcode(initialCode) {
                     const a = renderOperand(readOperand2(), 'value');
                     const b = renderOperand(readOperand2(), 'value');
                     addHumanLine(blk, wasNot
-                        ? `subtract ${b} from ${a} ${b} (big math pull)`
-                        : `add ${b} to ${a} ${b} (big math push)`);
+                        ? `subtract ${b} from ${a} (big math pull)`
+                        : `add ${b} to ${a} (big math push)`);
                     break;
                 }
 
@@ -2275,7 +2361,7 @@ function decompilepunchcode(initialCode) {
                     ifnot = false;
                     const a = renderOperand(readOperand2(), 'value');
                     const b = renderOperand(readOperand2(), 'value');
-                    addHumanLine(blk, wasNot ? `if ${a} is greater than or equal to ${b}:` : `if ${a} is less than ${b}:`);
+                    addHumanLine(blk, wasNot ? `if ${a} is greater than ${b}:` : `if ${a} is less than ${b}:`);
                     blk.indent++;
                     break;
                 }
@@ -2308,7 +2394,7 @@ function decompilepunchcode(initialCode) {
                     const a = renderOperand(readOperand2(), 'value');
                     const b = renderOperand(readOperand2(), 'value');
                     addHumanLine(blk, wasNot
-                        ? `if ${a} is greater than or equal to ${b} (big math):`
+                        ? `if ${a} is greater than ${b} (big math):`
                         : `if ${a} is less than ${b} (big math):`);
                     blk.indent++;
                     break;
@@ -2327,8 +2413,17 @@ function decompilepunchcode(initialCode) {
                     renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
                     const sec = renderOperand(readOperand2(), 'sector');
-                    const dest = renderOperand(readOperand2(), 'zOrItem');
+                    const dest = renderOperand(readOperand2(), 'item');
                     addHumanLine(blk, wasNot ? `force teleport to ${sec} at ${dest}` : `teleport to ${sec} at ${dest}`);
+                    break;
+                }
+
+                case 'Vv': {
+                    renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
+                    ifnot = false;
+                    const sec = renderOperand(readOperand2(), 'sector');
+                    const z = renderOperand(readOperand2(), 'z');
+                    addHumanLine(blk, wasNot ? `force teleport to ${sec} at Z:${z}` : `teleport to ${sec} at Z:${z}`);
                     break;
                 }
 
@@ -2428,10 +2523,17 @@ function decompilepunchcode(initialCode) {
                         const tok = srcString.substring(col, col + iLen);
                         col += iLen;
                         invTokens.push(tok);
+
                         if (iLen < 2) {
                             renderHalfText(tok, iStart, col, `Incomplete inventory item "${tok}"`, 'is-unterminated');
+                        } else if (isRegisterToken(tok)) {
+                            renderHalfText(tok, iStart, col, `Register: ${getRegisterDescription(tok)}`, 'is-reg');
+                        } else if (tok.charAt(0) === REG_PREFIX) {
+                            renderHalfText(tok, iStart, col, `Invalid register "${tok}"`, 'is-unterminated');
+                        } else if (tok === 'Za') {
+                            renderHalfText(tok, iStart, col, getCodeDescription(tok), 'is-num');
                         } else if (/^\d{2}$/.test(tok) || /^\d/.test(tok)) {
-                            renderHalfText(tok, iStart, col, `Number: ${tok}`, '');
+                            renderHalfText(tok, iStart, col, `Number: ${tok}`, 'is-num');
                         } else {
                             renderSpriteBox(tok, driveIconDir, getCodeDescription(tok), spanStart(iStart), spanEnd(col), false);
                         }
@@ -2483,6 +2585,24 @@ function decompilepunchcode(initialCode) {
                 }
 
                 default: {
+                    if (isRegisterToken(word)) {
+                        renderHalfText(word, wordStart, col, `Register: ${getRegisterDescription(word)}`, 'is-reg');
+                        ifnot = false;
+                        addHumanLine(blk, getRegisterDescription(word));
+                        break;
+                    }
+                    if (word.charAt(0) === REG_PREFIX) {
+                        renderHalfText(word, wordStart, col, `Invalid register "${word}"`, 'is-unterminated');
+                        ifnot = false;
+                        addHumanLine(blk, `[!] invalid register "${word}"`, blk.indent, 'is-warn');
+                        break;
+                    }
+                    if (word === 'Za') {
+                        renderHalfText(word, wordStart, col, getCodeDescription(word), 'is-num');
+                        ifnot = false;
+                        addHumanLine(blk, getCodeDescription(word));
+                        break;
+                    }
                     renderSpriteBox(word, driveIconDir, opDesc, spanStart(opStart), spanEnd(opEnd), wasNot);
                     ifnot = false;
                     const resolved = getCodeDescription(word);
@@ -2500,7 +2620,10 @@ function decompilepunchcode(initialCode) {
         }
     }
 
-    renderSequence(initialCode, { allowTags: !editingQpc });
+    renderSequence(initialCode, {
+        tagDepth: 0,
+        tagStack: editingQpcName ? [editingQpcName] : []
+    });
 
     // Populate human-readable DOM lines for each block
     blocks.forEach((blk) => {

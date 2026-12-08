@@ -1,4 +1,3 @@
-
 //
 // ──── Qandyland Server v2 ────────────────────────────────────────────────────
 //
@@ -10,7 +9,7 @@ var sysopOffline = true;            // only serves files to localHost
 var sysopCardWidth = 160;           // "Front-and-back punch card" limit
 var sysopGfx = 'cylon-desktop.gfx'; // default .gfx file
 
-var IDLE_LOGOUT_MS = 60000;  // 1 minute without any ping removes disconnected player from /w/
+var IDLE_LOGOUT_MS = 120000; // 2 minutes without any ping removes disconnected player from /w/
 var IDLE_AFK_MS    = 60000;  // 1 minute without a non-RF command logs player off
 
 var ALLOWED_ORIGINS = new Set(
@@ -50,7 +49,6 @@ var crypto = require('crypto');
     if (!m || process.env[m[1]] !== undefined) return;
     process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
   });
-
 })();
 
 // ── CLI Arguments & Configuration ─────────────────────────────────────────────
@@ -85,6 +83,13 @@ var SESSION_COOKIE = 'q';
 
 var encodeZ = UNIVAC.encodeZ;
 var decodeZ = UNIVAC.decodeZ;
+
+var QANDY_SYM          = "0123456789_,-+=;'()[]@%{}^";
+var QANDY_SYM_ESC      = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
+var VALID_ITEM_ID_RE   = new RegExp('^[A-Z][a-z' + QANDY_SYM_ESC + ']$');
+var VALID_SECTOR_ID_RE = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$');
+var VALID_OBJ_FILE_RE  = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']{5}$');
+var VALID_EXITS_RE     = new RegExp('^[A-Za-z' + QANDY_SYM_ESC + ']+$');
 
 var playerIndex = new Map();
 
@@ -285,7 +290,6 @@ function calculateLineOfSight(driveName, centerSector) {
 
 var DEFAULT_PLAYER_ITEM = 'Sa';
 var DEFAULT_PLAYER_INV  = 'Za'.repeat(20);
-var IDLE_LOGOUT_MS      = 120000; // 2 minutes without a ping removes idle player from /w/
 
 var kickedSessions = new Map(); // session -> { msg, at }
 
@@ -437,7 +441,7 @@ function saveUserSnapshot(player, session, overrides) {
   var uPath = 'u/' + player.userKey;
   var gfxZBase = getDriveZBase(drive);
   var sp = getSpawnDefaults(drive, gfxZBase);
-  
+
   var existing = {};
   var exLoad = DOS.fileLoad(drive, '/', uPath, 'system');
   if (exLoad.success && exLoad.content) {
@@ -643,7 +647,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
     var afkOmegaOut = await removePlayerFromWorld(player, session);
     return respondRetro(stacker, (afkOmegaOut || '') + 'S^LO--LE24^S', null);
   }
-  
+
   if (!player) {
     player = {
       drive: drive,
@@ -664,7 +668,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       runtape("Va" + cleanAvatar + "--");
     }
   }
-  
+
   var avatarBeforeTape = player.avatar;
 
   let tape = "";
@@ -678,7 +682,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
   ) {
     runfile('w/' + player.map + '/b');
   }
-	
+
   var refresh = true;
   let column = 0;
 
@@ -854,7 +858,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         break;
       }
 
-      case 'ID':
+      case 'ID': {
         if (tape) { runtape(tape); tape = ""; }
         let itemId = plugs.slice(column, column + 2);
         let itemZ  = plugs.slice(column + 2, column + 4);
@@ -918,8 +922,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
           }
         }
         break;
+      }
 
-      case 'Xt':
+      case 'Xt': {
         if (tape) { runtape(tape); tape = ""; }
         let playerid = plugs.slice(column, column + 4);
         column = column + 4;
@@ -927,8 +932,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
         tape = 'Xt' + playerid;
         runtape(tape);
         break;
+      }
 
-      case 'Vl':
+      case 'Vl': {
         if (tape) { runtape(tape); tape = ""; }
         refresh = false;
 
@@ -1006,6 +1012,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
         output += "Vl" + player.map + zStr + pCSV + "|" + visibleSectorsStr + "|" + tsStr;
         break;
+      }
 
       case 'ST':
         skipPostTick = true;
@@ -1043,7 +1050,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         column = plugs.length;
         break;
 
-      case 'VA':
+      case 'VA': {
         if (tape) { runtape(tape); tape = ""; }
         let vaAvatar = "";
         let vaTermIdx = plugs.indexOf('--', column);
@@ -1062,6 +1069,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           if (player.userKey) saveUserSnapshot(player, session);
         }
         break;
+      }
 
       case 'LG': {
         if (tape) { runtape(tape); tape = ""; }
@@ -1075,9 +1083,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
           runtape("Xa" + DEFAULT_PLAYER_ITEM + DEFAULT_PLAYER_INV + "--");
         }
         var guestName = 'guest' + (player.pubId || '0000');
-        player.username = guestName;
-        player.userKey  = null;
-        player.lastSeen = Date.now();
+        player.username   = guestName;
+        player.userKey    = null;
         player.lastSeen   = Date.now();
         player.lastActive = player.lastSeen;
 
@@ -1240,19 +1247,18 @@ async function plugboard(req, stacker, plugs, drive, session) {
           DOS.fileSave(drive, '/', restoredPath, pContent, session, session);
           DOS.fileSave(drive, '/', 'p/' + newPubId, pSector + pZStr + pAvatar, session, session);
 
-          player.fullPath  = restoredPath;
-          player.map       = pSector;
-          player.z         = decodeZ(pZStr, gfxZBase);
-          player.item      = pId + newPubId;
-          player.avatar    = pAvatar;
-          player.pubId     = newPubId;
-          player.username  = exactName;
-          player.userKey   = userKey;
-          player.status    = rec.status || 'player';
-          player.created   = rec.created || nowTs;
-          player.lastLogin = nowTs;
-          player.server    = serverUrl;
-          player.lastSeen  = Date.now();
+          player.fullPath   = restoredPath;
+          player.map        = pSector;
+          player.z          = decodeZ(pZStr, gfxZBase);
+          player.item       = pId + newPubId;
+          player.avatar     = pAvatar;
+          player.pubId      = newPubId;
+          player.username   = exactName;
+          player.userKey    = userKey;
+          player.status     = rec.status || 'player';
+          player.created    = rec.created || nowTs;
+          player.lastLogin  = nowTs;
+          player.server     = serverUrl;
           player.lastSeen   = Date.now();
           player.lastActive = player.lastSeen;
 
@@ -1274,7 +1280,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
           output += "S^LI" + exactName + "--^S";
           runtape("Vi");
-          
+
         } finally {
           inFlightUsers.delete(lockKey);
         }
@@ -1307,7 +1313,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
         let userKey = uName.toLowerCase();
         let lockKey = drive + ':' + userKey;
-        let serverUrl = getRequestServerUrl(req);
         inFlightUsers.add(lockKey);
         try {
           let existsLocally = DOS.fileExists(drive, '/', 'u/' + userKey).exists;
@@ -1373,7 +1378,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
         } finally {
           inFlightUsers.delete(lockKey);
         }
-        break;
       }
 
       case 'LO': {
@@ -1438,7 +1442,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
       runfile('w/' + player.map + '/c');
     }
     if (DOS.fileExists(drive, '/', 'w/c').exists) runfile('w/c');
-
 
     let curZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
     if (player.chatPath && player.chatLoc !== (player.map + curZStr)) {
@@ -1511,7 +1514,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
 function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var player = session ? playerIndex.get(session) : null;
-  var VALID_ITEM_ID_RE = /^[A-Z][a-z0-9_()[\]{}^,:;+\-=%@]$/;
 
   function sendDev(ok, output, extra) {
     logRequest(req, 'GFX', drive, (player && player.username) || '-', session, { success: ok });
@@ -1596,15 +1598,6 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     var gt = parseInt(gtRes.content.trim(), 10);
     if (!isNaN(gt) && gt > 0) gridTall = gt;
   }
-  
-  // 4. Parse command
-  var trimmed = String(rawCmd || '').trim();
-  if (!trimmed) return sendDev(false, 'Error: [.4]Empty GFX command.[.]');
-
-  var spIdx  = trimmed.search(/\s/);
-  var sub    = (spIdx === -1 ? trimmed : trimmed.substring(0, spIdx)).toLowerCase();
-  var argStr = spIdx === -1 ? '' : trimmed.substring(spIdx + 1).trim();
-  var args   = argStr ? argStr.split(/\s+/) : [];
 
   var sector   = player.map || 'Bc';
   var maxTiles = gridWide * gridTall;
@@ -1614,10 +1607,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var zStr = encodeZ(curZ, gfxZBase);
 
   function isValidSectorId(sec) {
-    return /^[A-Z][A-Za-z0-9_()[\]{}^,:;+\-=%@]$/.test(sec);
-  }
-  function isReservedItemId(id) {
-    return id.charAt(0) === 'V' || id.charAt(0) === 'X' || (id >= 'Sa' && id < 'Ua');
+    return VALID_SECTOR_ID_RE.test(sec);
   }
 
   switch (sub) {
@@ -1661,7 +1651,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         sector: sector, z: curZ, zStr: zStr, tile: tileCode
       });
     }
-    
+
     case 'fill': {
       var fillArg = args[0] ? String(args[0]).trim() : '';
       if (!fillArg || fillArg.toLowerCase() === 'off' || fillArg.toLowerCase() === 'none') {
@@ -1675,7 +1665,6 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       player.fillTileCode = fillCode;
       return sendDev(true, '[.4]GFX Fill Mode ENGAGED: brush set to [' + fillCode + '][.]', { fill: fillCode });
     }
-
 
     case 'obj': {
       if (!DOS.dirExists(drive, 'w/' + sector)) {
@@ -1719,7 +1708,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         sector: sector, z: curZ, zStr: zStr, filename: itemFilename
       });
     }
-    
+
     case 'reset': {
       var sp = getSpawnDefaults(drive, gfxZBase);
       var targetSec = sp.sector;
@@ -1893,7 +1882,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         if (
           slashParts.length !== 2 ||
           !isValidSectorId(slashParts[0]) ||
-          !/^[A-Z][A-Za-z0-9_()[\]{}^,:;+\-=%@]{5}$/.test(slashParts[1])
+          !VALID_OBJ_FILE_RE.test(slashParts[1])
         ) {
           return sendDev(false, 'Usage: gfx code <2-char id | sector/filename> [punchcode|null]');
         }
@@ -1961,7 +1950,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         return sendDev(true, 'Exits for ' + sector + ': ' + ((eLoad.success && eLoad.content) ? eLoad.content : '(none)'));
       }
       var newExits = (args[0].toLowerCase() === 'none' || args[0] === '-') ? '' : args[0];
-      if (newExits && (newExits.length % 2 !== 0 || !/^[A-Za-z0-9_()[\]{}^,:;+\-=%@]+$/.test(newExits))) {
+      if (newExits && (newExits.length % 2 !== 0 || !VALID_EXITS_RE.test(newExits))) {
         return sendDev(false, 'Error: [.4]Exits must be concatenated 2-char sector IDs (or "none").[.]');
       }
       var eSave = DOS.fileSave(drive, '/', ePath, newExits, session, player.username);
@@ -2122,7 +2111,6 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
 
     case 'export': {
       var entries = [];
-      var nowTs = DOS.timestamp();
 
       driveObj.manifestMap.forEach(function (e, key) {
         if (!key || key === DOS.MANIFEST_KEY) return;
@@ -2584,10 +2572,6 @@ var server = http.createServer(function (req, res) {
         if (cachedProfile && cachedProfile.drive) {
           drive = cachedProfile.drive;
         }
-      }
-
-      if (drive) {
-        drive = DOS.resolveDriveName(drive) || drive;
       }
 
       if (drive) {
