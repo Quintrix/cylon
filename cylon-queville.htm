@@ -967,6 +967,11 @@ window.onload = async function() {
     await renderPreviewMap();
     await autoConnect();
 
+    window.addEventListener('pagehide', () => {
+        if (window.CylonGFX && typeof window.CylonGFX.unregisterRemoteDrive === 'function') {
+            window.CylonGFX.unregisterRemoteDrive();
+        }
+    });
 };
 
 // Handle popup <a href="gfx:..."> clicks forwarded from Cylon OS
@@ -1065,6 +1070,10 @@ function handleTileClick(z, clientX, clientY) {
                     action: () => window.CylonCommand('gfx fill off')
                 });
             }
+            menuItems.push({
+                label: 'Save Options',
+                action: () => showSaveOptionsMenu(clientX, clientY)
+            });
         }
     }
 
@@ -1098,6 +1107,88 @@ function handleTileClick(z, clientX, clientY) {
         }).join('<br>');
         pop(html, 'center');
     }
+}
+
+function getExportGfxFilename() {
+    let name = (window.gfxDrive || window.desktopDrive || 'cylon-queville.gfx').trim();
+    if (!/\.gfx$/i.test(name)) name += '.gfx';
+    return name;
+}
+
+function triggerBrowserDownload(filename, text) {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function showSaveOptionsMenu(clientX, clientY) {
+    const popMgr = window.parent && window.parent.CylonPopManager;
+    if (!popMgr || typeof popMgr.showContextMenu !== 'function') return;
+
+    const filename = getExportGfxFilename();
+    const items = [
+        {
+            label: 'Export gfx <file>',
+            action: async () => {
+                await window.CylonCommand(`gfx export ${filename} -y`);
+                const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+                if (!dos) return;
+                try {
+                    const content = await dos.load(filename);
+                    if (content) {
+                        triggerBrowserDownload(filename, content);
+                    }
+                } catch (e) {
+                    if (typeof print === 'function') print(`Download error: ${e.message || e}\n`);
+                }
+            }
+        },
+        {
+            label: 'Export gfx <c>',
+            action: async () => {
+                await window.CylonCommand(`gfx export ${filename} -y`);
+                const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+                if (!dos) return;
+                try {
+                    const content = await dos.load(filename);
+                    if (!content) return;
+                    const clip = (window.parent && window.parent.navigator && window.parent.navigator.clipboard)
+                        ? window.parent.navigator.clipboard
+                        : navigator.clipboard;
+                    let copied = false;
+                    if (clip && typeof clip.writeText === 'function') {
+                        try {
+                            await clip.writeText(content);
+                            copied = true;
+                        } catch (err) {
+                            copied = false;
+                        }
+                    }
+                    if (copied) {
+                        if (typeof print === 'function') print(`Copied ${filename} to clipboard.\n`);
+                    } else if (typeof window.popClipboard === 'function') {
+                        window.popClipboard(content, `Ready to copy ${filename} (${content.length} bytes)`);
+                    }
+                } catch (e) {
+                    if (typeof print === 'function') print(`Clipboard error: ${e.message || e}\n`);
+                }
+            }
+        },
+        {
+            label: 'Gfx Upstash',
+            action: async () => {
+                await window.CylonCommand('gfx upstash save');
+            }
+        }
+    ];
+
+    popMgr.showContextMenu({ clientX, clientY, view: window }, items);
 }
 
 function gfxClick(bytecode) {
@@ -1413,6 +1504,10 @@ window.serverdown = function(code) {
                 window.renderInventory();
             }
 
+            if (verb === 'LI' && window.CylonGFX && typeof window.CylonGFX.registerRemoteDrive === 'function') {
+                window.CylonGFX.registerRemoteDrive();
+            }
+
             activePopInputId = null;
             if (typeof setPopForce === 'function') setPopForce('hidden');
             if (typeof hpop === 'function') hpop();
@@ -1420,6 +1515,7 @@ window.serverdown = function(code) {
             if (typeof print === 'function') {
                 print(`Logged in as ${loggedInUser}.\n`);
             }
+
         } else if (verb === 'LO') {
             const endIdx = code.indexOf('--', col);
             col = endIdx < 0 ? code.length : endIdx + 2;

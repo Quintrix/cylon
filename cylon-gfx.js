@@ -621,6 +621,7 @@ window.CylonGFX = {
         this._loadedSector = null;
         this.lastRenderedItems = null;
         this.isLooking = false;
+        this.fillTileCode = null;
         if (this.lookCanvas) this.lookCanvas.style.display = 'none';
 
         window.gfxDrive = await this.resolveServerDrive(url, serverDriveHint || localDrive);
@@ -711,7 +712,27 @@ window.CylonGFX = {
         }
     },
 
+    registerRemoteDrive: function() {
+        let p = (window.parent && window.parent !== window) ? window.parent : window;
+        if (!p.CylonRemoteDrives) p.CylonRemoteDrives = {};
+        if (window.desktopDrive && window.remoteQandylandUrl && window.cylonGfxSession) {
+            p.CylonRemoteDrives[window.desktopDrive] = {
+                remoteUrl: window.remoteQandylandUrl,
+                remoteDrive: window.gfxDrive || window.desktopDrive,
+                session: window.cylonGfxSession
+            };
+        }
+    },
+
+    unregisterRemoteDrive: function() {
+        let p = (window.parent && window.parent !== window) ? window.parent : window;
+        if (p.CylonRemoteDrives && window.desktopDrive) {
+            delete p.CylonRemoteDrives[window.desktopDrive];
+        }
+    },
+
     resetSession: function() {
+        this.unregisterRemoteDrive();
         this.stopNetworkTick();
         window.cylonGfxSession = null;
         window.playerItem = "Za";
@@ -767,6 +788,8 @@ window.CylonGFX = {
                 col = (end !== -1) ? end + 2 : response.length;
                 if (sPlugs.indexOf('LO--') !== -1) {
                     this.resetSession();
+                } else if (sPlugs.startsWith('LI') && sPlugs.indexOf('--') !== -1) {
+                    this.registerRemoteDrive();
                 }
                 sPlugsBuffer += sPlugs;
             } else if (cmd === 'PI') {
@@ -1172,14 +1195,7 @@ window.CylonGFX = {
                 } else if (iId === 'Xz') {
                     let targetZ = this.decodeZ(param1, this.gfxZBase);
                     let tileCode = param2;
-                    this.updateTileDOM(targetZ, tileCode);
-                    if (this.mapTiles[sector]) {
-                        let idx = targetZ * 2;
-                        let m = this.mapTiles[sector];
-                        while (m.length < idx + 2) m += 'Ga';
-                        this.mapTiles[sector] = m.substring(0, idx) + tileCode + m.substring(idx + 2);
-                        this.terrainCache = null;
-                    }
+                    await this.applyTileToLocal(sector, targetZ, tileCode);
                 }
                 continue;
             }
@@ -1294,6 +1310,46 @@ window.CylonGFX = {
             this.showHeadPopup(document.getElementById('gfx-sys-cursor'), localVpOverlay);
         }
         this.syncChatBubbles(chatBubbles);        
+    },
+
+    applyTileToLocal: async function(sector, z, tileCode) {
+        if (!sector || isNaN(z) || z < 0 || !tileCode || tileCode.length < 2) return;
+        let drive = window.desktopDrive || this.currentPath.split(':')[0] || 'ram';
+        let dos = this.getDOS();
+
+        let m = this.mapTiles[sector];
+        if (!m && dos) {
+            m = await this.qdosLoadSafe(dos, `${drive}:/w/${sector}/m`) || '';
+            m = m.replace(/\s+/g, '');
+        }
+        m = m || '';
+
+        let idx = z * 2;
+        let expectedLen = Math.max(this.gridWide * this.gridTall * 2, idx + 2);
+        if (m.length < expectedLen) {
+            m += 'Za'.repeat(Math.ceil((expectedLen - m.length) / 2));
+        }
+
+        let currentCode = m.substring(idx, idx + 2);
+        if (currentCode === tileCode) {
+            this.updateTileDOM(z, tileCode);
+            return;
+        }
+
+        let updated = m.substring(0, idx) + tileCode + m.substring(idx + 2);
+        this.mapTiles[sector] = updated;
+        this.terrainCache = null;
+        this.updateTileDOM(z, tileCode);
+
+        if (dos) {
+            try {
+                let wDir = `${drive}:/w`;
+                let secDir = `${wDir}/${sector}`;
+                if (!(await dos.exists(wDir))) await dos.mkdir(wDir);
+                if (!(await dos.exists(secDir))) await dos.mkdir(secDir);
+                await dos.save(`${secDir}/m`, updated);
+            } catch (e) {}
+        }
     },
 
     // ========================================================================
@@ -1502,6 +1558,80 @@ window.CylonGFX = {
         }
     },
 
+    resolveRemoteConnection: function(driveHint) {
+        let cleanHint = driveHint ? String(driveHint).trim().replace(/:$/, '') : '';
+        let hintBase = cleanHint.replace(/\.gfx$/i, '');
+
+        if (window.remoteQandylandUrl && window.cylonGfxSession) {
+            let curLocal = window.desktopDrive || '';
+            let curRemote = (window.gfxDrive || '').replace(/\.gfx$/i, '');
+            if (!cleanHint || hintBase === curLocal || hintBase === curRemote) {
+                return {
+                    remoteUrl: window.remoteQandylandUrl,
+                    remoteDrive: window.gfxDrive || window.desktopDrive || '',
+                    session: window.cylonGfxSession,
+                    localDrive: curLocal,
+                    matchesSessionDrive: true
+                };
+            }
+        }
+
+        let p = (window.parent && window.parent !== window) ? window.parent : window;
+        let map = p.CylonRemoteDrives || {};
+
+        let lookup = (name) => {
+            if (!name) return null;
+            if (map[name]) return { key: name, entry: map[name] };
+            let stripped = name.replace(/\.gfx$/i, '');
+            if (map[stripped]) return { key: stripped, entry: map[stripped] };
+            for (let k of Object.keys(map)) {
+                let rd = (map[k].remoteDrive || '').replace(/\.gfx$/i, '');
+                if (k === stripped || rd === stripped) return { key: k, entry: map[k] };
+            }
+            return null;
+        };
+
+        let found = null;
+        if (cleanHint) {
+            found = lookup(cleanHint);
+        } else {
+            let dos = this.getDOS();
+            let pwd = (dos && typeof dos.pwd === 'function') ? dos.pwd() : '';
+            if (pwd && pwd !== '(no drive)' && pwd.indexOf(':') !== -1) {
+                found = lookup(pwd.substring(0, pwd.indexOf(':')));
+            }
+            if (!found) {
+                let keys = Object.keys(map);
+                if (keys.length === 1) {
+                    found = { key: keys[0], entry: map[keys[0]] };
+                }
+            }
+        }
+
+        if (found && found.entry) {
+            return {
+                remoteUrl: found.entry.remoteUrl,
+                remoteDrive: found.entry.remoteDrive || found.key,
+                session: found.entry.session,
+                localDrive: found.key,
+                matchesSessionDrive: true
+            };
+        }
+
+        // If user passed an explicit drive name while connected to a server, let the server resolve it
+        if (cleanHint && window.remoteQandylandUrl && window.cylonGfxSession) {
+            return {
+                remoteUrl: window.remoteQandylandUrl,
+                remoteDrive: window.gfxDrive || window.desktopDrive || '',
+                session: window.cylonGfxSession,
+                localDrive: window.desktopDrive || '',
+                matchesSessionDrive: false
+            };
+        }
+
+        return null;
+    },
+
     handleGfxCommand: async function(cmd, data) {
         let cmdStr = String(cmd || '').trim();
         let cmdLower = cmdStr.toLowerCase();
@@ -1655,15 +1785,7 @@ window.CylonGFX = {
                     let tArg = data ? data.trim() : '';
                     let res = await this.sendRemoteGfxCommand(tArg ? ('tile ' + tArg) : 'tile');
                     if (res && res.ok && tArg && res.sector && res.tile !== undefined && res.z !== undefined) {
-                        if (!this.mapTiles[res.sector]) {
-                            this.mapTiles[res.sector] = 'Za'.repeat(this.gridWide * this.gridTall);
-                        }
-                        let m = this.mapTiles[res.sector];
-                        let idx = res.z * 2;
-                        while (m.length < idx + 2) m += 'Za';
-                        this.mapTiles[res.sector] = m.substring(0, idx) + res.tile + m.substring(idx + 2);
-                        this.terrainCache = null;
-                        this.updateTileDOM(res.z, res.tile);
+                        await this.applyTileToLocal(res.sector, res.z, res.tile);
                     }
                     break;
                 }
@@ -1923,6 +2045,82 @@ window.CylonGFX = {
                     let msg = `Saved ${savedCount} file(s) to ${sectorDir}/`;
                     if (removedCount > 0) msg += ` (removed ${removedCount} stale file(s))`;
                     this.printTerminal(msg);
+                } catch (err) {
+                    this.printTerminal('Error: [.4]' + (err && err.message ? err.message : String(err)) + '[.]');
+                }
+                break;
+            }
+
+            case 'upstash': {
+                let tokens = dataStr.trim() ? dataStr.trim().split(/\s+/) : [];
+                let forceFlag = false;
+                let rest = [];
+                for (let t of tokens) {
+                    if (t === '-y' || t === '--yes' || t === '-f' || t === '--force') {
+                        forceFlag = true;
+                    } else {
+                        rest.push(t);
+                    }
+                }
+
+                let action = (rest[0] || '').toLowerCase();
+                let driveArg = rest[1] ? rest[1].replace(/:$/, '') : '';
+
+                if (action !== 'save' && action !== 'load' && action !== 'list') {
+                    this.printTerminal('Usage: gfx upstash <save|load|list> [drive]');
+                    break;
+                }
+
+                let conn = this.resolveRemoteConnection(driveArg);
+                if (!conn || !conn.remoteUrl || !conn.session) {
+                    this.printTerminal('Error: [.4]Not connected/logged in to a remote Qandyland server.[.]');
+                    break;
+                }
+
+                let cmdParts = ['upstash', action];
+                if (action === 'list') {
+                    if (driveArg) cmdParts.push(driveArg);
+                } else {
+                    // Only forward an explicit drive arg if targeting a different drive than the session's own drive
+                    if (driveArg && !conn.matchesSessionDrive) {
+                        cmdParts.push(driveArg);
+                    }
+                    if (action === 'load' && forceFlag) {
+                        cmdParts.push('-y');
+                    }
+                }
+
+                try {
+                    let dParam = conn.remoteDrive || '';
+                    if (dParam && !dParam.endsWith('.gfx')) dParam += '.gfx';
+
+                    let formData = new URLSearchParams();
+                    formData.append('c', 'GFX:' + cmdParts.join(' '));
+                    formData.append('d', dParam);
+                    formData.append('s', conn.session);
+
+                    let httpRes = await fetch(conn.remoteUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: formData.toString()
+                    });
+                    if (!httpRes.ok) throw new Error('Server error: ' + httpRes.status);
+
+                    let raw = await httpRes.text();
+                    let res;
+                    try { res = JSON.parse(raw); } catch (e) { this.printTerminal(raw); break; }
+
+                    if (res && res.output) {
+                        this.printTerminal(res.output);
+                    }
+
+                    // If an in-game load succeeded, clear cached sector/item view so next tick re-syncs
+                    if (action === 'load' && res && res.ok && !res.needsConfirm && window.remoteQandylandUrl) {
+                        this._loadedSector = null;
+                        this.lastRenderedItems = null;
+                        this.terrainCache = null;
+                        if (!this.isSyncing) await this.networkTick();
+                    }
                 } catch (err) {
                     this.printTerminal('Error: [.4]' + (err && err.message ? err.message : String(err)) + '[.]');
                 }
@@ -2763,7 +2961,7 @@ window.CylonGFX = {
                 window.gfxDo += cmd;
                 this.setCursorZ(targetZ);
                 if (this.fillTileCode) {
-                    this._afterTickQueue.push({ cmd: 'tile', data: this.fillTileCode });
+                    this._afterTickQueue.push({ cmd: 'tile', data: `${this.fillTileCode} ${targetZ}` });
                     if (!this.isSyncing) this.networkTick();
                 }
             } else {

@@ -87,6 +87,7 @@ var decodeZ = UNIVAC.decodeZ;
 var QANDY_SYM          = "0123456789_,-+=;'()[]@%{}^";
 var QANDY_SYM_ESC      = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
 var VALID_ITEM_ID_RE   = new RegExp('^[A-Z][a-z' + QANDY_SYM_ESC + ']$');
+var VALID_TILE_ID_RE   = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$');
 var VALID_SECTOR_ID_RE = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$');
 var VALID_OBJ_FILE_RE  = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']{5}$');
 var VALID_EXITS_RE     = new RegExp('^[A-Za-z' + QANDY_SYM_ESC + ']+$');
@@ -1512,7 +1513,18 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
 // ── DevTeam Remote GFX Map Editor (Independent of Plugboard) ──────────────────
 
-function handleGfxDevCommand(req, res, rawCmd, drive, session) {
+function isDevTeamMember(driveName, userKey) {
+  if (!driveName || !userKey || !DOS.dirExists(driveName, 'a')) return false;
+  var devLoad = DOS.fileLoad(driveName, '/', 'a/playerDevTeam', 'system');
+  if (!devLoad.success || !devLoad.content) return false;
+  var members = devLoad.content
+    .split(/\r?\n/)
+    .map(function (s) { return s.trim().toLowerCase(); })
+    .filter(Boolean);
+  return members.indexOf(String(userKey).toLowerCase()) !== -1;
+}
+
+async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var player = session ? playerIndex.get(session) : null;
 
   function sendDev(ok, output, extra) {
@@ -1542,11 +1554,13 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var args   = argStr ? argStr.split(/\s+/) : [];
 
   var isCodeRead = false;
-  if (sub === 'code') {
+  if (sub === 'code' || sub === 'file') {
     var preCodeMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
     if (preCodeMatch && preCodeMatch[2] === undefined) {
       isCodeRead = true;
     }
+  } else if (sub === 'qlist') {
+    isCodeRead = true;
   }
 
   // 2. Sysop authorization check for writes and all other dev commands
@@ -1555,18 +1569,7 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       return sendDev(false, 'Error: [.4]Drive ' + drive + ':/ is read-only (ROM mode).[.]');
     }
 
-    if (!DOS.dirExists(drive, 'a')) {
-      return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
-        reason: 'devteam_required'
-      });
-    }
-
-    var devLoad = DOS.fileLoad(drive, '/', 'a/playerDevTeam', 'system');
-    var devMembers = (devLoad.success && devLoad.content)
-      ? devLoad.content.split(/\r?\n/).map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean)
-      : [];
-
-    if (devMembers.indexOf(player.userKey) === -1) {
+    if (!isDevTeamMember(drive, player.userKey)) {
       return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
         reason: 'devteam_required'
       });
@@ -1611,45 +1614,85 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   }
 
   switch (sub) {
-    case 'tile': {
-      if (!DOS.dirExists(drive, 'w/' + sector)) {
-        return sendDev(false, 'Error: [.4]Sector "' + sector + '" does not exist.[.]');
+    case 'upstash': {
+      if (!upstashAdmin.isConfigured()) {
+        return sendDev(false, 'Error: [.4]Upstash is not configured on this server.[.]');
       }
-      var mPath = 'w/' + sector + '/m';
-      var mLoad = DOS.fileLoad(drive, '/', mPath, 'system');
-      var mData = (mLoad.success && mLoad.content) ? mLoad.content.replace(/\s+/g, '') : '';
-      while (mData.length < maxTiles * 2) mData += 'Za';
 
-      if (!args[0]) {
-        var curCode = mData.substring(curZ * 2, curZ * 2 + 2) || 'Za';
-        return sendDev(true, 'Tile at ' + sector + ' (' + zStr + ' / Z:' + curZ + ') is [' + curCode + ']', {
-          sector: sector, z: curZ, zStr: zStr, tile: curCode
+      var uFlags = {};
+      var uArgs = [];
+      for (var ui = 0; ui < args.length; ui++) {
+        var ut = args[ui];
+        if (ut === '-y' || ut === '--yes' || ut === '-f' || ut === '--force') {
+          uFlags.yes = true;
+        } else {
+          uArgs.push(ut);
+        }
+      }
+
+      var uAction = (uArgs[0] || '').toLowerCase();
+      if (!uAction) {
+        return sendDev(false, 'Usage: gfx upstash <save|load|list> [drive]');
+      }
+
+      if (uAction === 'list') {
+        var lRes = await upstashAdmin.listGfx();
+        if (!lRes.ok) return sendDev(false, 'Error: [.4]' + lRes.error + '[.]');
+        var listNames = lRes.names;
+        if (uArgs[1]) {
+          var filterTerm = uArgs[1].replace(/:$/, '').toLowerCase();
+          listNames = listNames.filter(function (n) {
+            return n.toLowerCase().indexOf(filterTerm) !== -1;
+          });
+        }
+        if (!listNames.length) {
+          return sendDev(true, uArgs[1]
+            ? ('(no .gfx files matching "' + uArgs[1] + '" on Upstash)')
+            : '(no .gfx files saved on Upstash)', { names: [] });
+        }
+        return sendDev(true, 'Upstash .gfx files (' + listNames.length + '):\n  ' + listNames.join('\n  '), {
+          names: listNames
         });
       }
 
-      var tileCode = args[0];
-      if (!/^[A-Za-z0-9]{2}$/.test(tileCode)) {
-        return sendDev(false, 'Error: [.4]Tile code must be 2 alphanumeric characters.[.]');
+      var targetArg = uArgs[1] ? uArgs[1].replace(/:$/, '') : drive;
+
+      if (uAction === 'save') {
+        var resolvedSave = DOS.resolveDriveName(targetArg);
+        if (!resolvedSave) return sendDev(false, 'Error: [.4]Drive "' + targetArg + '" is not mounted.[.]');
+        if (resolvedSave !== drive && !isDevTeamMember(resolvedSave, player.userKey)) {
+          return sendDev(false, 'Error: [.4]DevTeam Access Needed on ' + resolvedSave + ':/[.]', { reason: 'devteam_required' });
+        }
+        var sRes = await upstashAdmin.saveGfx(resolvedSave);
+        if (!sRes.ok) return sendDev(false, 'Error: [.4]' + sRes.error + '[.]');
+        return sendDev(
+          true,
+          'Saved ' + sRes.drive + ':/ to Upstash (' + sRes.gfx + ', ' + sRes.count + ' entries, ' + DOS.formatSize(sRes.bytes) + ').',
+          { drive: sRes.drive, gfx: sRes.gfx, count: sRes.count, bytes: sRes.bytes }
+        );
       }
 
-      var idx = curZ * 2;
-      mData = mData.substring(0, idx) + tileCode + mData.substring(idx + 2);
-      var saveTile = DOS.fileSave(drive, '/', mPath, mData, session, player.username);
-      if (!saveTile.success) return sendDev(false, 'Error: [.4]' + saveTile.error + '[.]');
-
-      // Remove any temporary Xz marker at this coordinate so permanent edit isn't shadowed
-      var xzSearch = DOS.fileSearch(drive, 'w/' + sector + '/Xz' + zStr + '??');
-      if (xzSearch.success && xzSearch.results.length) {
-        xzSearch.results.forEach(function (r) {
-          if (r.name.length === ('w/' + sector + '/').length + 6) {
-            DOS.fileDelete(drive, '/', r.name, session);
-          }
+      if (uAction === 'load') {
+        var resolvedLoad = DOS.resolveDriveName(targetArg);
+        if (!resolvedLoad) return sendDev(false, 'Error: [.4]Drive "' + targetArg + '" is not mounted.[.]');
+        if (resolvedLoad !== drive && !isDevTeamMember(resolvedLoad, player.userKey)) {
+          return sendDev(false, 'Error: [.4]DevTeam Access Needed on ' + resolvedLoad + ':/[.]', { reason: 'devteam_required' });
+        }
+        if (!uFlags.yes) {
+          return sendDev(
+            true,
+            'This will overwrite ' + resolvedLoad + ':/ in server RAM from Upstash (preserving online players).\nRe-run to confirm: gfx upstash load ' + resolvedLoad + ' -y',
+            { needsConfirm: true }
+          );
+        }
+        var ldRes = await upstashAdmin.loadGfx(resolvedLoad);
+        if (!ldRes.ok) return sendDev(false, 'Error: [.4]' + ldRes.error + '[.]');
+        return sendDev(true, 'Loaded ' + ldRes.gfx + ' from Upstash into ' + ldRes.drive + ':/', {
+          drive: ldRes.drive, gfx: ldRes.gfx
         });
       }
 
-      return sendDev(true, 'Tile at ' + sector + ' (' + zStr + ') set to [' + tileCode + ']', {
-        sector: sector, z: curZ, zStr: zStr, tile: tileCode
-      });
+      return sendDev(false, 'Usage: gfx upstash <save|load|list> [drive]');
     }
 
     case 'fill': {
@@ -1659,34 +1702,70 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         return sendDev(true, '[.2]GFX Fill Mode DISABLED.[.]', { fill: null });
       }
       var fillCode = fillArg.substring(0, 2);
-      if (!/^[A-Za-z0-9]{2}$/.test(fillCode)) {
-        return sendDev(false, 'Error: [.4]Tile code must be 2 alphanumeric characters.[.]');
+      if (!VALID_TILE_ID_RE.test(fillCode)) {
+        return sendDev(false, 'Error: [.4]Invalid tile code "' + fillCode + '".[.]');
       }
       player.fillTileCode = fillCode;
       return sendDev(true, '[.4]GFX Fill Mode ENGAGED: brush set to [' + fillCode + '][.]', { fill: fillCode });
     }
 
-    case 'obj': {
+    case 'tile': {
       if (!DOS.dirExists(drive, 'w/' + sector)) {
         return sendDev(false, 'Error: [.4]Sector "' + sector + '" does not exist.[.]');
       }
-      var objMatch = argStr.match(/^(\S+)(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/);
-      if (!objMatch) return sendDev(false, 'Usage: gfx obj <2-char id> [2-char data] [punchcode]');
 
-      var objId   = objMatch[1];
-      var objData = objMatch[2] || 'Za';
-      var objCode = objMatch[3] || '';
+      var mPath = 'w/' + sector + '/m';
+      var mLoad = DOS.fileLoad(drive, '/', mPath, 'system');
+      var mContent = (mLoad.success && mLoad.content) ? mLoad.content.replace(/\s+/g, '') : '';
 
-      if (!VALID_ITEM_ID_RE.test(objId)) {
-        return sendDev(false, 'Error: [.4]Invalid object ID "' + objId + '".[.]');
+      // Read-only inspect: gfx tile
+      if (!args[0]) {
+        var curTile = mContent.substring(curZ * 2, curZ * 2 + 2) || 'Za';
+        return sendDev(true, 'Tile at ' + sector + ' Z:' + curZ + ' (' + zStr + ') = [' + curTile + ']', {
+          sector: sector, z: curZ, zStr: zStr, tile: curTile
+        });
       }
 
-      var objFilename = objId + zStr + objData;
-      var saveObj = DOS.fileSave(drive, '/', 'w/' + sector + '/' + objFilename, objCode, session, player.username);
-      if (!saveObj.success) return sendDev(false, 'Error: [.4]' + saveObj.error + '[.]');
+      var tileCode = args[0].substring(0, 2);
+      if (!VALID_TILE_ID_RE.test(tileCode)) {
+        return sendDev(false, 'Error: [.4]Invalid tile code "' + tileCode + '".[.]');
+      }
 
-      return sendDev(true, 'Saved object ' + sector + '/' + objFilename, {
-        sector: sector, z: curZ, zStr: zStr, filename: objFilename, code: objCode
+      var targetZ = curZ;
+      var targetZStr = zStr;
+      if (args[1] !== undefined) {
+        targetZ = /^\d+$/.test(args[1]) ? parseInt(args[1], 10) : decodeZ(args[1], gfxZBase);
+        if (isNaN(targetZ) || targetZ < 0 || targetZ >= maxTiles) {
+          return sendDev(false, 'Error: [.4]Z out of bounds (0..' + (maxTiles - 1) + ').[.]');
+        }
+        targetZStr = encodeZ(targetZ, gfxZBase);
+      }
+
+      var charIdx = targetZ * 2;
+      var expectedLen = Math.max(maxTiles * 2, charIdx + 2);
+      if (mContent.length < expectedLen) {
+        mContent += 'Za'.repeat(Math.ceil((expectedLen - mContent.length) / 2));
+      }
+      mContent = mContent.substring(0, charIdx) + tileCode + mContent.substring(charIdx + 2);
+
+      var mSave = DOS.fileSave(drive, '/', mPath, mContent, session, player.username);
+      if (!mSave.success) return sendDev(false, 'Error: [.4]' + mSave.error + '[.]');
+
+      // Broadcast live tile update via expiring Xz marker so all clients sync their DOM + local RAM
+      var xzPrefix = 'w/' + sector + '/';
+      var xzMatches = DOS.fileSearch(drive, xzPrefix + 'Xz' + targetZStr + '??');
+      if (xzMatches.success && xzMatches.results.length) {
+        for (var xi = 0; xi < xzMatches.results.length; xi++) {
+          var xFull = xzMatches.results[xi].name;
+          if (xFull.indexOf(xzPrefix) === 0 && xFull.length === xzPrefix.length + 6) {
+            DOS.fileDelete(drive, '/', xFull, session);
+          }
+        }
+      }
+      DOS.fileSave(drive, '/', xzPrefix + 'Xz' + targetZStr + tileCode, '', session, player.username, 'X' + DOS.futureTimestamp(1));
+
+      return sendDev(true, 'Tile ' + sector + ' Z:' + targetZ + ' (' + targetZStr + ') set to [' + tileCode + ']', {
+        sector: sector, z: targetZ, zStr: targetZStr, tile: tileCode
       });
     }
 
@@ -1940,6 +2019,98 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       });
     }
 
+    case 'qlist': {
+      var qTags = {};
+      if (DOS.dirExists(drive, 'q')) {
+        var qListRes = DOS.fileList(drive, 'q/', null, session);
+        if (qListRes.success && qListRes.listing) {
+          var qNames = qListRes.listing.trim().split(/\s+/);
+          for (var qi = 0; qi < qNames.length; qi++) {
+            var qName = qNames[qi];
+            if (!/^[a-z0-9]{3,}$/.test(qName)) continue;
+            var qLoad = DOS.fileLoad(drive, '/', 'q/' + qName, session);
+            if (qLoad.success) {
+              qTags[qName] = qLoad.content == null ? '' : String(qLoad.content);
+            }
+          }
+        }
+      }
+      return sendDev(true, 'Loaded ' + Object.keys(qTags).length + ' QPC tag(s).', {
+        tags: qTags
+      });
+    }
+
+    case 'file': {
+      var fileMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+      if (!fileMatch) {
+        return sendDev(false, 'Usage: gfx file <w/...|q/...> [content|null]');
+      }
+
+      var rawSpec = String(fileMatch[1] || '').replace(/^\/+/, '');
+      var newContent = fileMatch[2];
+
+      if (!rawSpec || rawSpec.indexOf('..') !== -1 || rawSpec.indexOf('\\') !== -1 || rawSpec.indexOf(':') !== -1) {
+        return sendDev(false, 'Error: [.4]Invalid file path "' + rawSpec + '".[.]');
+      }
+
+      var fParts = rawSpec.split('/');
+      var parsedPath = null;
+
+      if (fParts.length === 2 && fParts[0] === 'q' && /^[a-z0-9]{3,}$/.test(fParts[1])) {
+        parsedPath = { kind: 'q', path: 'q/' + fParts[1], tag: fParts[1] };
+      } else if (fParts.length === 2 && fParts[0] === 'w' && /^[abcfzt]$/.test(fParts[1])) {
+        parsedPath = { kind: 'world-hook', path: 'w/' + fParts[1] };
+      } else if (fParts.length === 3 && fParts[0] === 'w' && VALID_SECTOR_ID_RE.test(fParts[1])) {
+        var fn = fParts[2];
+        if (/^[abczem]$/.test(fn)) {
+          parsedPath = { kind: 'sector-file', sector: fParts[1], filename: fn, path: 'w/' + fParts[1] + '/' + fn };
+        } else if (VALID_OBJ_FILE_RE.test(fn) && !/^[VX]/.test(fn)) {
+          parsedPath = { kind: 'sector-obj', sector: fParts[1], filename: fn, path: 'w/' + fParts[1] + '/' + fn };
+        }
+      }
+
+      if (!parsedPath) {
+        return sendDev(false, 'Error: [.4]Path "' + rawSpec + '" is not an editable world or QPC file.[.]');
+      }
+
+      // Read
+      if (newContent === undefined) {
+        if (!DOS.fileExists(drive, '/', parsedPath.path).exists) {
+          return sendDev(false, 'Error: [.4]File "' + parsedPath.path + '" not found on server.[.]', { notFound: true });
+        }
+        var rfLoad = DOS.fileLoad(drive, '/', parsedPath.path, session);
+        var rfCode = (rfLoad.success && rfLoad.content != null) ? String(rfLoad.content) : '';
+        return sendDev(true, parsedPath.path + ' = ' + rfCode, {
+          path: parsedPath.path,
+          code: rfCode
+        });
+      }
+
+      // Write
+      if (parsedPath.kind === 'q') {
+        if (!DOS.dirExists(drive, 'q')) {
+          var mkQ = DOS.dirMake(drive, '/', 'q', session);
+          if (!mkQ.success) return sendDev(false, 'Error: [.4]' + mkQ.error + '[.]');
+        }
+      } else if (parsedPath.kind === 'sector-file' || parsedPath.kind === 'sector-obj') {
+        if (!DOS.dirExists(drive, 'w/' + parsedPath.sector)) {
+          return sendDev(false, 'Error: [.4]Sector "' + parsedPath.sector + '" does not exist.[.]');
+        }
+      }
+
+      if (newContent === 'null') {
+        newContent = '';
+      }
+
+      var wfSave = DOS.fileSave(drive, '/', parsedPath.path, newContent, session, player.username);
+      if (!wfSave.success) return sendDev(false, 'Error: [.4]' + wfSave.error + '[.]');
+
+      return sendDev(true, 'Saved ' + parsedPath.path + ' to server RAM drive.', {
+        path: parsedPath.path,
+        code: newContent
+      });
+    }
+
     case 'exits': {
       if (!DOS.dirExists(drive, 'w/' + sector)) {
         return sendDev(false, 'Error: [.4]Sector "' + sector + '" does not exist.[.]');
@@ -2110,47 +2281,14 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     }
 
     case 'export': {
-      var entries = [];
-
-      driveObj.manifestMap.forEach(function (e, key) {
-        if (!key || key === DOS.MANIFEST_KEY) return;
-
-        var isDir = key.charAt(0) === '<';
-        var pathName = isDir ? key.substring(1, key.length - 1) : key;
-
-        var content = '';
-        if (!isDir) {
-          var fLoad = DOS.fileLoad(drive, '/', key, 'system');
-          if (!fLoad.success) return;
-          content = fLoad.content == null ? '' : String(fLoad.content);
-        }
-
-        entries.push({
-          name: pathName,
-          type: isDir ? 'directory' : 'file',
-          content: content,
-          size: e.size,
-          timestamp: e.timestamp,
-          owner: e.owner,
-          session: e.session,
-          readOnly: pathName.endsWith('!')
-        });
-      });
-
-      entries.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
-
-      var archiveJson = JSON.stringify({
-        format: DOS.ARCHIVE_FORMAT,
-        version: DOS.ARCHIVE_VERSION,
-        drive: drive,
-        created: new Date().toISOString(),
-        entries: entries
-      }, null, 2);
-
-      return sendDev(true, 'Exported ' + entries.length + ' entries from ' + drive + ':/', {
-        drive: drive,
-        count: entries.length,
-        archive: archiveJson
+      var cleanExp = buildCleanGfxArchive(drive);
+      if (!cleanExp.ok) {
+        return sendDev(false, 'Error: [.4]' + cleanExp.error + '[.]');
+      }
+      return sendDev(true, 'Exported ' + cleanExp.count + ' entries from ' + cleanExp.drive + ':/', {
+        drive: cleanExp.drive,
+        count: cleanExp.count,
+        archive: cleanExp.json
       });
     }
 
@@ -2163,6 +2301,9 @@ function handleGfxDevCommand(req, res, rawCmd, drive, session) {
 
 var UPSTASH_URL   = process.env.UPSTASH_REDIS_REST_URL || '';
 var UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+
+// Published .gfx snapshots served to clients until DevTeam saves/loads a new copy
+var publishedGfxSnapshots = new Map();
 
 function getUpstashGfxNamespace(drive) {
   if (!UPSTASH_URL || !UPSTASH_TOKEN) return null;
@@ -2191,6 +2332,245 @@ function getUpstashUserKey(drive, userKey) {
   var gfx = getUpstashGfxNamespace(drive);
   if (!gfx) return null;
   return 'qandy:u:' + gfx + ':' + String(userKey).toLowerCase();
+}
+
+function getUpstashGfxKey(gfxNamespace) {
+  if (!gfxNamespace) return null;
+  return 'qandy:g:' + String(gfxNamespace);
+}
+
+function isRuntimeWorldEntry(key, entry) {
+  if (!key || key === DOS.MANIFEST_KEY) return true;
+  var isDir = key.charAt(0) === '<';
+  var pathName = isDir ? key.substring(1, key.length - 1) : key;
+  if (!pathName) return true;
+
+  if (isDir) {
+    return pathName === 'b' || pathName.indexOf('b/') === 0;
+  }
+
+  // Player accounts, online pointers, chat bubbles
+  if (pathName.indexOf('u/') === 0 || pathName.indexOf('p/') === 0 || pathName.indexOf('b/') === 0) {
+    return true;
+  }
+
+  // Expiring runtime items/markers
+  if (entry && entry.timestamp && entry.timestamp.charAt(0) === 'X') {
+    return true;
+  }
+
+  var parts = pathName.split('/');
+  if (parts[0] === 'w') {
+    // Team explored-sector caches (w/Sa .. w/Sd)
+    if (parts.length === 2 && /^S[a-d]$/.test(parts[1])) {
+      return true;
+    }
+    if (parts.length === 3) {
+      var fname = parts[2];
+      // Online player files (8+ chars)
+      if (fname.length >= 8) return true;
+      // Runtime UNIVAC markers (Vx, Vy, Xz, Xt, Vb)
+      if ((fname.length === 4 || fname.length === 6) && (fname.charAt(0) === 'V' || fname.charAt(0) === 'X')) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function buildCleanGfxArchive(driveName) {
+  var resolved = DOS.resolveDriveName(driveName);
+  var driveObj = resolved ? DOS.getDrive(resolved) : null;
+  if (!driveObj) return { ok: false, error: 'drive not found: ' + driveName };
+
+  var entries = [];
+  driveObj.manifestMap.forEach(function (e, key) {
+    if (isRuntimeWorldEntry(key, e)) return;
+
+    var isDir = key.charAt(0) === '<';
+    var pathName = isDir ? key.substring(1, key.length - 1) : key;
+    var content = '';
+    if (!isDir) {
+      var fLoad = DOS.fileLoad(resolved, '/', key, 'system');
+      if (!fLoad.success) return;
+      content = fLoad.content == null ? '' : String(fLoad.content);
+    }
+
+    entries.push({
+      name: pathName,
+      type: isDir ? 'directory' : 'file',
+      content: content,
+      size: e.size,
+      timestamp: e.timestamp,
+      owner: e.owner,
+      session: e.session,
+      readOnly: pathName.endsWith('!')
+    });
+  });
+
+  entries.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+
+  var header = JSON.stringify({
+    format: DOS.ARCHIVE_FORMAT,
+    version: DOS.ARCHIVE_VERSION,
+    drive: resolved,
+    created: new Date().toISOString()
+  });
+  var entryLines = entries.map(function (e) { return JSON.stringify(e); });
+  var json = header.slice(0, -1) + ',"entries":[\n' + entryLines.join(',\n') + '\n]}';
+
+  return { ok: true, drive: resolved, count: entries.length, json: json };
+}
+
+function isLivePlayerWorldFile(key) {
+  if (!key || key.charAt(0) === '<') return false;
+  if (key.indexOf('p/') === 0 || key.indexOf('b/') === 0 || key.indexOf('u/') === 0) return true;
+  var parts = key.split('/');
+  if (parts.length === 3 && parts[0] === 'w' && parts[2].length >= 8) return true;
+  if (parts.length === 2 && parts[0] === 'w' && /^S[a-d]$/.test(parts[1])) return true;
+  return false;
+}
+
+function loadGfxArchiveIntoRam(driveName, rawText, opts) {
+  opts = opts || {};
+  var resolved = DOS.resolveDriveName(driveName);
+  var driveObj = resolved ? DOS.getDrive(resolved) : null;
+  if (!driveObj) return { ok: false, error: 'drive not found: ' + driveName };
+  if (driveObj.readOnly) return { ok: false, error: 'drive is read-only: ' + resolved };
+
+  var parsed;
+  try {
+    parsed = typeof rawText === 'string' ? JSON.parse(rawText) : rawText;
+  } catch (e) {
+    return { ok: false, error: 'Invalid .gfx JSON in Upstash' };
+  }
+  if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.entries) && !parsed.files)) {
+    return { ok: false, error: 'Invalid .gfx archive structure in Upstash' };
+  }
+
+  var preserved = [];
+  if (opts.preservePlayers) {
+    driveObj.manifestMap.forEach(function (e, key) {
+      if (!isLivePlayerWorldFile(key)) return;
+      var loaded = DOS.fileLoad(resolved, '/', key, 'system');
+      if (!loaded.success) return;
+      preserved.push({
+        path: key,
+        content: loaded.content == null ? '' : String(loaded.content),
+        timestamp: e.timestamp,
+        owner: e.owner || 'system',
+        session: e.session || 'system'
+      });
+    });
+  }
+
+  var impRes = DOS.importDriveData(resolved, parsed, 'system', { mode: 'replace' });
+  if (!impRes.success) return { ok: false, error: impRes.error };
+
+  if (preserved.length > 0) {
+    var ensureDir = function (dirPath) {
+      var parts = dirPath.split('/');
+      var cur = '';
+      for (var i = 0; i < parts.length; i++) {
+        cur = cur ? (cur + '/' + parts[i]) : parts[i];
+        if (!DOS.dirExists(resolved, cur)) {
+          DOS.dirMake(resolved, '/', cur, 'system');
+        }
+      }
+    };
+
+    for (var pi = 0; pi < preserved.length; pi++) {
+      var pf = preserved[pi];
+      var lastSlash = pf.path.lastIndexOf('/');
+      if (lastSlash > 0) {
+        ensureDir(pf.path.substring(0, lastSlash));
+      }
+      DOS.fileSave(resolved, '/', pf.path, pf.content, pf.session, pf.owner, pf.timestamp);
+    }
+  }
+
+  var snapshotStr = typeof rawText === 'string' ? rawText : JSON.stringify(parsed);
+  var gfxNs = getUpstashGfxNamespace(resolved) || path.basename((driveObj.source || (resolved + '.gfx')).split(/[?#]/)[0]);
+  publishedGfxSnapshots.set(resolved, {
+    gfx: gfxNs,
+    sourceBase: path.basename((driveObj.source || '').split(/[?#]/)[0]),
+    json: snapshotStr
+  });
+
+  return { ok: true, result: impRes.result, preservedCount: preserved.length };
+}
+
+function findPublishedSnapshotForRequest(basename) {
+  if (!basename) return null;
+  var want = String(basename).toLowerCase();
+  for (var entry of publishedGfxSnapshots.entries()) {
+    var driveName = entry[0];
+    var snap = entry[1];
+    if (!snap || !snap.json) continue;
+    if (
+      (snap.gfx && snap.gfx.toLowerCase() === want) ||
+      (snap.sourceBase && snap.sourceBase.toLowerCase() === want) ||
+      ((driveName + '.gfx').toLowerCase() === want)
+    ) {
+      return snap.json;
+    }
+  }
+  return null;
+}
+
+async function initUpstashGfxDrives() {
+  var mounted = DOS.mounts();
+  for (var i = 0; i < mounted.length; i++) {
+    var m = mounted[i];
+    var driveName = m.name;
+    var driveObj = DOS.getDrive(driveName);
+    if (!driveObj) continue;
+
+    var srcClean = String(m.source || '').split(/[?#]/)[0];
+    var srcBase = path.basename(srcClean);
+    var isGfxDrive = /\.gfx$/i.test(srcBase) || DOS.dirExists(driveName, 'w');
+    if (!isGfxDrive) continue;
+
+    // Seed published snapshot with the original file loaded from disk
+    var initialJson = null;
+    if (srcBase && !/^https?:\/\//i.test(srcClean) && srcClean.indexOf(':') === -1) {
+      var diskPath = path.resolve(process.cwd(), srcClean);
+      if (fs.existsSync(diskPath)) {
+        try { initialJson = fs.readFileSync(diskPath, 'utf8'); } catch (e) {}
+      }
+    }
+    if (!initialJson) {
+      var built = buildCleanGfxArchive(driveName);
+      if (built.ok) initialJson = built.json;
+    }
+
+    var gfxNs = getUpstashGfxNamespace(driveName);
+    if (initialJson) {
+      publishedGfxSnapshots.set(driveName, {
+        gfx: gfxNs || srcBase || (driveName + '.gfx'),
+        sourceBase: srcBase,
+        json: initialJson
+      });
+    }
+
+    if (!gfxNs) continue;
+
+    var key = getUpstashGfxKey(gfxNs);
+    var res = await upstashCmd(['GET', key]);
+    if (res.ok && typeof res.result === 'string' && res.result.trim().charAt(0) === '{') {
+      var loadRes = loadGfxArchiveIntoRam(driveName, res.result, { preservePlayers: true });
+      if (loadRes.ok) {
+        console.log('  Loaded ' + driveName + ':/ from Upstash (' + key + ')');
+      } else {
+        console.warn('  Warning: Upstash archive for ' + driveName + ' invalid (' + loadRes.error + '); using disk copy.');
+      }
+    } else if (!res.ok) {
+      console.warn('  Warning: Could not reach Upstash for ' + key + ' (' + res.error + '); using disk copy.');
+    } else {
+      console.log('  Upstash has no saved ' + key + '; using local ' + (srcBase || driveName) + '.');
+    }
+  }
 }
 
 function upstashCmd(args) {
@@ -2480,6 +2860,139 @@ var upstashAdmin = {
       return { ok: false, error: 'Player "' + username + '" not found in Upstash.' };
     }
     return { ok: true, username: userKey, kicked: !!active };
+  },
+
+  listGfx: async function () {
+    var prefix = 'qandy:g:';
+    var cursor = '0';
+    var seen = Object.create(null);
+    var names = [];
+
+    do {
+      var res = await upstashCmd(['SCAN', cursor, 'MATCH', prefix + '*', 'COUNT', 100]);
+      if (!res.ok) return { ok: false, error: res.error || 'Upstash SCAN failed' };
+      if (!Array.isArray(res.result) || res.result.length < 2) break;
+      cursor = String(res.result[0]);
+      var keys = Array.isArray(res.result[1]) ? res.result[1] : [];
+      for (var i = 0; i < keys.length; i++) {
+        var k = String(keys[i]);
+        if (k.indexOf(prefix) === 0) {
+          var name = k.substring(prefix.length);
+          if (name && !seen[name]) {
+            seen[name] = true;
+            names.push(name);
+          }
+        }
+      }
+    } while (cursor !== '0');
+
+    names.sort();
+    return { ok: true, names: names };
+  },
+
+  saveGfx: async function (drive) {
+    var resolved = DOS.resolveDriveName(drive);
+    if (!resolved) return { ok: false, error: 'Drive "' + drive + '" is not mounted.' };
+
+    var driveObj = DOS.getDrive(resolved);
+    if (driveObj && driveObj.readOnly) {
+      return { ok: false, error: 'Drive ' + resolved + ':/ is read-only (ROM mode).' };
+    }
+
+    var gfx = getUpstashGfxNamespace(resolved);
+    if (!gfx) {
+      return { ok: false, error: 'Upstash is not enabled on ' + resolved + ':/ (missing or disabled a/gfxUpstash).' };
+    }
+
+    var built = buildCleanGfxArchive(resolved);
+    if (!built.ok) return { ok: false, error: built.error };
+
+    var key = getUpstashGfxKey(gfx);
+    var res = await upstashCmd(['SET', key, built.json]);
+    if (!res.ok || res.result !== 'OK') {
+      return { ok: false, error: res.error || 'Upstash SET failed' };
+    }
+
+    publishedGfxSnapshots.set(resolved, {
+      gfx: gfx,
+      sourceBase: path.basename((driveObj.source || '').split(/[?#]/)[0]),
+      json: built.json
+    });
+
+    return {
+      ok: true,
+      drive: resolved,
+      gfx: gfx,
+      count: built.count,
+      bytes: DOS.utf8len(built.json)
+    };
+  },
+
+  loadGfx: async function (drive) {
+    var resolved = DOS.resolveDriveName(drive);
+    if (!resolved) return { ok: false, error: 'Drive "' + drive + '" is not mounted.' };
+
+    var driveObj = DOS.getDrive(resolved);
+    if (driveObj && driveObj.readOnly) {
+      return { ok: false, error: 'Drive ' + resolved + ':/ is read-only (ROM mode).' };
+    }
+
+    var gfx = getUpstashGfxNamespace(resolved);
+    if (!gfx) {
+      return { ok: false, error: 'Upstash is not enabled on ' + resolved + ':/ (missing or disabled a/gfxUpstash).' };
+    }
+
+    var key = getUpstashGfxKey(gfx);
+    var res = await upstashCmd(['GET', key]);
+    if (!res.ok) return { ok: false, error: res.error || 'Upstash GET failed' };
+    if (typeof res.result !== 'string' || !res.result) {
+      return { ok: false, error: 'Archive "' + gfx + '" not found in Upstash.' };
+    }
+
+    var loadRes = loadGfxArchiveIntoRam(resolved, res.result, { preservePlayers: true });
+    if (!loadRes.ok) return { ok: false, error: loadRes.error };
+
+    return {
+      ok: true,
+      drive: resolved,
+      gfx: gfx,
+      result: loadRes.result,
+      preservedCount: loadRes.preservedCount
+    };
+  },
+
+  delGfx: async function (target) {
+    var raw = String(target || '').trim().replace(/:$/, '');
+    if (!raw) return { ok: false, error: 'Drive or .gfx filename required.' };
+
+    var candidates = [];
+    var resolved = DOS.resolveDriveName(raw);
+    if (resolved) {
+      var ns = getUpstashGfxNamespace(resolved);
+      if (ns) candidates.push(ns);
+      var dObj = DOS.getDrive(resolved);
+      if (dObj && dObj.source) {
+        var sb = path.basename(String(dObj.source).split(/[?#]/)[0]);
+        if (/\.gfx$/i.test(sb) && candidates.indexOf(sb) === -1) candidates.push(sb);
+      }
+    }
+
+    if (candidates.indexOf(raw) === -1) candidates.push(raw);
+    if (!/\.gfx$/i.test(raw)) {
+      if (candidates.indexOf(raw + '.gfx') === -1) candidates.push(raw + '.gfx');
+      if (candidates.indexOf('cylon-' + raw + '.gfx') === -1) candidates.push('cylon-' + raw + '.gfx');
+    }
+
+    for (var i = 0; i < candidates.length; i++) {
+      var gfxName = candidates[i];
+      var delRes = await upstashCmd(['DEL', getUpstashGfxKey(gfxName)]);
+      if (!delRes.ok) return { ok: false, error: delRes.error || 'Upstash DEL failed' };
+      if (delRes.result) {
+        return { ok: true, gfx: gfxName };
+      }
+    }
+
+    return { ok: false, error: 'Archive "' + raw + '" not found in Upstash.' };
   }
 };
 
@@ -2579,7 +3092,7 @@ var server = http.createServer(function (req, res) {
       }
 
       if (typeof command === 'string' && command.indexOf('GFX:') === 0) {
-        return handleGfxDevCommand(req, res, command.slice(4), drive, session);
+        return await handleGfxDevCommand(req, res, command.slice(4), drive, session);
       }
 
       await plugboard(req, res, command, drive, session);
@@ -2604,6 +3117,20 @@ var server = http.createServer(function (req, res) {
 
   var pathname = path.posix.normalize(decodedPath);
   if (pathname === '/') pathname = '/index.htm';
+
+  // Serve published .gfx snapshots for mounted Upstash-enabled drives instead of stale disk copies
+  if (/^\/[^/]+\.gfx$/i.test(pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
+    var reqBase = path.posix.basename(pathname);
+    var publishedJson = findPublishedSnapshotForRequest(reqBase);
+    if (publishedJson !== null) {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end(req.method === 'HEAD' ? '' : publishedJson);
+    }
+  }
 
   var realBase = fs.realpathSync(__dirname);
   var filePath = path.join(realBase, pathname);
@@ -2725,29 +3252,11 @@ async function _proceedWithStartup() {
       }
     }
   }
-
-  // 3. Default startup drives if no config/CLI mounts were provided
-  // if (!usedConfig) {
-  //   var driveList = ['cylon-capflag.gfx', 'cylon-desktop.gfx', 'cylon-queville.gfx'];
-  //   for (var i = 0; i < driveList.length; i++) {
-  //     var file = driveList[i];
-  //     var filepath = path.resolve(process.cwd(), file);
-  //     if (!fs.existsSync(filepath)) {
-  //       console.warn('  Warning: File ' + file + ' not found on disk.');
-  //       continue;
-  //     }
-  //     try {
-  //       var mountedName = await DOS.mount(file, null, { type: 'ram' });
-  //       console.log('  ✓ Mounted ' + mountedName + ':/ from ' + file);
-  //     } catch (e) {
-  //       console.error('  ✗ Failed to mount ' + file + ': ' + e.message);
-  //     }
-  //   }
-  // }
 }
 
 (async function _initializeServer() {
   await _proceedWithStartup();
+  await initUpstashGfxDrives();
 
   server.listen(PORT, '0.0.0.0', function () {
     Krystals.init(server);

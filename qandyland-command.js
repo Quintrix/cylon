@@ -149,7 +149,8 @@ var HELP_MAIN = [
   '  search <pattern>               Search across the current drive',
   '  serverstorage [drive]          Inspect raw drive storage & manifest',
   '  devteam [user|-user]           Manage DevTeam list in /a/playerDevTeam',
-  '  upstash [cmd]                  Manage Upstash player files (type "help upstash")',
+  '  upstash [cmd]                  Manage Upstash player/.gfx files (type "help upstash")',
+  '  gfx upstash <cmd>              Alias for "upstash gfx <cmd>"',
   '  krystals [list]                List WebSocket krystal frequencies on server',
   '  players                        List active connected player sessions',
   '  exit                           Shutdown the server (also: shutdown, quit)\n'
@@ -177,13 +178,19 @@ var HELP_KRYSTALS = [
 ].join('\n');
 
 var HELP_UPSTASH = [
-  'Upstash Player Server Help (requires CWD on a .gfx drive):\n',
+  'Upstash Server Help:\n',
+  'Player Files (requires CWD on a .gfx drive):',
   '  upstash                        List all player files',
   '  upstash list [pattern]         List player files (e.g. upstash list j*)',
   '  upstash view <player>          View a player file',
   '  upstash ban <player> [dur]     Ban player (e.g. 30m, 12h, 7d, 0=unban, omit=perm)',
   '  upstash mute <player> [dur]    Mute player (e.g. 10m, 2h, 0=unmute, omit=perm)',
-  '  upstash del <player> -y        Delete a player file from Upstash\n'
+  '  upstash del <player> -y        Delete a player file from Upstash\n',
+  '.gfx Drive Files (also interchangeable as "gfx upstash <action>"):',
+  '  upstash gfx list               List .gfx files stored on Upstash',
+  '  upstash gfx save [drive]       Save RAM .gfx drive to Upstash & publish to clients',
+  '  upstash gfx load [drive] -y    Load .gfx from Upstash into RAM (preserves players)',
+  '  upstash gfx del <drive> -y     Delete a .gfx file from Upstash\n'
 ].join('\n');
 
 // ── Command Executor ──────────────────────────────────────────────────────────
@@ -194,7 +201,7 @@ function createExecutor(opts) {
   var krystals   = opts.krystals || null;
   var getPlayers = opts.getPlayers || null;
   var shutdown   = opts.shutdown || function () { process.exit(0); };
-  var upstash = opts.upstash || null;
+  var upstash    = opts.upstash || null;
 
   if (!dos) throw new Error('qandyland-command: dos dependency is required');
 
@@ -244,6 +251,90 @@ function createExecutor(opts) {
     return table(out) + '\n(* = current drive)';
   }
 
+  async function handleUpstashGfx(subArgs, flags) {
+    if (!upstash) {
+      return { handled: true, ok: false, output: 'Error: Upstash module not attached.' };
+    }
+    if (!upstash.isConfigured()) {
+      return { handled: true, ok: false, output: 'Error: Upstash is not configured (.env missing UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).' };
+    }
+
+    var action = (subArgs[0] || '').toLowerCase();
+    if (!action) return { handled: true, ok: true, output: HELP_UPSTASH };
+
+    if (action === 'list' || action === 'ls') {
+      var lRes = await upstash.listGfx();
+      if (!lRes.ok) return { handled: true, ok: false, output: 'Error: ' + lRes.error };
+      if (!lRes.names.length) return { handled: true, ok: true, output: '(no .gfx files saved on Upstash)' };
+      return {
+        handled: true,
+        ok: true,
+        output: 'Upstash .gfx files (' + lRes.names.length + '):\n  ' + lRes.names.join('\n  ')
+      };
+    }
+
+    var targetDrive = subArgs[1] ? subArgs[1].replace(/:$/, '') : null;
+    if (!targetDrive) {
+      var pwdStr = dos.pwd();
+      if (pwdStr !== '(no drive)') {
+        targetDrive = pwdStr.substring(0, pwdStr.indexOf(':'));
+      }
+    }
+    if (!targetDrive) {
+      return { handled: true, ok: true, output: usage('upstash gfx ' + action + ' <drive>') };
+    }
+
+    if (action === 'save') {
+      var sRes = await upstash.saveGfx(targetDrive);
+      if (!sRes.ok) return { handled: true, ok: false, output: 'Error: ' + sRes.error };
+      return {
+        handled: true,
+        ok: true,
+        output: 'Saved ' + sRes.drive + ':/ to Upstash (' + sRes.gfx + ', ' + sRes.count + ' entries, ' + dos.formatSize(sRes.bytes) + ').'
+      };
+    }
+
+    if (action === 'load') {
+      var resolvedLoad = dos.resolveDriveName(targetDrive);
+      if (!resolvedLoad) {
+        return { handled: true, ok: false, output: 'Error: drive "' + targetDrive + '" is not mounted.' };
+      }
+      if (!flags.yes) {
+        return {
+          handled: true,
+          ok: true,
+          output: 'This will overwrite ' + resolvedLoad + ':/ in RAM from Upstash (preserving online players).\nRe-run to confirm: upstash gfx load ' + resolvedLoad + ' -y'
+        };
+      }
+      var ldRes = await upstash.loadGfx(resolvedLoad);
+      if (!ldRes.ok) return { handled: true, ok: false, output: 'Error: ' + ldRes.error };
+      return {
+        handled: true,
+        ok: true,
+        output: 'Loaded ' + ldRes.gfx + ' from Upstash into ' + ldRes.drive + ':/ (' + ldRes.result + ').'
+      };
+    }
+
+    if (action === 'del' || action === 'delete' || action === 'rm') {
+      if (!flags.yes) {
+        return {
+          handled: true,
+          ok: true,
+          output: 'This will permanently delete "' + targetDrive + '" from Upstash.\nRe-run to confirm: upstash gfx del ' + targetDrive + ' -y'
+        };
+      }
+      var dRes = await upstash.delGfx(targetDrive);
+      if (!dRes.ok) return { handled: true, ok: false, output: 'Error: ' + dRes.error };
+      return {
+        handled: true,
+        ok: true,
+        output: 'Deleted ' + dRes.gfx + ' from Upstash.'
+      };
+    }
+
+    return { handled: true, ok: true, output: HELP_UPSTASH };
+  }
+
   return async function execute(line) {
     line = String(line || '').trim();
     if (!line) return { handled: true, ok: true, output: '' };
@@ -268,7 +359,7 @@ function createExecutor(opts) {
         case 'doshelp':
           if (args[0] === 'mount') return { handled: true, ok: true, output: HELP_MOUNT };
           if (args[0] === 'krystals' || args[0] === 'krystal') return { handled: true, ok: true, output: HELP_KRYSTALS };
-          if (args[0] === 'upstash') return { handled: true, ok: true, output: HELP_UPSTASH };
+          if (args[0] === 'upstash' || args[0] === 'gfx') return { handled: true, ok: true, output: HELP_UPSTASH };
           return { handled: true, ok: true, output: HELP_MAIN };
 
         case 'mount': {
@@ -592,7 +683,6 @@ function createExecutor(opts) {
               if (kind === 'rom') lockAsRom = true;
             }
           } else if (args[1] && !args[2]) {
-            // Backward-compatible: import <file> <drive>
             targetImpDrive = args[1].replace(/:$/, '');
           } else {
             var pwdStr = dos.pwd();
@@ -782,7 +872,6 @@ function createExecutor(opts) {
               .filter(Boolean);
           }
 
-          // Bare `devteam` -> list current members
           if (!args.length) {
             if (!dtMembers.length) {
               return { handled: true, ok: true, output: '(no devteam members on ' + dtDrive + ':/)' };
@@ -796,7 +885,6 @@ function createExecutor(opts) {
 
           var dtArg = args[0].trim();
 
-          // `devteam -<username>` -> remove member
           if (dtArg.charAt(0) === '-') {
             var remUser = dtArg.substring(1).trim().toLowerCase();
             if (!remUser) {
@@ -820,7 +908,6 @@ function createExecutor(opts) {
             };
           }
 
-          // `devteam <username>` -> add member
           if (!/^[A-Za-z0-9]{3,15}$/.test(dtArg) || /^guest/i.test(dtArg)) {
             return {
               handled: true,
@@ -847,7 +934,18 @@ function createExecutor(opts) {
           };
         }
 
+        case 'gfx': {
+          if ((args[0] || '').toLowerCase() === 'upstash') {
+            return await handleUpstashGfx(args.slice(1), flags);
+          }
+          return { handled: true, ok: true, output: usage('gfx upstash <save|load|del|list> [drive]') };
+        }
+
         case 'upstash': {
+          if ((args[0] || '').toLowerCase() === 'gfx') {
+            return await handleUpstashGfx(args.slice(1), flags);
+          }
+
           if (!upstash) {
             return { handled: true, ok: false, output: 'Error: Upstash module not attached.' };
           }

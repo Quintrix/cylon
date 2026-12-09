@@ -519,7 +519,8 @@
     <div class="toolbar">
         <div class="toolbar-title">GFX COMPILER: <span id="active-drive-label">(No Drive)</span></div>
         <button onclick="showDriveMenu()">DRIVE</button>
-        <button id="new-tag-btn" onclick="toggleNewTagBar()" disabled>+ TAG</button>
+        <button id="upstash-save-btn" onclick="saveUpstashDrive()" disabled>UPSTASH SAVE</button>
+        <button id="new-tag-btn" onclick="toggleNewTagBar()" disabled>+TAG</button>
         <button onclick="refreshTree()">REFRESH</button>
     </div>
     <div id="new-tag-bar">
@@ -585,6 +586,65 @@ const expandedPaths = new Set();
 
 function getDos() {
     return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS;
+}
+
+function getRemoteDriveInfo(driveName) {
+    if (!driveName) return null;
+    const p = (window.parent && window.parent !== window) ? window.parent : window;
+    const map = p.CylonRemoteDrives;
+    return (map && map[driveName]) ? map[driveName] : null;
+}
+
+function getEditableRemoteRelPath(targetPath) {
+    const clean = String(targetPath || '').replace(/^[^:]+:\//, '').replace(/^\/+/, '');
+    const parts = clean.split('/').filter(Boolean);
+    if (parts.length === 2 && parts[0] === 'q' && VALID_QPC_TAG_RE.test(parts[1])) {
+        return `q/${parts[1]}`;
+    }
+    if (parts.length === 2 && parts[0] === 'w' && /^[abcfzt]$/.test(parts[1])) {
+        return `w/${parts[1]}`;
+    }
+    if (parts.length === 3 && parts[0] === 'w' && /^[A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]$/.test(parts[1])) {
+        const fn = parts[2];
+        if (/^[abczem]$/.test(fn)) return `w/${parts[1]}/${fn}`;
+        if (/^[A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]{5}$/.test(fn) && !/^[VX]/.test(fn)) {
+            return `w/${parts[1]}/${fn}`;
+        }
+    }
+    return null;
+}
+
+function getRemotePrefix(remoteUrl) {
+    let remotePrefix = 'qandyland.js';
+    if (!remoteUrl) return remotePrefix;
+    try {
+        const u = new URL(remoteUrl, window.location.href);
+        const base = u.pathname.split('/').filter(Boolean).pop();
+        if (base) remotePrefix = base;
+    } catch (e) {
+        const clean = String(remoteUrl).split('?')[0].split('#')[0];
+        const base = clean.split('/').filter(Boolean).pop();
+        if (base) remotePrefix = base;
+    }
+    return remotePrefix;
+}
+
+async function postRemoteGfx(info, commandStr) {
+    let driveParam = info.remoteDrive || '';
+    if (driveParam && !driveParam.endsWith('.gfx')) driveParam += '.gfx';
+
+    const formData = new URLSearchParams();
+    formData.append('c', `GFX:${commandStr}`);
+    formData.append('d', driveParam);
+    if (info.session) formData.append('s', info.session);
+
+    const res = await fetch(info.remoteUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
 }
 
 async function applyExtendedTheme() {
@@ -657,13 +717,15 @@ window.addEventListener('message', async (e) => {
         if (!openedTarget) {
             if (!window.activeDrive) {
                 await showDriveMenu();
-            } else if (document.getElementById('tree-view').style.display !== 'none') {
-                await preloadQpcTags();
-                await renderRootTree();
+            } else {
+                const upstashBtn = document.getElementById('upstash-save-btn');
+                if (upstashBtn) upstashBtn.disabled = !getRemoteDriveInfo(window.activeDrive);
+                if (document.getElementById('tree-view').style.display !== 'none') {
+                    await preloadQpcTags();
+                    await renderRootTree();
+                }
             }
         }
-    } else if (e.data && e.data.type === 'QANDY_UPDATE_COLORS') {
-        await applyExtendedTheme();
     }
 });
 
@@ -770,6 +832,24 @@ async function preloadQpcTags() {
     if (!dos || !window.activeDrive) return;
 
     const qDir = `${window.activeDrive}:/q`;
+    const remoteInfo = getRemoteDriveInfo(window.activeDrive);
+    if (remoteInfo) {
+        try {
+            const json = await postRemoteGfx(remoteInfo, 'qlist');
+            if (json && json.ok && json.tags) {
+                if (!(await dos.exists(qDir))) await dos.mkdir(qDir);
+                for (const [tagName, tagCode] of Object.entries(json.tags)) {
+                    if (!VALID_QPC_TAG_RE.test(tagName)) continue;
+                    qpcCache.set(tagName, tagCode || '');
+                    await dos.save(`${qDir}/${tagName}`, tagCode || '');
+                }
+                return;
+            }
+        } catch (e) {
+            console.warn('Could not fetch remote /q/ tags', e);
+        }
+    }
+
     try {
         if (!(await dos.exists(qDir))) return;
         const entries = await dos.dir(qDir);
@@ -791,6 +871,8 @@ async function selectDrive(driveName, opts) {
     window.activeDrive = driveName;
     document.getElementById('active-drive-label').textContent = driveName + ':/';
     document.getElementById('new-tag-btn').disabled = false;
+    const upstashBtn = document.getElementById('upstash-save-btn');
+    if (upstashBtn) upstashBtn.disabled = !getRemoteDriveInfo(driveName);
     toggleNewTagBar(false);
 
     expandedPaths.clear();
@@ -910,7 +992,7 @@ async function createNewTag() {
         }
         expandedPaths.add(qDir);
         toggleNewTagBar(false);
-        await openFileInEditor(tagPath);
+        await openFileInEditor(tagPath, { isNewTag: true });
     } catch (err) {
         errEl.textContent = 'Error creating tag: ' + (err.message || err);
         errEl.style.display = 'block';
@@ -1215,7 +1297,9 @@ async function openRemoteTargetInEditor(target) {
 
     originalCode = content;
     document.getElementById('punchcodeInput').value = content;
-    document.getElementById('save-btn').disabled = true;
+    const saveBtn = document.getElementById('save-btn');
+    saveBtn.textContent = 'SERVER SAVE';
+    saveBtn.disabled = true;
 
     document.getElementById('tree-view').style.display = 'none';
     document.getElementById('editor-view').style.display = 'flex';
@@ -1226,6 +1310,7 @@ async function openRemoteTargetInEditor(target) {
 async function openFileInEditor(targetPath, opts) {
     remoteTarget = null;
     isReadOnly = !!(opts && opts.readOnly);
+    const isNewTag = !!(opts && opts.isNewTag);
     expandedBlocks.clear();
     const dos = getDos();
     if (!dos) return;
@@ -1233,30 +1318,82 @@ async function openFileInEditor(targetPath, opts) {
     await preloadQpcTags();
 
     currentTargetPath = targetPath;
-    document.getElementById('target-file').textContent =
-        formatTargetHeadline(targetPath) + (isReadOnly ? ' [VIEW ONLY]' : '');
-
-    const noticeEl = document.getElementById('editor-notice');
-    if (isReadOnly) {
-        noticeEl.textContent = 'View Mode';
-        noticeEl.style.display = 'block';
-    } else {
-        noticeEl.style.display = 'none';
-    }
+    const colonIdx = targetPath.indexOf(':');
+    const driveName = colonIdx > 0 ? targetPath.substring(0, colonIdx) : window.activeDrive;
+    const remoteInfo = getRemoteDriveInfo(driveName);
+    const editableRel = getEditableRemoteRelPath(targetPath);
 
     let content = '';
-    try {
-        const loaded = await dos.load(targetPath);
-        if (loaded !== null) content = loaded;
-    } catch (e) {
-        content = '';
+    const noticeEl = document.getElementById('editor-notice');
+    const targetFileEl = document.getElementById('target-file');
+
+    if (!isReadOnly && remoteInfo && editableRel) {
+        remoteTarget = {
+            mode: 'remote-file',
+            path: targetPath,
+            relPath: editableRel,
+            remoteUrl: remoteInfo.remoteUrl,
+            remoteDrive: remoteInfo.remoteDrive,
+            session: remoteInfo.session
+        };
+
+        targetFileEl.textContent = `${getRemotePrefix(remoteInfo.remoteUrl)}/${targetPath}`;
+        targetFileEl.title = formatTargetHeadline(targetPath);
+
+        if (!isNewTag) {
+            try {
+                const json = await postRemoteGfx(remoteInfo, `file ${editableRel}`);
+                if (json && json.ok) {
+                    content = json.code != null ? String(json.code) : '';
+                    await dos.save(targetPath, content);
+                    noticeEl.style.display = 'none';
+                } else {
+                    const loaded = await dos.load(targetPath);
+                    if (loaded !== null) content = loaded;
+                    noticeEl.textContent = (json && json.output)
+                        ? json.output.replace(/\[\.[0-9]?\]/g, '')
+                        : 'Loaded local copy.';
+                    noticeEl.style.display = 'block';
+                }
+            } catch (e) {
+                const loaded = await dos.load(targetPath);
+                if (loaded !== null) content = loaded;
+                noticeEl.textContent = 'Could not reach server; showing local copy.';
+                noticeEl.style.display = 'block';
+            }
+        } else {
+            noticeEl.textContent = 'New QPC tag — click SAVE to write to qandyland.js.';
+            noticeEl.style.display = 'block';
+        }
+    } else {
+        targetFileEl.textContent =
+            formatTargetHeadline(targetPath) + (isReadOnly ? ' [VIEW ONLY]' : '');
+
+        if (isReadOnly) {
+            noticeEl.textContent = 'View Mode';
+            noticeEl.style.display = 'block';
+        } else if (remoteInfo && !editableRel) {
+            noticeEl.textContent = 'Local Cache Only (this path is not remotely editable on qandyland.js)';
+            noticeEl.style.display = 'block';
+        } else {
+            noticeEl.style.display = 'none';
+        }
+
+        try {
+            const loaded = await dos.load(targetPath);
+            if (loaded !== null) content = loaded;
+        } catch (e) {
+            content = '';
+        }
     }
 
     content = content.replace(/\\n/g, '\n');
 
     originalCode = content;
     document.getElementById('punchcodeInput').value = content;
-    document.getElementById('save-btn').disabled = true;
+    const saveBtn = document.getElementById('save-btn');
+    saveBtn.textContent = remoteTarget ? 'SERVER SAVE' : 'LOCAL SAVE';
+    saveBtn.disabled = !isNewTag;
 
     document.getElementById('tree-view').style.display = 'none';
     document.getElementById('editor-view').style.display = 'flex';
@@ -1280,7 +1417,9 @@ function cancelEdit() {
     originalCode = '';
     expandedBlocks.clear();
     document.getElementById('punchcodeInput').value = '';
-    document.getElementById('save-btn').disabled = true;
+    const saveBtn = document.getElementById('save-btn');
+    saveBtn.textContent = 'SAVE';
+    saveBtn.disabled = true;
     document.getElementById('decompiler-view').innerHTML = '';
     document.getElementById('editor-notice').style.display = 'none';
     showTreeView();
@@ -1473,6 +1612,62 @@ function onCodeChange(ev) {
     decompilepunchcode(currentCode);
 }
 
+async function saveUpstashDrive() {
+    if (!window.activeDrive) return;
+    const remoteInfo = getRemoteDriveInfo(window.activeDrive) ||
+        (remoteTarget && remoteTarget.remoteUrl && remoteTarget.session ? remoteTarget : null);
+    if (!remoteInfo) return;
+
+    const btn = document.getElementById('upstash-save-btn');
+    const prevLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'SAVING...';
+
+    try {
+        const json = await postRemoteGfx(remoteInfo, 'upstash save');
+        if (!json || !json.ok) {
+            throw new Error((json && json.output) || 'Upstash save failed');
+        }
+
+        const cleanMsg = String(json.output || 'Saved to Upstash!')
+            .replace(/\[\.[0-9]?\]/g, '');
+
+        if (window.parent && window.parent.printDOS) {
+            window.parent.printDOS(json.output + '\n');
+        }
+        if (window.popHtm) {
+            const safeMsg = cleanMsg.replace(/[&<>'"]/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[c]));
+            window.popHtm(
+                `<div style="padding:12px 18px; background:var(--menu-bg,#111); border:1px solid var(--fg-color,#0f0); color:var(--fg-color,#0f0); text-align:center;"><b>${safeMsg}</b></div>`,
+                'center'
+            );
+            setTimeout(() => { if (window.hpop) window.hpop(); }, 1800);
+        }
+    } catch (err) {
+        const cleanErr = String(err && err.message ? err.message : err)
+            .replace(/\[\.[0-9]?\]/g, '')
+            .replace(/^Error:\s*/i, '');
+
+        if (window.parent && window.parent.printDOS) {
+            window.parent.printDOS(`Upstash save error: [.4]${cleanErr}[.]\n`);
+        }
+        if (window.popHtm) {
+            const safeErr = cleanErr.replace(/[&<>'"]/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+            }[c]));
+            window.popHtm(
+                `<div style="padding:12px 18px; background:var(--menu-bg,#111); border:1px solid var(--text-fg3,#f44); color:var(--text-fg3,#f44); text-align:center;"><b>${safeErr}</b></div>`,
+                'center'
+            );
+        }
+    } finally {
+        btn.textContent = prevLabel;
+        btn.disabled = !getRemoteDriveInfo(window.activeDrive);
+    }
+}
+
 async function saveLogic() {
     if (isReadOnly || !currentTargetPath) return;
     const dos = getDos();
@@ -1482,34 +1677,43 @@ async function saveLogic() {
 
     if (remoteTarget) {
         try {
-            const targetRef = (remoteTarget.sector && remoteTarget.filename)
-                ? `${remoteTarget.sector}/${remoteTarget.filename}`
-                : remoteTarget.itemId;
+            const driveName = currentTargetPath.indexOf(':') > 0
+                ? currentTargetPath.substring(0, currentTargetPath.indexOf(':'))
+                : window.activeDrive;
+            const latestInfo = getRemoteDriveInfo(driveName);
+            const activeRemote = latestInfo
+                ? Object.assign({}, remoteTarget, latestInfo)
+                : remoteTarget;
+
             const codeArg = (currentCode === '') ? 'null' : currentCode;
-            let driveParam = remoteTarget.remoteDrive || '';
-            if (driveParam && !driveParam.endsWith('.gfx')) driveParam += '.gfx';
+            let cmdStr;
+            if (activeRemote.mode === 'remote-file') {
+                cmdStr = `file ${activeRemote.relPath} ${codeArg}`;
+            } else {
+                const targetRef = (activeRemote.sector && activeRemote.filename)
+                    ? `${activeRemote.sector}/${activeRemote.filename}`
+                    : activeRemote.itemId;
+                cmdStr = `code ${targetRef} ${codeArg}`;
+            }
 
-            const formData = new URLSearchParams();
-            formData.append('c', `GFX:code ${targetRef} ${codeArg}`);
-            formData.append('d', driveParam);
-            if (remoteTarget.session) formData.append('s', remoteTarget.session);
-
-            const res = await fetch(remoteTarget.remoteUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: formData.toString()
-            });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-
-            const json = await res.json();
+            const json = await postRemoteGfx(activeRemote, cmdStr);
             if (!json.ok) throw new Error(json.output || 'Remote save failed');
 
-            if (dos && remoteTarget.path) {
-                try { await dos.save(remoteTarget.path, currentCode); } catch (e) {}
+            if (dos && activeRemote.path) {
+                try { await dos.save(activeRemote.path, currentCode); } catch (e) {}
+            }
+            if (isPathInQDir(currentTargetPath)) {
+                const tagName = currentTargetPath.substring(currentTargetPath.lastIndexOf('/') + 1);
+                if (VALID_QPC_TAG_RE.test(tagName)) {
+                    qpcCache.set(tagName, currentCode);
+                }
             }
 
             originalCode = currentCode;
             document.getElementById('save-btn').disabled = true;
+            const noticeEl = document.getElementById('editor-notice');
+            noticeEl.textContent = '';
+            noticeEl.style.display = 'none';
 
             if (window.popHtm) {
                 window.popHtm(
