@@ -485,7 +485,8 @@
     if (spec.charAt(0) === '{') return { text: spec, url: null };
     if (typeof global.fetch !== 'function') fail('fetch is not available');
     var res;
-    try { res = await global.fetch(spec); } catch (e) { fail('cannot load ' + spec + ': ' + (e && e.message || e)); }
+
+try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail('cannot load ' + spec + ': ' + (e && e.message || e)); }
     if (!res.ok) fail('cannot load ' + spec + ': HTTP ' + res.status);
     var resolvedUrl = res.url || null;
     if (!resolvedUrl && global.location && global.location.href) {

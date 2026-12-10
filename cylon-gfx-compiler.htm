@@ -544,6 +544,7 @@
     <div class="toolbar">
         <div class="toolbar-title" id="target-file">None Selected</div>
         <div class="toolbar-actions">
+            <button id="keycaps-btn" onclick="toggleItemKeycaps()" title="Item Codes (F3)">F3:OFF</button>
             <button id="toggle-all-btn" onclick="toggleAllBlocks()">+ALL</button>
             <button id="back-btn" onclick="showTreeView()">FILES</button>
             <button id="cancel-btn" onclick="cancelEdit()">CANCEL</button>
@@ -583,6 +584,84 @@ const qpcCache = new Map();
 
 // Tracks expanded folder paths so refreshes preserve tree state
 const expandedPaths = new Set();
+
+const QANDY_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const QANDY_LOWER = 'abcdefghijklmnopqrstuvwxyz';
+const QANDY_SYM   = "0123456789_,-+=;'()[]@%{}^";
+const LOWER_AND_SYM = QANDY_LOWER + QANDY_SYM;
+
+let itemKeycapsActive = false;
+let itemBrushLetter = 'A';
+
+function buildItemKeycapsMap(brushLetter) {
+    const keycaps = {};
+
+    // Lowercase + numerals + symbols for the current uppercase brush
+    for (let i = 0; i < LOWER_AND_SYM.length; i++) {
+        const ch = LOWER_AND_SYM.charAt(i);
+        const code = brushLetter + ch;
+        if (resolveItemName(code) !== 'Unknown') {
+            keycaps[ch] = driveIconDir + code + '.png';
+        }
+    }
+
+    // Uppercase A-Z keys show item 'a' of each letter when Shift or Caps is active
+    for (let i = 0; i < QANDY_UPPER.length; i++) {
+        const up = QANDY_UPPER.charAt(i);
+        const code = up + 'a';
+        if (resolveItemName(code) !== 'Unknown') {
+            keycaps[up] = driveIconDir + code + '.png';
+        }
+    }
+
+    return keycaps;
+}
+
+function updateKeycapsButton() {
+    const btn = document.getElementById('keycaps-btn');
+    if (btn) {
+        btn.textContent = itemKeycapsActive ? ('F3:' + itemBrushLetter) : 'F3:OFF';
+    }
+}
+
+function postItemKeycaps(clear) {
+    if (!window.parent || window.parent === window) return;
+    const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+    if (clear) {
+        window.parent.postMessage({ type: 'QANDY_KB_KEYCAPS', clear: true }, origin);
+    } else {
+        window.parent.postMessage({
+            type: 'QANDY_KB_KEYCAPS',
+            keycaps: buildItemKeycapsMap(itemBrushLetter)
+        }, origin);
+    }
+}
+
+function toggleItemKeycaps(forceState) {
+    itemKeycapsActive = (typeof forceState === 'boolean') ? forceState : !itemKeycapsActive;
+    updateKeycapsButton();
+    postItemKeycaps(!itemKeycapsActive);
+}
+
+function setItemBrushLetter(letter) {
+    if (!/^[A-Z]$/.test(letter)) return;
+    itemBrushLetter = letter;
+    updateKeycapsButton();
+    if (itemKeycapsActive) {
+        postItemKeycaps(false);
+    }
+}
+
+window.keydown = function(key, e) {
+    if (key === 'F3') {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        toggleItemKeycaps();
+        return;
+    }
+    if (itemKeycapsActive && typeof key === 'string' && /^[A-Z]$/.test(key)) {
+        setItemBrushLetter(key);
+    }
+};
 
 function getDos() {
     return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS;
@@ -692,6 +771,10 @@ async function applyExtendedTheme() {
             hostOrigin = (await dos.load('cylon:/a/cylonHostOrigin')).trim();
         }
         if (hostOrigin && !hostOrigin.endsWith('/')) hostOrigin += '/';
+
+        if (hostOrigin && !driveIconDir.match(/^https?:\/\//i) && !driveIconDir.startsWith('data:')) {
+            driveIconDir = hostOrigin + driveIconDir.replace(/^\/+/, '');
+        }
     } catch (e) {}
 }
 
@@ -727,6 +810,14 @@ window.addEventListener('message', async (e) => {
             }
         }
     }
+
+    if (e.data && e.data.type === 'QANDY_KB_TYPED') {
+        if (itemKeycapsActive && typeof e.data.char === 'string' && /^[A-Z]$/.test(e.data.char)) {
+            setItemBrushLetter(e.data.char);
+        }
+        return;
+    }
+
 });
 
 async function checkEditTarget() {
@@ -1403,6 +1494,7 @@ async function openFileInEditor(targetPath, opts) {
 
 function showTreeView() {
     clearPreviewHighlight();
+    if (itemKeycapsActive) toggleItemKeycaps(false);
     document.getElementById('editor-view').style.display = 'none';
     document.getElementById('tree-view').style.display = 'flex';
     document.getElementById('tooltip').style.display = 'none';
@@ -1411,6 +1503,7 @@ function showTreeView() {
 
 function cancelEdit() {
     clearPreviewHighlight();
+    if (itemKeycapsActive) toggleItemKeycaps(false);
     remoteTarget = null;
     isReadOnly = false;
     currentTargetPath = null;

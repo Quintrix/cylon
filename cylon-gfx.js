@@ -35,6 +35,7 @@ const QANDY_SYM_ESC = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
 
 window.CylonGFX = {
     // --- GFX Configuration Defaults ---
+    qandySym: QANDY_SYM,
     gfxTileSize: 32,
     gfxTileDir: 't/',
     gfxIconDir: 'i/',
@@ -2530,11 +2531,8 @@ window.CylonGFX = {
             if (wornMap[c0] && c1 >= 'a' && c1 <= 'z') {
                 const spec = wornMap[c0];
                 type = spec.type;
-                const num = c1.charCodeAt(0) - 97; // 'a'->0 ... 'z'->25
-                const suffix = (num >= 0 && num < QANDY_SYM.length) ? QANDY_SYM.charAt(num) : c1;
-                partCode = (facingLeft ? spec.left : spec.right) + suffix;
+                partCode = (facingLeft ? spec.left : spec.right) + c1;
             }
-
             if (type && !currentParts[type]) {
                 currentParts[type] = partCode;
             }

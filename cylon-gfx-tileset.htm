@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" type="image/png" href="/i/Ay.png">
+<link rel="icon" type="image/png" href="/i/Zl.png">
 <title>Cylon GFX Tileset</title>
 <script src="cylon-sdk.js"></script>
+<script src="cylon-gfx-itemid.js"></script>
 <style>
     /* Theme variables are filled in by cylon-sdk.js (applyColors); these are only fallbacks. */
     :root {
@@ -97,8 +98,8 @@
     <button type="button" data-tab="i" role="tab">Items</button>
     <button type="button" data-tab="c" role="tab">Characters</button>
     <button type="button" data-page="lower">Aa &ndash; Zz</button>
-    <button type="button" data-page="sym">A0 &ndash; Z@</button>
-    <button type="button" id="scanbtn" title="Request every image on this page, not just the visible ones">Check all</button>
+    <button type="button" data-page="sym">A0 &ndash; Z^</button>
+    <button type="button" id="scanbtn" title="Request every available image on this page, not just the visible ones">Check all</button>
     <span id="status"></span>
     <div id="dirnote"></div>
 </div>
@@ -112,19 +113,19 @@
 (function () {
     'use strict';
 
-    // ---- Code alphabets (must match cylon-gfx.js) ----------------------------
-    const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    const LOWER = "abcdefghijklmnopqrstuvwxyz";
-    const SYM   = "0123456789_()[]{}^,:;+-=%@";
+    // ---- Code alphabets (must match server / cylon-gfx.js) -------------------
+    const QANDY_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const QANDY_LOWER = "abcdefghijklmnopqrstuvwxyz";
+    const QANDY_SYM   = "0123456789_,-+=;'()[]@%{}^";
 
-    const PAGE_CHARS = { lower: LOWER, sym: SYM };
-    const PAGE_LABEL = { lower: 'Aa \u2013 Zz', sym: 'A0 \u2013 Z@' };
+    const PAGE_CHARS = { lower: QANDY_LOWER, sym: QANDY_SYM };
+    const PAGE_LABEL = { lower: 'Aa \u2013 Zz', sym: 'A0 \u2013 Z^' };
 
     // Tabs. "key" is the Cylon drive setting that CylonGFX reads; "def" is its default.
     const TABS = {
         t: { label: 'Tileset',    key: 'gfxTileDir', def: 't/', pages: ['lower', 'sym'] },
         i: { label: 'Items',      key: 'gfxIconDir', def: 'i/', pages: ['lower', 'sym'] },
-        c: { label: 'Characters', key: 'gfxCharDir', def: 'c/', pages: ['sym'] }
+        c: { label: 'Characters', key: 'gfxCharDir', def: 'c/', pages: ['lower'] }
     };
 
     const VIEW_FILE = 'cylon:/a/tilesetView';
@@ -132,9 +133,15 @@
 
     const state = { tab: 't', page: 'lower' };
     const dirs = { t: 't/', i: 'i/', c: 'c/' };
-    let gen = 0;                  // bumps on every re-render so stale callbacks are ignored
+
+    // Session caches (cleared only on page refresh)
+    const indexCache = new Map();     // dirUrl -> Set<string> | null
+    const deadUrls = new Set();       // image URLs that returned 404 / error
+    let cachedItemIDFn = undefined;   // undefined = unresolved, null = unavailable
+
+    let gen = 0;                      // bumps on every re-render so stale callbacks are ignored
     let stats = { found: 0, missing: 0, total: 0 };
-    let selected = null;          // info for the open popup
+    let selected = null;              // info for the open popup
     let observer = null;
 
     const $ = id => document.getElementById(id);
@@ -181,6 +188,76 @@
     }
     function saveView() { dosSave(VIEW_FILE, state.tab + '|' + state.page); }
 
+    // ---- Manifest & ItemID fallback resolvers --------------------------------
+    async function loadIndex(dirUrl) {
+        if (indexCache.has(dirUrl)) return indexCache.get(dirUrl);
+        try {
+            const res = await fetch(dirUrl + 'index.json', { cache: 'no-cache' });
+            if (!res.ok) {
+                indexCache.set(dirUrl, null);
+                return null;
+            }
+            const data = await res.json();
+            const list = Array.isArray(data) ? data : (Array.isArray(data && data.files) ? data.files : null);
+            if (!list) {
+                indexCache.set(dirUrl, null);
+                return null;
+            }
+            const set = new Set();
+            for (const entry of list) {
+                const s = String(entry || '').trim();
+                if (!s) continue;
+                set.add(s.toLowerCase().endsWith('.png') ? s : (s + '.png'));
+            }
+            indexCache.set(dirUrl, set);
+            return set;
+        } catch (e) {
+            indexCache.set(dirUrl, null);
+            return null;
+        }
+    }
+
+    async function getItemIDFn() {
+        if (cachedItemIDFn !== undefined) return cachedItemIDFn;
+
+        if (typeof window.gfxItemID === 'function') {
+            cachedItemIDFn = window.gfxItemID;
+            return cachedItemIDFn;
+        }
+        try {
+            if (window.parent && typeof window.parent.gfxItemID === 'function') {
+                cachedItemIDFn = window.parent.gfxItemID;
+                return cachedItemIDFn;
+            }
+        } catch (e) {}
+
+        try {
+            const code = await dosLoad('cylon:/cylon-gfx-itemid.js');
+            if (code) {
+                const parsed = new Function('window', code + '\nreturn window.gfxItemID;')({});
+                if (typeof parsed === 'function') {
+                    cachedItemIDFn = parsed;
+                    return cachedItemIDFn;
+                }
+            }
+        } catch (e) {}
+
+        cachedItemIDFn = null;
+        return null;
+    }
+
+    function hasValidItemID(fn, code) {
+        if (typeof fn !== 'function') return false;
+        try {
+            const label = fn(code);
+            if (!label) return false;
+            const trimmed = String(label).trim();
+            return trimmed !== '' && trimmed.toLowerCase() !== 'unknown';
+        } catch (e) {
+            return false;
+        }
+    }
+
     // ---- Paths ---------------------------------------------------------------
     // Symbols such as % : ; [ ] are percent-encoded for the request (as cylon-gfx.js does for
     // characters); the path shown to the developer is the plain, unencoded file name.
@@ -188,7 +265,7 @@
     const pathFor = code => dirs[state.tab] + code + '.png';
 
     // ---- Rendering -----------------------------------------------------------
-    function render() {
+    async function render() {
         gen++;
         const myGen = gen;
         if (observer) observer.disconnect();
@@ -205,9 +282,23 @@
             b.style.display = allowed ? '' : 'none';
             b.classList.toggle('on', b.dataset.page === state.page);
         });
-        // Characters has a single page: show its range as a plain label instead of a toggle.
-        $('dirnote').textContent = tab.label + ' folder: ' + dirs[state.tab] +
-            (tab.pages.length === 1 ? '   (one page: ' + PAGE_LABEL[state.page] + ')' : '');
+
+        const dirUrl = dirs[state.tab];
+        $('dirnote').textContent = tab.label + ' folder: ' + dirUrl + '   (loading index\u2026)';
+
+        // 1. Try index.json first
+        const indexSet = await loadIndex(dirUrl);
+        if (gen !== myGen) return;
+
+        // 2. Fallback to gfxItemID if index.json is missing
+        const itemIDFn = indexSet ? null : await getItemIDFn();
+        if (gen !== myGen) return;
+
+        const modeLabel = indexSet
+            ? 'indexed: ' + indexSet.size + ' files'
+            : (itemIDFn ? 'no index.json \u00b7 fallback: gfxItemID' : 'no index.json \u00b7 fallback: 404 probe');
+        const pageInfo = tab.pages.length === 1 ? 'one page: ' + PAGE_LABEL[state.page] + ' \u00b7 ' : '';
+        $('dirnote').textContent = tab.label + ' folder: ' + dirUrl + '   (' + pageInfo + modeLabel + ')';
 
         const frag = document.createDocumentFragment();
 
@@ -223,32 +314,52 @@
         }
 
         // 26 rows x 26 cells
-        const cells = [];
-        for (const first of UPPER) {
+        const toObserve = [];
+        for (const first of QANDY_UPPER) {
             const rl = document.createElement('div');
             rl.className = 'lab';
             rl.textContent = first;
             frag.appendChild(rl);
             for (const second of seconds) {
                 const code = first + second;
+                const url = urlFor(code);
                 const cell = document.createElement('div');
                 cell.className = 'cell';
                 cell.dataset.code = code;
-                cell._st = 0;               // 0 = not requested, 1 = loading, 2 = ok, 3 = missing
                 cell._gen = myGen;
+
                 const img = document.createElement('img');
                 img.alt = '';
                 img.decoding = 'async';
                 cell.appendChild(img);
+
+                let skip = false;
+                if (deadUrls.has(url)) {
+                    skip = true;
+                } else if (indexSet) {
+                    if (!indexSet.has(code + '.png')) skip = true;
+                } else if (itemIDFn) {
+                    if (!hasValidItemID(itemIDFn, code)) skip = true;
+                }
+
+                if (skip) {
+                    cell._st = 3;
+                    cell.classList.add('miss');
+                    stats.missing++;
+                } else {
+                    cell._st = 0; // 0 = not requested, 1 = loading, 2 = ok, 3 = missing
+                    toObserve.push(cell);
+                }
+
+                stats.total++;
                 frag.appendChild(cell);
-                cells.push(cell);
             }
         }
-        stats.total = cells.length;
+
         gridEl.replaceChildren(frag);
         scrollEl.scrollTop = 0;
 
-        // Lazy loading: only request images that scroll near the viewport.
+        // Lazy loading: only request candidate images that scroll near the viewport.
         observer = new IntersectionObserver(entries => {
             for (const en of entries) {
                 if (en.isIntersecting) {
@@ -257,19 +368,28 @@
                 }
             }
         }, { root: scrollEl, rootMargin: '300px 0px' });
-        cells.forEach(c => observer.observe(c));
+        toObserve.forEach(c => observer.observe(c));
 
         updateStatus();
     }
 
     function loadCell(cell) {
         if (cell._st !== 0) return Promise.resolve();
+        const url = urlFor(cell.dataset.code);
+        if (deadUrls.has(url)) {
+            settle(cell, false);
+            return Promise.resolve();
+        }
         cell._st = 1;
         const img = cell.firstChild;
         return new Promise(resolve => {
             img.onload = () => { settle(cell, true); resolve(); };
-            img.onerror = () => { settle(cell, false); resolve(); };
-            img.src = urlFor(cell.dataset.code);
+            img.onerror = () => {
+                deadUrls.add(url);
+                settle(cell, false);
+                resolve();
+            };
+            img.src = url;
         });
     }
 
@@ -294,7 +414,7 @@
         });
     }
 
-    // "Check all": request every image on the page, a few at a time.
+    // "Check all": request every remaining candidate image on the page, a few at a time.
     let scanning = false;
     async function scanAll() {
         if (scanning) return;
@@ -320,7 +440,13 @@
         return v || fallback;
     }
 
-    function openPopup(cell) {
+    async function openPopup(cell) {
+        const myGen = cell._gen;
+        if (cell._st === 0 || cell._st === 1) {
+            await loadCell(cell);
+            if (gen !== myGen) return;
+        }
+
         const code = cell.dataset.code;
         const img = cell.firstChild;
         const found = cell._st === 2 && img.naturalWidth > 0;
@@ -334,7 +460,8 @@
         if (found) {
             const w = img.naturalWidth, h = img.naturalHeight;
             const scale = Math.max(1, Math.min(6, Math.floor(180 / Math.max(w, h))));
-            const abs = new URL(urlFor(code), location.href).href;
+            let abs = urlFor(code);
+            try { abs = new URL(abs, location.href).href; } catch (e) {}
             preview = `<img src="${esc(abs)}" width="${w * scale}" height="${h * scale}" alt="${esc(code)}" ` +
                       `style="image-rendering:pixelated;display:block;margin:0 auto;border:1px solid ${menuFg};background:${bg};">`;
             size = `${w} &times; ${h} px`;
@@ -346,6 +473,10 @@
             size = '&mdash;';
         }
 
+        const itemFn = await getItemIDFn();
+        const itemLabel = hasValidItemID(itemFn, code) ? String(itemFn(code)).trim() : '';
+        const nameRow = itemLabel ? `<tr><td>Name</td><td><b>${esc(itemLabel)}</b></td></tr>` : '';
+
         const linkCss = `display:inline-block;padding:6px 12px;margin:3px;background:${menuBg};color:${menuFg};` +
                         `border:1px solid ${menuFg};font-weight:bold;text-decoration:none;`;
         const html =
@@ -355,6 +486,7 @@
             preview +
             `<table style="margin:10px auto 6px;text-align:left;font-size:14px;" cellpadding="2" cellspacing="0">` +
             `<tr><td>Code</td><td><b>${esc(code)}</b></td></tr>` +
+            nameRow +
             `<tr><td>File</td><td><b>${esc(path)}</b></td></tr>` +
             `<tr><td>Size</td><td><b>${size}</b></td></tr>` +
             `</table>` +

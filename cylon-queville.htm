@@ -1653,6 +1653,8 @@ window.serverdown = function(code) {
     }
 };
 
+let lastKeyMoveAt = 0;
+
 // --- Keyboard Input (supports physical keys + Cylon virtual keyboard) ---
 window.keydown = function(key, e) {
     const keyStr = (typeof e === 'object' && e && e.key) ? e.key : String(key || '');
@@ -1717,16 +1719,25 @@ window.keydown = function(key, e) {
 
     if (dx !== 0 || dy !== 0) {
         if (e) e.preventDefault();
+        const stepMs = Math.max(50, (window.CylonGFX && window.CylonGFX.gfxCycle) || 200);
+        const now = performance.now();
+        if (now - lastKeyMoveAt < stepMs) {
+            return;
+        }
+        lastKeyMoveAt = now;
         if (typeof hpop === 'function') hpop();
         window.playerWalk = -1;
         window.playerDo = '';
         window.CylonGFX.moveCursor(dx, dy);
     }
 
+const popupVisible = !!(popMgr && typeof popMgr.isPopupVisible === 'function' && popMgr.isPopupVisible());
+
     if (
         window.CylonGFX &&
         window.CylonGFX.fillTileCode &&
         !window.CylonGFX.isLooking &&
+        !popupVisible &&
         !(e && (e.ctrlKey || e.metaKey || e.altKey)) &&
         keyStr.length === 1
     ) {
@@ -1736,16 +1747,20 @@ window.keydown = function(key, e) {
 
         if (/^[A-Z]$/.test(keyStr)) {
             c1 = keyStr;
-        } else if (/^[a-z0-9_()[\]{}^,:;+\-=@]$/.test(keyStr)) { // adjust allowed symbols as needed
+        } else if (/^[a-z0-9_,\-+=;'()[\]@%{}^]$/.test(keyStr)) {
             c2 = keyStr;
         } else {
             return;
         }
+
         if (e) e.preventDefault();
-        window.CylonGFX.handleGfxCommand('tile', c1 + c2);
-        window.CylonGFX.fillTileCode = c1 + c2;
+
+        const nextBrush = c1 + c2;
+        window.CylonGFX.fillTileCode = nextBrush;
+        window.CylonGFX.handleGfxCommand('tile', nextBrush);
+
         if (typeof print === 'function') {
-            print(`Brush: ${window.CylonGFX.fillTileCode}\n`);
+            print(`Brush: ${nextBrush}\n`);
         }
     }
 };
@@ -1816,11 +1831,12 @@ function showAvatarHeadPopup(sex) {
     const charDir = (window.CylonGFX && window.CylonGFX.gfxCharDir) ? window.CylonGFX.gfxCharDir : '/c/';
     const isMale = (sex === 'M');
     const prefix = isMale ? 'B' : 'F';
-    const body = isMale ? 'D0' : 'H0';
+    const body = isMale ? 'Da' : 'Ha';
 
     let headsHtml = '';
     for (let i = 0; i <= 6; i++) {
-        const head = prefix + i;
+        const head = prefix + String.fromCharCode(97 + i);
+
         const avatarCode = head + body;
         headsHtml +=
             `<a href="gfx:VA${avatarCode}--" style="display:inline-flex; flex-direction:column; align-items:center; text-decoration:none; padding:4px; border:1px solid var(--fg-color,#0f0); border-radius:4px;">` +
@@ -1953,9 +1969,10 @@ function initQuevilleControls() {
             if (repeatable) {
                 const cycleMs = Math.max(80, (window.CylonGFX && window.CylonGFX.gfxCycle) || 200);
                 delayTimer = setTimeout(() => {
-                    repeatTimer = setInterval(() => triggerCylonPress(keyId), cycleMs);
+                    repeatTimer = setInterval(() => triggerCylonPress(keyId), cycleMs + 10);
                 }, 260);
             }
+
         });
 
         btn.addEventListener('pointerup', stopPress);

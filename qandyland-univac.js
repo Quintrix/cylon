@@ -577,7 +577,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   // ── 3. Process punch code ─────────────────────────────────────────────────
 
-  var VA_RE = new RegExp('^[ABEF][0-9][CDGH][0-9]([LMN][a-z' + QANDY_SYM_ESC + '])*$');
+  var VA_RE = new RegExp('^[ABEF][a-z][CDGH][a-z]([LMN][a-z' + QANDY_SYM_ESC + '])*$');
   var VU_RE = new RegExp('^[LMN][a-z' + QANDY_SYM_ESC + ']$');
   var XA_REG_RE = new RegExp('(\\$[0-9a-z])(' + REG_VAL_RE_SRC + ')?', 'g');
 

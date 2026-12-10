@@ -1352,6 +1352,10 @@ global.showTerminal = function () {
     if (video) video.style.display = 'flex';
     if (container) container.style.display = 'none';
 
+    if (typeof global.switchKeyboardContext === 'function') {
+        global.switchKeyboardContext('__terminal__');
+    }
+
     document.body.classList.remove('app-mode');
 
     Object.keys(openPages).forEach(function (filename) {
@@ -1377,6 +1381,10 @@ global.showTerminal = function () {
 
     if (video) video.style.display = 'none';
     if (container) container.style.display = 'block';
+
+    if (typeof global.switchKeyboardContext === 'function') {
+        global.switchKeyboardContext(filename);
+    }
 
     document.body.classList.add('app-mode');
 
@@ -1410,8 +1418,9 @@ global.showTerminal = function () {
     }
   };
 
-  global.PageOpen = async function (filename, title) {
-    filename = pageName(filename);
+global.PageOpen = async function (filename, title) {
+    var rawSpec = String(filename || '').trim();
+    filename = pageName(rawSpec).replace(/^[A-Za-z0-9_.-]+:/, '');
 
     if (!/\.html?$/i.test(filename)) {
       throw new Error('Not an HTML application: ' + filename);
@@ -1426,10 +1435,18 @@ global.showTerminal = function () {
       throw new Error('CylonDOS is not available');
     }
 
-    var html = await global.CylonDOS.load(filename);
+    var html = await global.CylonDOS.load(rawSpec);
+    if (html === null && rawSpec === filename) {
+      try {
+        var mnts = await global.CylonDOS.mounts();
+        if (mnts.some(function (m) { return m.name === 'cylon'; })) {
+          html = await global.CylonDOS.load('cylon:' + filename);
+        }
+      } catch (e) {}
+    }
 
     if (html === null) {
-      throw new Error('Application not found on the mounted drive: ' + filename);
+      throw new Error('Application not found on the mounted drive: ' + rawSpec);
     }
 
     var frame = document.createElement('iframe');
@@ -1475,6 +1492,10 @@ global.showTerminal = function () {
 
     if (global.CylonPopManager && typeof global.CylonPopManager.removeContext === 'function') {
       global.CylonPopManager.removeContext(filename);
+    }
+
+    if (typeof global.setKeyboardKeycaps === 'function') {
+        global.setKeyboardKeycaps(null, filename);
     }
 
     frame.remove();

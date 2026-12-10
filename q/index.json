@@ -1,0 +1,714 @@
+{
+  "generated": "2026-12-10T00:17:14.329Z",
+  "columns": 13,
+  "upper": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  "lower": "abcdefghijklmnopqrstuvwxyz",
+  "sym": "0123456789_,-+=;'()[]@%{}^",
+  "sets": {
+    "l1": {
+      "label": "a-m",
+      "chars": "abcdefghijklm"
+    },
+    "l2": {
+      "label": "n-z",
+      "chars": "nopqrstuvwxyz"
+    },
+    "s1": {
+      "label": "0--",
+      "chars": "0123456789_,-"
+    },
+    "s2": {
+      "label": "+-^",
+      "chars": "+=;'()[]@%{}^"
+    }
+  },
+  "categories": {
+    "t": {
+      "label": "Tileset",
+      "dir": "t/",
+      "cellWidth": 32,
+      "cellHeight": 32,
+      "rowsPerSheet": 5,
+      "sheets": [
+        {
+          "file": "sheet-t-l1-0.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 63,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l1-1.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 61,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l1-2.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 58,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l1-3.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 62,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l1-4.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 62,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l1-5.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 11,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-t-l2-0.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 56,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l2-1.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 38,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l2-2.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 5,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l2-3.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 43,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l2-4.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 51,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-l2-5.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-t-s1-0.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 50,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s1-1.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 48,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s1-2.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 49,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s1-3.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 50,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s1-4.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 50,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s1-5.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 10,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-t-s2-0.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s2-1.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s2-2.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s2-3.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s2-4.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-t-s2-5.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 13
+        }
+      ]
+    },
+    "i": {
+      "label": "Items",
+      "dir": "i/",
+      "cellWidth": 32,
+      "cellHeight": 32,
+      "rowsPerSheet": 5,
+      "sheets": [
+        {
+          "file": "sheet-i-l1-0.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 33,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l1-1.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 38,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l1-2.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 28,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l1-3.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 26,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l1-4.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 52,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l1-5.png",
+          "set": "l1",
+          "setLabel": "a-m",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 13,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-i-l2-0.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 21,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l2-1.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 3,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l2-2.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 2,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l2-3.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 12,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l2-4.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 49,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-l2-5.png",
+          "set": "l2",
+          "setLabel": "n-z",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 6,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-i-s1-0.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s1-1.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 2,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s1-2.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s1-3.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s1-4.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 30,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s1-5.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 13
+        },
+        {
+          "file": "sheet-i-s2-0.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "A-E",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s2-1.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "F-J",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s2-2.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "K-O",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s2-3.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "P-T",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s2-4.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "U-Y",
+          "width": 450,
+          "height": 186,
+          "populated": 1,
+          "capacity": 65
+        },
+        {
+          "file": "sheet-i-s2-5.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "Z",
+          "width": 450,
+          "height": 186,
+          "populated": 0,
+          "capacity": 13
+        }
+      ]
+    },
+    "c": {
+      "label": "Characters",
+      "dir": "c/",
+      "cellWidth": 32,
+      "cellHeight": 64,
+      "rowsPerSheet": 3,
+      "sheets": [
+        {
+          "file": "sheet-c-s1-0.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "A-C",
+          "width": 450,
+          "height": 216,
+          "populated": 19,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-1.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "D-F",
+          "width": 450,
+          "height": 216,
+          "populated": 19,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-2.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "G-I",
+          "width": 450,
+          "height": 216,
+          "populated": 21,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-3.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "J-L",
+          "width": 450,
+          "height": 216,
+          "populated": 23,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-4.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "M-O",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-5.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "P-R",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-6.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "S-U",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-7.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "V-X",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s1-8.png",
+          "set": "s1",
+          "setLabel": "0--",
+          "rows": "Y-Z",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 26
+        },
+        {
+          "file": "sheet-c-s2-0.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "A-C",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-1.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "D-F",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-2.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "G-I",
+          "width": 450,
+          "height": 216,
+          "populated": 1,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-3.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "J-L",
+          "width": 450,
+          "height": 216,
+          "populated": 3,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-4.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "M-O",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-5.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "P-R",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-6.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "S-U",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-7.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "V-X",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 39
+        },
+        {
+          "file": "sheet-c-s2-8.png",
+          "set": "s2",
+          "setLabel": "+-^",
+          "rows": "Y-Z",
+          "width": 450,
+          "height": 216,
+          "populated": 0,
+          "capacity": 26
+        }
+      ]
+    }
+  }
+}

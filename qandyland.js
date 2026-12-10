@@ -94,6 +94,103 @@ var VALID_EXITS_RE     = new RegExp('^[A-Za-z' + QANDY_SYM_ESC + ']+$');
 
 var playerIndex = new Map();
 
+var MAX_PLUGS_LEN         = 1024;
+var REQ_WINDOW_MS         = 1000;
+var MAX_REQS_PER_WINDOW   = 20;
+var MAX_IP_REQS_PER_WIN   = 60;
+var MIN_MOVE_CYCLE_MS     = 50;
+var DEFAULT_MOVE_CYCLE_MS = 200;
+var DEFAULT_TICK_RATE_MS  = 1000;
+
+var sessionQueues = new Map();
+var ipRateLimits  = new Map();
+
+function enqueueSession(session, fn) {
+  if (!session) return fn();
+  var prev = sessionQueues.get(session) || Promise.resolve();
+  var next = prev.then(fn, fn);
+  sessionQueues.set(session, next);
+  var clear = function () {
+    if (sessionQueues.get(session) === next) {
+      sessionQueues.delete(session);
+    }
+  };
+  next.then(clear, clear);
+  return next;
+}
+
+function checkIpRateLimit(ip, now) {
+  var entry = ipRateLimits.get(ip);
+  if (!entry || (now - entry.start) >= REQ_WINDOW_MS) {
+    ipRateLimits.set(ip, { start: now, count: 1 });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= MAX_IP_REQS_PER_WIN;
+}
+
+function checkSessionRateLimit(player, now) {
+  if (!player) return true;
+  if (!player.reqWindowStart || (now - player.reqWindowStart) >= REQ_WINDOW_MS) {
+    player.reqWindowStart = now;
+    player.reqCount = 1;
+    return true;
+  }
+  player.reqCount = (player.reqCount || 0) + 1;
+  return player.reqCount <= MAX_REQS_PER_WINDOW;
+}
+
+function getDriveMoveTiming(drive) {
+  var stepMs = DEFAULT_MOVE_CYCLE_MS;
+  var tickMs = DEFAULT_TICK_RATE_MS;
+
+  var cycLoad = DOS.fileLoad(drive, '/', 'a/gfxCycle', 'system');
+  if (cycLoad.success && cycLoad.content) {
+    var sec = parseFloat(cycLoad.content.trim());
+    if (!isNaN(sec) && sec > 0) {
+      stepMs = Math.max(MIN_MOVE_CYCLE_MS, Math.floor(sec * 1000));
+    }
+  }
+
+  var tickLoad = DOS.fileLoad(drive, '/', 'a/gfxTickRate', 'system');
+  if (tickLoad.success && tickLoad.content) {
+    var ms = parseInt(tickLoad.content.trim(), 10);
+    if (!isNaN(ms) && ms > 0) {
+      tickMs = ms;
+    }
+  }
+
+  var maxBurst = Math.max(2, Math.ceil(tickMs / stepMs) + 2);
+  return { stepMs: stepMs, tickMs: tickMs, maxBurst: maxBurst };
+}
+
+function initMoveBucket(player, now) {
+  player.moveTokens     = 1;
+  player.lastMoveRefill = now || Date.now();
+}
+
+function refillMoveTokens(player, timing, now) {
+  if (typeof player.moveTokens !== 'number' || typeof player.lastMoveRefill !== 'number') {
+    initMoveBucket(player, now);
+    return;
+  }
+  var elapsed = Math.max(0, now - player.lastMoveRefill);
+  if (elapsed > 0) {
+    player.moveTokens = Math.min(
+      timing.maxBurst,
+      player.moveTokens + (elapsed / timing.stepMs)
+    );
+    player.lastMoveRefill = now;
+  }
+}
+
+setInterval(function () {
+  var cutoff = Date.now() - (REQ_WINDOW_MS * 10);
+  for (var entry of ipRateLimits.entries()) {
+    if (entry[1].start < cutoff) ipRateLimits.delete(entry[0]);
+  }
+}, 30000).unref();
+
 // ── Request logging ───────────────────────────────────────────────────────────
 
 function logRequest(req, method, drive, name, session, result) {
@@ -637,6 +734,13 @@ async function plugboard(req, stacker, plugs, drive, session) {
   var isIdlePoll = (plugs === 'RF');
   var player = session ? playerIndex.get(session) : null;
 
+  var nowMs = Date.now();
+  var moveTiming = getDriveMoveTiming(drive);
+
+  if (player) {
+    refillMoveTokens(player, moveTiming, nowMs);
+  }
+
   if (
     player &&
     isIdlePoll &&
@@ -751,6 +855,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
       case 'Ve':
       case 'Vw':
         if (!player.item || player.item === "" || player.item.startsWith('Za')) { break; }
+        if (typeof player.moveTokens !== 'number' || player.moveTokens < 1) { break; }
+        player.moveTokens -= 1;
         tape += code;
         break;
 
@@ -1029,17 +1135,19 @@ async function plugboard(req, stacker, plugs, drive, session) {
           let secret = Math.random().toString(36).substring(2, 10);
           session = secret;
 
-          player = {
-            drive:      drive,
-            fullPath:   null,
-            map:        "A1",
-            item:       "",
-            z:          0,
-            avatar:     "",
-            pubId:      pubId,
-            lastSeen:   Date.now(),
-            lastActive: Date.now()
-          };
+            player = {
+              drive:          drive,
+              fullPath:       null,
+              map:            "A1",
+              item:           "",
+              z:              0,
+              avatar:         "",
+              pubId:          pubId,
+              lastSeen:       Date.now(),
+              lastActive:     Date.now(),
+              moveTokens:     1,
+              lastMoveRefill: Date.now()
+            };
           playerIndex.set(session, player);
 
           runtape("XaZa");
@@ -1064,7 +1172,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         }
 
         if (!player.item || player.item === "") break;
-        if (!/^[ABEF][0-9][CDGH][0-9]$/.test(vaAvatar)) break;
+        if (!/^[ABEF][a-z][CDGH][a-z]$/.test(vaAvatar)) break;
         if (vaAvatar !== player.avatar) {
           runtape("Va" + vaAvatar + "--");
           if (player.userKey) saveUserSnapshot(player, session);
@@ -1088,6 +1196,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.userKey    = null;
         player.lastSeen   = Date.now();
         player.lastActive = player.lastSeen;
+        initMoveBucket(player, player.lastSeen);
 
         if (DOS.fileExists(drive, '/', 'w/a').exists) {
           runfile('w/a', { suppressSectorHooks: true });
@@ -1263,6 +1372,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           player.lastSeen   = Date.now();
           player.lastActive = player.lastSeen;
 
+          initMoveBucket(player, player.lastSeen);
           if (DOS.fileExists(drive, '/', 'w/a').exists) {
             runfile('w/a', { suppressSectorHooks: true });
           }
@@ -1766,6 +1876,66 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
 
       return sendDev(true, 'Tile ' + sector + ' Z:' + targetZ + ' (' + targetZStr + ') set to [' + tileCode + ']', {
         sector: sector, z: targetZ, zStr: targetZStr, tile: tileCode
+      });
+    }
+
+    case 'obj': {
+      if (!DOS.dirExists(drive, 'w/' + sector)) {
+        return sendDev(false, 'Error: [.4]Sector "' + sector + '" does not exist.[.]');
+      }
+
+      var objId = args[0] || '';
+      var objData = args[1] || '';
+      if (objId.length > 2 && !objData) {
+        objData = objId.substring(2);
+        objId = objId.substring(0, 2);
+      } else if (!objData) {
+        objData = 'Za';
+      }
+
+      if (!objId || args.length > 2 || objData.length > 2) {
+        return sendDev(false, 'Usage: gfx obj <2-char id> [2-char data]');
+      }
+
+      objData = objData.padEnd(2, 'a');
+
+      if (!VALID_ITEM_ID_RE.test(objId)) {
+        return sendDev(false, 'Error: [.4]Invalid object ID "' + objId + '".[.]');
+      }
+
+      var objFilename = objId + zStr + objData;
+      if (!VALID_OBJ_FILE_RE.test(objFilename)) {
+        return sendDev(false, 'Error: [.4]Invalid object data "' + objData + '".[.]');
+      }
+
+      // Replace any existing 6-char static object with the same id+zStr prefix
+      // (matching cylon-gfx.js mapObjs replacement) while preserving its punch code.
+      var objPrefix = 'w/' + sector + '/';
+      var existingContent = '';
+      var existingMatches = DOS.fileSearch(drive, objPrefix + objId + zStr + '??');
+      if (existingMatches.success && existingMatches.results.length) {
+        for (var oi = 0; oi < existingMatches.results.length; oi++) {
+          var oFull = existingMatches.results[oi].name;
+          var oBase = oFull.substring(objPrefix.length);
+          if (oFull.indexOf(objPrefix) === 0 && oBase.length === 6 && oBase.substring(0, 4) === (objId + zStr)) {
+            if (!existingContent) {
+              var prevLoad = DOS.fileLoad(drive, '/', oFull, session);
+              if (prevLoad.success && typeof prevLoad.content === 'string') {
+                existingContent = prevLoad.content;
+              }
+            }
+            if (oBase !== objFilename) {
+              DOS.fileDelete(drive, '/', oFull, session);
+            }
+          }
+        }
+      }
+
+      var saveObj = DOS.fileSave(drive, '/', objPrefix + objFilename, existingContent, session, player.username);
+      if (!saveObj.success) return sendDev(false, 'Error: [.4]' + saveObj.error + '[.]');
+
+      return sendDev(true, 'Saved object ' + sector + '/' + objFilename, {
+        sector: sector, z: curZ, zStr: zStr, filename: objFilename
       });
     }
 
@@ -3091,11 +3261,34 @@ var server = http.createServer(function (req, res) {
         drive = DOS.resolveDriveName(drive) || drive;
       }
 
-      if (typeof command === 'string' && command.indexOf('GFX:') === 0) {
-        return await handleGfxDevCommand(req, res, command.slice(4), drive, session);
+      var now = Date.now();
+      if (!checkIpRateLimit(getIP(req), now)) {
+        res.writeHead(429, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+        return res.end('Too Many Requests');
       }
 
-      await plugboard(req, res, command, drive, session);
+      var isGfxDev = (typeof command === 'string' && command.indexOf('GFX:') === 0);
+
+      if (!isGfxDev && (typeof command !== 'string' || command.length > MAX_PLUGS_LEN)) {
+        res.writeHead(413, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+        return res.end('Command Too Large');
+      }
+
+      var existingPlayer = session ? playerIndex.get(session) : null;
+      if (existingPlayer && !checkSessionRateLimit(existingPlayer, now)) {
+        res.writeHead(429, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+        return res.end('Too Many Requests');
+      }
+
+      if (isGfxDev) {
+        return await enqueueSession(session, function () {
+          return handleGfxDevCommand(req, res, command.slice(4), drive, session);
+        });
+      }
+
+      await enqueueSession(session, function () {
+        return plugboard(req, res, command, drive, session);
+      });
 
     }).catch(err => {
       console.error("HTTP 500 ERROR:", err.stack || err);

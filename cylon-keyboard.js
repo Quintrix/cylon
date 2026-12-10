@@ -43,6 +43,9 @@ function keyboard() {
         var capsOn = !!window.caps;
 
         if (isLetterKey(lookup)) {
+            if (window.activeKeycapOpts && window.activeKeycapOpts.upperLetters) {
+                return shifted;
+            }
             return (capsOn !== shiftOn) ? shifted : normal;
         }
         return shiftOn ? shifted : normal;
@@ -172,26 +175,88 @@ function keyboard() {
 
     grid.appendChild(colsWrap);
 
-    function updateKeyLabels() {
-        window.allKeys.forEach(function(key) {
-            var el = document.getElementById('kb-' + key.id);
-            if (!el) return;
+//----------------------------------------------------------------------------------------
+window.kbKeycapsByContext = Object.create(null);
+window.kbActiveContext = '__terminal__';
+window.activeKeycaps = null;
+window.activeKeycapOpts = null;
 
-            if (key.dual) {
-                var lookup = key.label.toLowerCase();
-                var normal = (window.normalKeys && window.normalKeys[lookup]) || key.label;
-                var shifted = (window.shiftedKeys && window.shiftedKeys[lookup]) || key.label;
-                var active = computeActiveChar(key);
-                
-                el.textContent = active;
-                if (active === shifted && shifted !== normal) {
-                    el.classList.add('active-shift');
-                } else {
-                    el.classList.remove('active-shift');
-                }
-            }
-        });
+function applyActiveKeycapState() {
+    var entry = window.kbKeycapsByContext[window.kbActiveContext] || null;
+    window.activeKeycaps = entry ? entry.keycaps : null;
+    window.activeKeycapOpts = entry ? entry.opts : null;
+    if (typeof window.setKeyVisual === 'function') {
+        window.setKeyVisual('f3', 'locked', !!(window.activeKeycapOpts && window.activeKeycapOpts.highlightF3));
     }
+    updateKeyLabels();
+}
+
+window.setKeyboardKeycaps = function(keycaps, ctxKey, opts) {
+    ctxKey = ctxKey || window.kbActiveContext || '__terminal__';
+    if (keycaps && typeof keycaps === 'object') {
+        window.kbKeycapsByContext[ctxKey] = {
+            keycaps: keycaps,
+            opts: opts || { upperLetters: false, highlightF3: true }
+        };
+    } else {
+        delete window.kbKeycapsByContext[ctxKey];
+    }
+    if (ctxKey === window.kbActiveContext) {
+        applyActiveKeycapState();
+    }
+};
+
+window.switchKeyboardContext = function(ctxKey) {
+    window.kbActiveContext = ctxKey || '__terminal__';
+    applyActiveKeycapState();
+};
+
+function updateKeyLabels() {
+    window.allKeys.forEach(function(key) {
+        var el = document.getElementById('kb-' + key.id);
+        if (!el) return;
+
+        if (key.dual) {
+            var lookup = key.label.toLowerCase();
+            var normal = (window.normalKeys && window.normalKeys[lookup]) || key.label;
+            var shifted = (window.shiftedKeys && window.shiftedKeys[lookup]) || key.label;
+            var active = computeActiveChar(key);
+
+            var imgUrl = window.activeKeycaps && window.activeKeycaps[active];
+            if (imgUrl) {
+                var img = el.querySelector('img.kb-keycap-img');
+                if (!img) {
+                    el.textContent = '';
+                    img = document.createElement('img');
+                    img.className = 'kb-keycap-img';
+                    img.width = 32;
+                    img.height = 32;
+                    img.alt = active;
+                    img.style.cssText = 'width:32px;height:32px;max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none;display:block;margin:auto;';
+                    img.onerror = function() { this.style.display = 'none'; };
+                    el.appendChild(img);
+                }
+                if (img.getAttribute('src') !== imgUrl) {
+                    img.style.display = 'block';
+                    img.src = imgUrl;
+                }
+                el.classList.add('kb-has-keycap');
+            } else {
+                if (el.classList.contains('kb-has-keycap')) {
+                    el.classList.remove('kb-has-keycap');
+                }
+                el.textContent = active;
+            }
+
+            if (active === shifted && shifted !== normal) {
+                el.classList.add('active-shift');
+            } else {
+                el.classList.remove('active-shift');
+            }
+        }
+    });
+}
+//----------------------------------------------------------------------------------------
 
     updateKeyLabels();
 
@@ -323,6 +388,16 @@ function keyboard() {
         }
     }
 
+    function sendTypedToApp(payload) {
+        var activeFrame = document.querySelector('.page-frame.active');
+        if (activeFrame && activeFrame.contentWindow) {
+            activeFrame.contentWindow.postMessage(
+                Object.assign({ type: 'QANDY_KB_TYPED' }, payload),
+                (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*")
+            );
+        }
+    }
+    
     function sendProxyInput(type, extra) {
         if (typeof window.applyProxyInputToTarget === 'function') {
             window.applyProxyInputToTarget(type, proxyInputId, inputBuffer, extra);
@@ -643,6 +718,10 @@ function keyboard() {
     }
 
     window.press = function(e) {
+        var typedChar = null;
+        var typedChar = null;
+        var backWasMulti = false;
+        
         if (e && e.toApp && osMode !== 'app' && osMode !== 'app-edit' && osMode !== 'app-textarea') {
             if (document.body.classList.contains('app-mode') && typeof window.setOSMode === 'function') {
                 window.setOSMode('app');
@@ -659,8 +738,9 @@ function keyboard() {
 
         if (e.id === 'back') {
             if (osMode === 'app') { window.sendVirtualKey('Backspace'); return; }
-            if (hasSelection()) { deleteSelection(); }
+            if (hasSelection()) { backWasMulti = true; deleteSelection(); }
             else if (ctrlHeld && cursorPos > 0) {
+                backWasMulti = true;
                 var backTarget = prevWordPos(inputBuffer, cursorPos);
                 inputBuffer = inputBuffer.slice(0, backTarget) + inputBuffer.slice(cursorPos);
                 cursorPos = backTarget;
@@ -798,7 +878,9 @@ function keyboard() {
                 return;
             }
         } else if (e.id && /^f([1-9]|1[0-2])$/.test(e.id)) {
-            if (osMode === 'app') { window.sendVirtualKey(e.id.toUpperCase()); }
+            if (osMode === 'app' || osMode === 'app-edit' || osMode === 'app-textarea') {
+                window.sendVirtualKey(e.id.toUpperCase());
+            }
             return;
         } else if (e.id === 'enter') {
             if (osMode === 'app') {
@@ -842,6 +924,10 @@ function keyboard() {
             return;
         } else if (e.id === 'esc') {
             if (osMode === 'app-textarea' || osMode === 'app-edit') {
+                if (window.activeKeycapOpts && window.activeKeycapOpts.highlightF3) {
+                    sendTypedToApp({ id: 'esc' });
+                    return;
+                }
                 sendProxyInput('QANDY_COMMIT_INPUT');
                 window.setOSMode('app');
                 window.hideFullKeyboard();
@@ -851,7 +937,6 @@ function keyboard() {
                 }
                 return;
             }
-
             if (window.isVirtualKeyboardOpen && window.isVirtualKeyboardOpen()) {
                 window.hideFullKeyboard();
                 return;
@@ -942,6 +1027,13 @@ function keyboard() {
         if (osMode === 'app-edit' || osMode === 'app-textarea') {
             if (e.id !== 'enter') {
                 sendProxyInput('QANDY_UPDATE_INPUT');
+            }
+            if (typedChar !== null) {
+                sendTypedToApp({ char: typedChar });
+            } else if (e.id === 'back') {
+                sendTypedToApp({ id: 'back', multi: backWasMulti });
+            } else if (e.id) {
+                sendTypedToApp({ id: e.id });
             }
         }
     };

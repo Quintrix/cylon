@@ -365,6 +365,192 @@ window.onload = async function() {
     window.CylonGFX.clickMovesCursor = true;
 
     // ------------------------------------------------------------------------
+    // ADD TO DESKTOP HELPERS
+    // ------------------------------------------------------------------------
+    const VALID_ITEM_ID_RE = /^[A-Z][A-Za-z0-9]$/;
+    const FALLBACK_APP_ICON_ID = 'Aq';
+
+    function extractAppMetaFromHtml(html, filename) {
+        let iconId = FALLBACK_APP_ICON_ID;
+        let title = filename.replace(/\.html?$/i, '');
+
+        try {
+            const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+            const titleEl = doc.querySelector('title');
+            if (titleEl && titleEl.textContent.trim()) {
+                title = titleEl.textContent.trim();
+            }
+
+            const links = doc.querySelectorAll('link[rel~="icon"], link[rel="shortcut icon"]');
+            for (const link of links) {
+                const href = (link.getAttribute('href') || '').trim();
+                if (!href || /^data:/i.test(href)) continue;
+                const clean = href.split(/[?#]/)[0];
+                const base = clean.substring(clean.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+                if (VALID_ITEM_ID_RE.test(base)) {
+                    iconId = base;
+                    break;
+                }
+            }
+        } catch (e) {}
+
+        return { iconId, title };
+    }
+
+    async function resolveOsDrive(jdos) {
+        try {
+            const mnts = await jdos.mounts();
+            const cylonMount = mnts.find(m => m.name === 'cylon');
+            if (cylonMount) return 'cylon';
+
+            const current = mnts.find(m => m.current && m.name !== 'desktop');
+            if (current) return current.name;
+
+            const fallback = mnts.find(m => m.name !== 'desktop');
+            if (fallback) return fallback.name;
+        } catch (e) {}
+        return 'cylon';
+    }
+
+    async function getCurrentSectorHtmSet(jdos, sectorPath) {
+        const existing = new Set();
+        const drive = sectorPath.split(':')[0] || 'desktop';
+        let entries = [];
+
+        try {
+            entries = await jdos.dir(sectorPath);
+        } catch (e) {
+            return existing;
+        }
+
+        for (const entry of entries) {
+            if (entry.type !== 'file') continue;
+            const fname = entry.name.substring(entry.name.lastIndexOf('/') + 1);
+            if (fname.length < 4 || fname.length >= 8 || fname === 'm' || fname === 'e' || fname === 't') continue;
+            if (fname.startsWith('V') || fname.startsWith('X')) continue;
+
+            try {
+                const content = await jdos.load(`${drive}:/${entry.name}`);
+                if (!content) continue;
+                const matches = content.match(/[A-Za-z0-9_.-]+\.html?/gi);
+                if (matches) {
+                    matches.forEach(m => existing.add(m.toLowerCase()));
+                }
+            } catch (e) {}
+        }
+
+        return existing;
+    }
+
+    async function addHtmToDesktop(z, osDrive, filename, iconId, title) {
+        const gfx = window.CylonGFX;
+        const jdos = gfx.getDOS();
+        if (!jdos) return;
+
+        const sectorPath = gfx.currentPath.replace(/\/$/, '');
+        const zHex = gfx.encodeZ(z, gfx.gfxZBase || 10);
+        const destPath = `${sectorPath}/${iconId}${zHex}Za`;
+
+        try {
+            if (await jdos.exists(destPath)) {
+                if (window.parent && window.parent.print) {
+                    window.parent.print(`[.4]Cannot add ${filename}: ${destPath} already exists.[.]\n`);
+                }
+                return;
+            }
+
+            // Ensure the desktop displays a meaningful label if iconId isn't in cylon-gfx-itemid.js
+            if (gfx.getItemName(iconId) === 'Unknown' && title) {
+                const dtDrive = sectorPath.split(':')[0] || 'desktop';
+                const modPath = `${dtDrive}:/a/gfxItemID`;
+                let mods = {};
+                try {
+                    if (await jdos.exists(modPath)) {
+                        const raw = await jdos.load(modPath);
+                        if (raw && raw.trim()) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) mods = parsed;
+                        }
+                    }
+                } catch (e) {}
+
+                mods[iconId] = title.slice(0, 64);
+                if (!(await jdos.exists(`${dtDrive}:/a`))) {
+                    await jdos.mkdir(`${dtDrive}:/a`);
+                }
+                await jdos.save(modPath, JSON.stringify(mods));
+                if (typeof window.reloadItemIDMods === 'function') {
+                    await window.reloadItemIDMods();
+                }
+            }
+
+            await gfx.persistState(destPath, `${osDrive}:${filename}`);
+            await gfx.renderScreen();
+        } catch (err) {
+            if (window.parent && window.parent.print) {
+                window.parent.print(`[.4]Failed to add ${filename}: ${String(err.message || err)}[.]\n`);
+            }
+        }
+    }
+
+    async function showAddToDesktopMenu(z, clientX, clientY) {
+        const popMgr = window.parent && window.parent.CylonPopManager;
+        if (!popMgr || typeof popMgr.showContextMenu !== 'function') return;
+
+        const gfx = window.CylonGFX;
+        const jdos = gfx.getDOS();
+        if (!jdos) return;
+
+        const sectorPath = gfx.currentPath.replace(/\/$/, '');
+        const osDrive = await resolveOsDrive(jdos);
+        const existingOnSector = await getCurrentSectorHtmSet(jdos, sectorPath);
+
+        let rootEntries = [];
+        try {
+            rootEntries = await jdos.dir(`${osDrive}:/`);
+        } catch (e) {
+            if (window.parent && window.parent.print) {
+                window.parent.print(`[.4]Could not scan ${osDrive}:/ for .htm files.[.]\n`);
+            }
+            return;
+        }
+
+        const candidates = rootEntries
+            .filter(entry => {
+                if (entry.type !== 'file') return false;
+                const fname = entry.name.substring(entry.name.lastIndexOf('/') + 1);
+                const lower = fname.toLowerCase();
+                if (!/\.html?$/i.test(fname)) return false;
+                if (lower === 'cylon-desktop.htm') return false;
+                return !existingOnSector.has(lower);
+            })
+            .map(entry => entry.name.substring(entry.name.lastIndexOf('/') + 1))
+            .sort((a, b) => a.localeCompare(b));
+
+        const menuItems = [];
+        for (const fname of candidates) {
+            let html = '';
+            try {
+                html = await jdos.load(`${osDrive}:/${fname}`);
+            } catch (e) {}
+            const meta = extractAppMetaFromHtml(html, fname);
+            menuItems.push({
+                label: fname,
+                action: () => addHtmToDesktop(z, osDrive, fname, meta.iconId, meta.title)
+            });
+        }
+
+        if (menuItems.length === 0) {
+            menuItems.push({
+                label: '(No pages to add)',
+                action: () => {}
+            });
+        }
+
+        popMgr.showContextMenu({ clientX, clientY, view: window }, menuItems);
+    }
+
+    // ------------------------------------------------------------------------
     // TARGET MENU
     // ------------------------------------------------------------------------
     window.CylonGFX.showTargetMenu = function(z, clientX, clientY) {
@@ -408,6 +594,13 @@ window.onload = async function() {
                 }
             }
         });
+
+        if (!isRemote && items.length === 0) {
+            items.push({
+                label: 'Add To Desktop',
+                action: () => showAddToDesktopMenu(z, clientX, clientY)
+            });
+        }
 
         if (items.length > 0) {
             let mockEvent = { clientX, clientY, view: window };

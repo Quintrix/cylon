@@ -147,6 +147,7 @@ const LIVECD = Object.freeze(new Set([
     'cylon-gfx.js',
     'cylon-gfx-itemid.js',
     'cylon-gfx-compiler.htm',
+    'cylon-gfx-tileset.htm',
     'cylon-queville.htm',
     'cylon-queville.b64',
     'a/',
@@ -698,6 +699,20 @@ window.addEventListener('message', function(e) {
         }
 
         if (e.data.rect) window.panToRect(e.data.rect);
+    } else if (e.data.type === 'QANDY_KB_KEYCAPS') {
+        var senderFrame = Array.from(document.querySelectorAll('iframe.page-frame'))
+            .find(function(f) { return f.contentWindow === e.source; });
+        var ctxKey = senderFrame ? (senderFrame.dataset.filename || '__app__') : '__terminal__';
+        if (typeof window.setKeyboardKeycaps === 'function') {
+            window.setKeyboardKeycaps(
+                e.data.clear ? null : (e.data.keycaps || null),
+                ctxKey,
+                e.data.clear ? null : {
+                    upperLetters: !!e.data.upperLetters,
+                    highlightF3: !!e.data.highlightF3
+                }
+            );
+        }
     } else if (e.data.type === 'QANDY_INPUT_RECT') {
         if (e.data.id === proxyInputId && e.data.metrics) {
             window.proxyInputMetrics = e.data.metrics;
@@ -1261,6 +1276,11 @@ function loadNext() {
         } else if (e.key === 'Meta' || e.key === 'OS' || e.key === 'Windows') { 
             window.toggleFullKeyboard(); 
             e.preventDefault(); 
+
+
+        } else if (/^F([1-9]|1[0-2])$/.test(e.key)) {
+            e.preventDefault();
+            window.press({id: e.key.toLowerCase(), shift: e.shiftKey, ctrl: e.ctrlKey});
         } else if (e.key === 'Backspace') { window.press({id: 'back', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
         else if (e.key === 'Enter') { window.press({id: 'enter', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
         else if (e.key === 'ArrowUp') { window.press({id: 'up', shift: e.shiftKey, ctrl: e.ctrlKey}); e.preventDefault(); }
