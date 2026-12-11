@@ -668,8 +668,6 @@ function getItemLabel(id) {
 }
 
 function showInvenItemMenu(itemId, e, slotEl) {
-    const actions = getInventoryActions(itemId);
-
     let clientX = e && e.clientX;
     let clientY = e && e.clientY;
     if (!clientX && !clientY && slotEl) {
@@ -678,14 +676,16 @@ function showInvenItemMenu(itemId, e, slotEl) {
         clientY = r.top + r.height / 2;
     }
 
+    const actions = getInventoryActions(itemId, clientX, clientY);
+
     const popMgr = window.parent && window.parent.CylonPopManager;
     if (popMgr && typeof popMgr.showContextMenu === 'function') {
         popMgr.showContextMenu({ clientX, clientY, view: window }, actions);
     } else {
-        const links = actions.map(a => {
-            const cmd = a.gfxCmd ? `gfx:${escapeAttr(a.gfxCmd)}` : `gfx:SDVd${escapeAttr(itemId)}`;
-            return `<a href="${cmd}">${escapeAttr(a.label)}</a>`;
-        }).join('<br>');
+        const links = actions
+            .filter(a => a.gfxCmd)
+            .map(a => `<a href="gfx:${escapeAttr(a.gfxCmd)}">${escapeAttr(a.label)}</a>`)
+            .join('<br>');
         pop(`<div style="padding:6px;">${links}</div>`, 'center');
     }
 }
@@ -769,7 +769,7 @@ function isItemWorn(itemId) {
     return parts.some(p => codes.includes(p));
 }
 
-function getInventoryActions(itemId) {
+function getInventoryActions(itemId, clientX, clientY) {
     const label = getItemLabel(itemId);
     const actions = [];
 
@@ -779,6 +779,13 @@ function getInventoryActions(itemId) {
             label: `${getWearSlotVerb(itemId, worn)} ${label}`,
             gfxCmd: `SDVu${itemId}`,
             action: () => gfxClick(`SDVu${itemId}`)
+        });
+    }
+
+    if (itemId === DEVTEAM_HAT_ID) {
+        actions.push({
+            label: 'Save Options',
+            action: () => showSaveOptionsMenu(clientX, clientY)
         });
     }
 
@@ -967,42 +974,15 @@ async function selectServer(serverUrl) {
     }
 }
 
-function showSayPopup() {
-    if (typeof window.popInput !== 'function') return;
-    activePopInputId = 'say';
-    window.popInput({
-        id: 'say',
-        title: 'Say Something',
-        position: 'topcenter',
-        force: true,
-        fields: [
-            {
-                name: 'msg',
-                type: 'text',
-                maxLength: 80,
-                placeholder: 'Type message, press ENTER',
-                width: '220px',
-                submitAction: 'submit'
-            }
-        ],
-        actions: [
-            { label: 'Cancel', action: 'cancel', kind: 'link' }
-        ],
-        onClose: () => {
-            if (activePopInputId === 'say') activePopInputId = null;
-        }
-    }, (action, values) => {
-        if (action === 'cancel') {
-            activePopInputId = null;
-            if (typeof window.hpopInput === 'function') window.hpopInput();
-            return;
-        }
-        const msg = (values.msg || '').trim();
-        activePopInputId = null;
-        if (typeof window.hpopInput === 'function') window.hpopInput();
-        if (!msg) return;
-        window.CylonGFX.handleGfxCommand('say', msg);
-    });
+function focusChatInput() {
+    setSidebarTab('chat');
+    const chatInput = document.getElementById('Chat');
+    if (!chatInput) return;
+    if (window.CylonSDK && typeof window.CylonSDK.focusInput === 'function') {
+        window.CylonSDK.focusInput(chatInput);
+    } else {
+        chatInput.focus();
+    }
 }
 
 // --- Sidebar Tabs & Sector Chatroom State ---
@@ -1418,9 +1398,13 @@ function handleTileClick(z, clientX, clientY) {
         });
         menuItems.push({
             label: 'Say Something',
-            action: () => showSayPopup()
+            action: () => focusChatInput()
         });
         if (devMode) {
+            menuItems.push({
+                label: 'Add Object',
+                action: () => showAddObjectPopup()
+            });
             const tData = (window.CylonGFX && window.CylonGFX.mapTiles && window.CylonGFX.mapTiles[window.map]) || '';
             const tileCode = tData.substring(z * 2, z * 2 + 2) || 'Za';
             const activeFill = window.CylonGFX && window.CylonGFX.fillTileCode;
@@ -1436,10 +1420,6 @@ function handleTileClick(z, clientX, clientY) {
                     action: () => window.CylonCommand('gfx fill off')
                 });
             }
-            menuItems.push({
-                label: 'Save Options',
-                action: () => showSaveOptionsMenu(clientX, clientY)
-            });
         }
     }
 
@@ -1479,6 +1459,67 @@ function getExportGfxFilename() {
     let name = (window.gfxDrive || window.desktopDrive || 'cylon-queville.gfx').trim();
     if (!/\.gfx$/i.test(name)) name += '.gfx';
     return name;
+}
+
+function showAddObjectPopup() {
+    if (!loggedInUser || !window.playerAvatar || typeof window.popInput !== 'function') return;
+    const targetZ = window.playerZ;
+    const targetZStr = encodeTileZ(targetZ);
+    const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
+    const makePreview = (code) => ({
+        src: `${iconDir}${code}.png`,
+        label: getItemLabel(code)
+    });
+
+    activePopInputId = 'addobj';
+    window.popInput({
+        id: 'addobj',
+        layout: 'inline',
+        inlineTitle: 'Object:',
+        preview: makePreview('Za'),
+        position: 'topcenter',
+        force: true,
+        emitChange: true,
+        fields: [
+            {
+                name: 'code',
+                type: 'text',
+                value: 'Za',
+                width: '3.2em',
+                qandyCode: true,
+                autoFocus: true,
+                submitAction: 'submit'
+            },
+            {
+                name: 'includeZ',
+                type: 'checkbox',
+                label: 'z-location',
+                checked: false
+            }
+        ],
+        actions: [
+            { label: 'ENTER', action: 'submit', kind: 'button', primary: true }
+        ],
+        onChange: (field, value) => {
+            if (field === 'code' && typeof window.updatePopInput === 'function') {
+                const code = String(value || 'Za').padEnd(2, 'a').slice(0, 2);
+                window.updatePopInput({ preview: makePreview(code) });
+            }
+        },
+        onClose: () => {
+            if (activePopInputId === 'addobj') activePopInputId = null;
+        }
+    }, (action, values) => {
+        activePopInputId = null;
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+        if (action !== 'submit') return;
+
+        const code = String(values.code || 'Za').trim();
+        if (!code || code === 'Za') return;
+
+        const data = values.includeZ ? targetZStr : 'Za';
+        window.CylonCommand(`gfx obj ${code} ${data}`);
+    });
 }
 
 function triggerBrowserDownload(filename, text) {

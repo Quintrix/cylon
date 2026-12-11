@@ -71,12 +71,15 @@ window.popInput = function(config, onAction) {
     const requestId = 'pi_' + (++popInputSeq);
     const safeConfig = Object.assign({}, config);
     const onClose = typeof safeConfig.onClose === 'function' ? safeConfig.onClose : null;
+    const onChange = typeof safeConfig.onChange === 'function' ? safeConfig.onChange : null;
     delete safeConfig.onClose;
+    delete safeConfig.onChange;
 
-    if (typeof onAction === 'function' || onClose) {
+    if (typeof onAction === 'function' || onClose || onChange) {
         popInputCallbacks.set(requestId, {
             onAction: typeof onAction === 'function' ? onAction : null,
-            onClose: onClose
+            onClose: onClose,
+            onChange: onChange
         });
     }
     window.parent.postMessage({
@@ -1081,6 +1084,11 @@ window.addEventListener('message', (e) => {
     if (e.data.type === 'CYLON_POP_INPUT_EVENT' && e.data.requestId) {
         const entry = popInputCallbacks.get(e.data.requestId);
         if (entry && entry.onAction) entry.onAction(e.data.action, e.data.values || {});
+        return;
+    }
+    if (e.data.type === 'CYLON_POP_INPUT_CHANGE' && e.data.requestId) {
+        const entry = popInputCallbacks.get(e.data.requestId);
+        if (entry && entry.onChange) entry.onChange(e.data.field, e.data.value, e.data.values || {});
         return;
     }
     if (e.data.type === 'CYLON_POP_INPUT_CLOSED' && e.data.requestId) {

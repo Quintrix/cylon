@@ -318,6 +318,17 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   var register = Object.create(driveReg);
   var univacRegDirty = false;
 
+  if (options && options.memRegs && typeof options.memRegs === 'object') {
+     for (var mk in options.memRegs) {
+       if (Object.prototype.hasOwnProperty.call(options.memRegs, mk) && isMemoryReg(mk) && mk !== '$^') {
+         var mv = options.memRegs[mk];
+         if (typeof mv === 'string' && mv.length === 2) {
+           register[mk] = mv;
+         }
+       }
+     }
+  }
+
   function setReg(key, val) {
     if (!isAnyReg(key)) return;
     if (isUnivacReg(key)) {
@@ -536,6 +547,46 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return data.substring(charIdx, charIdx + 2);
   }
 
+   function _hasInventoryItem(invContent, target) {
+     if (!invContent || !target || target.length !== 2 || target.charAt(0) === REG_PREFIX) return false;
+     var i = 0;
+     while (i < invContent.length) {
+       if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
+         i += 4;
+         continue;
+       }
+       if (i + 2 <= invContent.length) {
+         if (invContent.slice(i, i + 2) === target) return true;
+         i += 2;
+       } else {
+         break;
+       }
+     }
+     return false;
+   }
+
+   function _replaceInventoryItem(invContent, target, replacement) {
+     if (!invContent || !target || !replacement) return invContent;
+     if (target.length !== 2 || replacement.length !== 2) return invContent;
+     if (target.charAt(0) === REG_PREFIX || replacement.charAt(0) === REG_PREFIX) return invContent;
+     var i = 0;
+     while (i < invContent.length) {
+       if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
+         i += 4;
+         continue;
+       }
+       if (i + 2 <= invContent.length) {
+         if (invContent.slice(i, i + 2) === target) {
+           return invContent.slice(0, i) + replacement + invContent.slice(i + 2);
+         }
+         i += 2;
+       } else {
+         break;
+       }
+     }
+     return invContent;
+   }
+
   // ── Sector scroll-on (a) / scroll-off (z) hooks ───────────────────────────
 
   var suppressSectorHooks = !!(options && options.suppressSectorHooks);
@@ -680,9 +731,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Vu': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
           if (!switchopen && state.playerid && VU_RE.test(noun)) {
-            if (state.content.indexOf(noun) > -1) {
+            if (_hasInventoryItem(state.content, noun)) {
               var re = new RegExp(noun.charAt(0) + '.');
               if (state.avatar.indexOf(noun) > -1) {
                 state.avatar = state.avatar.replace(noun, '');
@@ -697,9 +748,8 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Xi': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
-          var ifinv = false;
-          if (state.content.indexOf(noun) === -1) { ifinv = true; }
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          var ifinv = !_hasInventoryItem(state.content, noun);
           if (ifnot) ifinv = !ifinv;
           if (ifinv) { switchopen = true; }
           ifnot = false;
@@ -707,8 +757,8 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Xj': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
-          var notWorn = (state.avatar || '').indexOf(noun) === -1;
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          var notWorn = !noun || noun.length !== 2 || (state.avatar || '').indexOf(noun) === -1;
           if (ifnot) notWorn = !notWorn;
           if (notWorn) { switchopen = true; }
           ifnot = false;
@@ -954,18 +1004,19 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Xr': {
-          var noun1 = activeTape.slice(column, column + 2); column += 2;
-          var noun2 = activeTape.slice(column, column + 2); column += 2;
-          if (!switchopen) {
-            state.content = state.content.replace(noun1, noun2);
+          var noun1 = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          var noun2 = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          if (!switchopen && noun1.length === 2 && noun2.length === 2 &&
+              noun1.charAt(0) !== REG_PREFIX && noun2.charAt(0) !== REG_PREFIX) {
+            state.content = _replaceInventoryItem(state.content, noun1, noun2);
           }
           break;
         }
 
         case 'Vm': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
 
-          if (!switchopen) {
+          if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             var resolvedZ = state.zStr;
             var targetPath = 'w/' + state.sector + '/' + noun + resolvedZ;
 
@@ -981,29 +1032,30 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         }
 
         case 'Vr': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
-          if (!switchopen) {
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             output += "S^Vr" + noun + state.zStr + "^S";
           }
           break;
         }
 
+
         case 'Vd': {
-          var noun = activeTape.slice(column, column + 2); column += 2;
-          if (!switchopen) {
+          var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
+          if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             if (ifnot) {
-              if (state.content.indexOf('Za') > -1) {
+              if (_hasInventoryItem(state.content, 'Za')) {
                 var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
                 var checkLoad = _deps.fileLoad(driveName, '/', targetPath, sessionToken);
                 if (checkLoad.success) {
-                  state.content = state.content.replace('Za', noun);
+                  state.content = _replaceInventoryItem(state.content, 'Za', noun);
                   _deps.fileDelete(driveName, '/', targetPath, sessionToken);
                 }
               }
             } else {
-              if (state.content.indexOf(noun) > -1) {
-                state.content = state.content.replace(noun, 'Za');
-                if (state.avatar.indexOf(noun) > -1 && state.content.indexOf(noun) === -1) {
+              if (_hasInventoryItem(state.content, noun)) {
+                state.content = _replaceInventoryItem(state.content, noun, 'Za');
+                if (state.avatar.indexOf(noun) > -1 && !_hasInventoryItem(state.content, noun)) {
                   state.avatar = state.avatar.replace(noun, '');
                 }
                 var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
@@ -1762,6 +1814,16 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     item:     state.id,
     output:   output
   };
+
+   var outMemRegs = {};
+   for (var mr = 0; mr < MEMORY_REG_CHARS.length; mr++) {
+     var mrKey = REG_PREFIX + MEMORY_REG_CHARS.charAt(mr);
+     if (mrKey === '$^') continue;
+     if (Object.prototype.hasOwnProperty.call(register, mrKey) && register[mrKey] && register[mrKey] !== '00') {
+       outMemRegs[mrKey] = register[mrKey];
+     }
+   }
+
 }
 
 function getDriveRegisters(driveName) {

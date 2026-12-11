@@ -374,6 +374,7 @@ window.setOSMode = function(mode, promptText) {
     if (mode !== 'app-edit' && mode !== 'app-textarea') {
         window.proxyInputInPopup = false;
         window.proxyInputMask = false;
+        window.proxyInputQandyCode = false;
         window.proxyInputType = 'text';
         window.proxyInputMaxLen = null;
         window.proxyInputMetrics = null;
@@ -419,8 +420,11 @@ function activatePopProxyInput(el) {
     window.proxyInputInPopup = true;
     window.proxyInputType = el.tagName === 'TEXTAREA' ? 'textarea' : rawType;
     window.proxyInputMask = (rawType === 'password');
+    window.proxyInputQandyCode = !!(el.dataset && el.dataset.qandyCode === 'true');
     proxyInputId = el.id;
-    window.proxyInputMaxLen = el.hasAttribute('maxlength') ? parseInt(el.getAttribute('maxlength'), 10) : null;
+    window.proxyInputMaxLen = window.proxyInputQandyCode
+        ? null
+        : (el.hasAttribute('maxlength') ? parseInt(el.getAttribute('maxlength'), 10) : null);
 
     const label = el.placeholder || el.title || el.name || el.id;
     window.setOSMode(
@@ -436,6 +440,8 @@ function activatePopProxyInput(el) {
     window.updateOverlayInput();
     return true;
 }
+
+window.activatePopProxyInput = activatePopProxyInput;
 
 window.handleTabCycle = function(shiftHeld) {
     if (osMode !== 'app' && osMode !== 'app-cli' && osMode !== 'app-edit' && osMode !== 'app-textarea') return;
@@ -529,6 +535,33 @@ window.applyProxyInputToTarget = function(type, id, value, extra) {
         var popRoot = document.getElementById('cylon-pop');
         var el = popRoot ? popRoot.querySelector('#' + CSS.escape(id)) : document.getElementById(id);
         if (el) {
+            if (el.dataset && el.dataset.qandyCode === 'true' && type === 'QANDY_UPDATE_INPUT') {
+                var prev = el.dataset.qandyPrev || 'Za';
+                var next = prev;
+                if (window._lastProxyKeyId === 'back' || window._lastProxyKeyId === 'del') {
+                    if (value === '') {
+                        next = 'Za';
+                    } else if (value.length === 1) {
+                        next = (value === prev.charAt(0)) ? (prev.charAt(0) + 'a') : ('Z' + prev.charAt(1));
+                    }
+                } else if (value.length === 2 && value !== prev && /^[A-Z][a-z0-9_,\-+=;'()[\]@%{}^]$/.test(value)) {
+                    next = value;
+                } else if (value !== prev && value.length > 0) {
+                    var idx = Math.max(0, Math.min(value.length - 1, cursorPos - 1));
+                    var ch = value.charAt(idx);
+                    if (/^[A-Z]$/.test(ch)) {
+                        next = ch + prev.charAt(1);
+                    } else if (/^[a-z0-9_,\-+=;'()[\]@%{}^]$/.test(ch)) {
+                        next = prev.charAt(0) + ch;
+                    }
+                }
+                el.dataset.qandyPrev = next;
+                value = next;
+                inputBuffer = next;
+                cursorPos = next.length;
+                selAnchor = null;
+                if (window.renderInputLine) window.renderInputLine();
+            }
             el.value = value;
             el.dispatchEvent(new Event('input', { bubbles: true }));
             if (type === 'QANDY_COMMIT_INPUT') {
@@ -1493,7 +1526,7 @@ function installKeyboardHook() {
     if (typeof window.press === 'function') {
         _origPress = window.press;
         window.press = function(args) {
-            // Only broadcast if this keypress originated locally (not from the network)
+            window._lastProxyKeyId = (args && args.id) ? args.id : null;
             if (!args._fromNetwork && window.CylonKrystals) {
                 window.CylonKrystals.broadcast('keyboard', args);
             }

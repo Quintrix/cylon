@@ -613,6 +613,7 @@ function removePlayerFromWorld(player, session) {
         if (uResult.playerid) player.pubId = uResult.playerid;
         if (uResult.item) player.item = uResult.item + player.pubId;
         player.fullPath = uResult.fullPath;
+        if (uResult.memRegs) player.memRegs = uResult.memRegs;
         if (uResult.output) omegaOutput += uResult.output;
       }
     };
@@ -707,8 +708,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.z        = uResult.z;
         player.avatar   = uResult.avatar;
         if (uResult.playerid) player.pubId = uResult.playerid;
-        if (uResult.item) player.item  = uResult.item + player.pubId;
+        if (uResult.item) player.item = uResult.item + player.pubId;
         player.fullPath = uResult.fullPath;
+        if (uResult.memRegs) player.memRegs = uResult.memRegs;
         output += uResult.output;
       }
     }
@@ -724,8 +726,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.z        = uResult.z;
         player.avatar   = uResult.avatar;
         if (uResult.playerid) player.pubId = uResult.playerid;
-        if (uResult.item) player.item  = uResult.item + player.pubId;
+        if (uResult.item) player.item = uResult.item + player.pubId;
         player.fullPath = uResult.fullPath;
+        if (uResult.memRegs) player.memRegs = uResult.memRegs;
         output += uResult.output;
       }
     }
@@ -904,12 +907,13 @@ async function plugboard(req, stacker, plugs, drive, session) {
             opt: objdata
           });
           if (uResult) {
-            player.map = uResult.sector;
-            player.z = uResult.z;
-            player.avatar = uResult.avatar;
+            player.map      = uResult.sector;
+            player.z        = uResult.z;
+            player.avatar   = uResult.avatar;
             if (uResult.playerid) player.pubId = uResult.playerid;
             if (uResult.item) player.item = uResult.item + player.pubId;
             player.fullPath = uResult.fullPath;
+            if (uResult.memRegs) player.memRegs = uResult.memRegs;
             output += uResult.output;
           }
         }
@@ -988,12 +992,13 @@ async function plugboard(req, stacker, plugs, drive, session) {
             opt: objopt
           });
           if (uResult) {
-            player.map = uResult.sector;
-            player.z = uResult.z;
-            player.avatar = uResult.avatar;
+            player.map      = uResult.sector;
+            player.z        = uResult.z;
+            player.avatar   = uResult.avatar;
             if (uResult.playerid) player.pubId = uResult.playerid;
             if (uResult.item) player.item = uResult.item + player.pubId;
             player.fullPath = uResult.fullPath;
+            if (uResult.memRegs) player.memRegs = uResult.memRegs;
             output += uResult.output;
           }
         }
@@ -1040,13 +1045,15 @@ async function plugboard(req, stacker, plugs, drive, session) {
                 let uResult = UNIVAC(drive, player.fullPath, 'w/f', session, {
                   playerStatus: getPlayerStatus(player)
                 });
+
                 if (uResult) {
-                  player.map = uResult.sector;
-                  player.z = uResult.z;
-                  player.avatar = uResult.avatar;
+                  player.map      = uResult.sector;
+                  player.z        = uResult.z;
+                  player.avatar   = uResult.avatar;
                   if (uResult.playerid) player.pubId = uResult.playerid;
                   if (uResult.item) player.item = uResult.item + player.pubId;
                   player.fullPath = uResult.fullPath;
+                  if (uResult.memRegs) player.memRegs = uResult.memRegs;
                   output += uResult.output;
                 }
               }

@@ -2113,6 +2113,7 @@ global.PageOpen = async function (filename, title) {
             if (key === this.activeContextKey && window.proxyInputInPopup) {
                 window.proxyInputInPopup = false;
                 window.proxyInputMask = false;
+                window.proxyInputQandyCode = false;
                 window.proxyInputType = 'text';
                 window.proxyInputMaxLen = null;
                 if (typeof window.hideFullKeyboard === 'function') window.hideFullKeyboard();
@@ -2330,6 +2331,7 @@ global.PageOpen = async function (filename, title) {
         buildPopInputFragment: function(inputState) {
             const cfg = inputState.config || {};
             const frag = document.createDocumentFragment();
+            const isInline = cfg.layout === 'inline';
 
             const root = document.createElement('div');
             root.style.cssText = [
@@ -2384,9 +2386,28 @@ global.PageOpen = async function (filename, title) {
             const collectValues = () => {
                 const vals = {};
                 for (const name of Object.keys(fieldEls)) {
-                    vals[name] = fieldEls[name].value;
+                    const el = fieldEls[name];
+                    vals[name] = (el.type === 'checkbox') ? !!el.checked : el.value;
                 }
                 return vals;
+            };
+
+            const triggerChange = (fieldName, fieldEl) => {
+                if (!cfg.emitChange) return;
+                const val = (fieldEl.type === 'checkbox') ? !!fieldEl.checked : fieldEl.value;
+                const values = collectValues();
+                if (typeof inputState.onChange === 'function') {
+                    inputState.onChange(fieldName, val, values);
+                } else if (inputState.sourceWin && inputState.requestId) {
+                    const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+                    inputState.sourceWin.postMessage({
+                        type: 'CYLON_POP_INPUT_CHANGE',
+                        requestId: inputState.requestId,
+                        field: fieldName,
+                        value: val,
+                        values: values
+                    }, origin);
+                }
             };
 
             const triggerAction = (actionName) => {
@@ -2450,53 +2471,145 @@ global.PageOpen = async function (filename, title) {
                 msgEl.style.display = 'none';
             }
             inputState.msgEl = msgEl;
-            root.appendChild(msgEl);
+            if (!isInline) root.appendChild(msgEl);
 
             const fields = Array.isArray(cfg.fields) ? cfg.fields : [];
+            const actions = Array.isArray(cfg.actions) ? cfg.actions : [];
+
+            const buildFieldInput = (f) => {
+                const rawType = String(f.type || '').toLowerCase();
+                if (rawType === 'checkbox') {
+                    const cb = document.createElement('input');
+                    cb.type = 'checkbox';
+                    cb.id = 'qandy-pop-field-' + String(f.name || 'field').replace(/[^A-Za-z0-9_-]/g, '_');
+                    cb.name = String(f.name || 'field');
+                    cb.checked = !!f.checked;
+                    cb.style.cssText = 'margin:0; cursor:pointer; accent-color:var(--fg-color, #0f0);';
+                    cb.addEventListener('change', () => triggerChange(cb.name, cb));
+                    fieldEls[cb.name] = cb;
+                    return cb;
+                }
+
+                const fType = SAFE_PROXY_INPUT_TYPES.has(rawType) ? rawType : 'text';
+                const el = document.createElement(fType === 'textarea' ? 'textarea' : 'input');
+                if (fType !== 'textarea') el.type = fType;
+                el.id = 'qandy-pop-field-' + String(f.name || 'field').replace(/[^A-Za-z0-9_-]/g, '_');
+                el.name = String(f.name || 'field');
+                if (f.value !== undefined && f.value !== null) el.value = String(f.value);
+                if (f.placeholder) el.placeholder = String(f.placeholder);
+                if (f.maxLength) el.maxLength = Number(f.maxLength);
+                if (f.qandyCode) {
+                    el.dataset.qandyCode = 'true';
+                    el.dataset.qandyPrev = (f.value !== undefined && f.value !== null) ? String(f.value) : 'Za';
+                }
+                if (f.autoFocus) {
+                    inputState.autoFocusEl = el;
+                }
+                el.setAttribute('autocomplete', 'off');
+                el.style.cssText = [
+                    'box-sizing: border-box',
+                    'padding: 4px 6px',
+                    'font-family: inherit',
+                    'font-size: 13px',
+                    'background: var(--input-bg, #000)',
+                    'color: var(--input-fg, #0f0)',
+                    'border: 1px solid var(--sel-bg, #333)',
+                    'border-radius: 3px',
+                    f.qandyCode ? 'text-align:center; font-weight:bold' : '',
+                    f.width ? ('width:' + sanitizeCssVal(f.width, '100%')) : (cfg.layout === 'grid' ? 'width:130px' : 'width:100%')
+                ].filter(Boolean).join(';');
+
+                el.addEventListener('input', () => triggerChange(el.name, el));
+
+                if (f.submitAction) {
+                    el.addEventListener('keydown', (ev) => {
+                        if (ev.key === 'Enter') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            triggerAction(f.submitAction);
+                        }
+                    });
+                }
+
+                fieldEls[el.name] = el;
+                return el;
+            };
+
+            if (isInline) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;';
+
+                if (cfg.inlineTitle) {
+                    const lbl = document.createElement('span');
+                    lbl.textContent = String(cfg.inlineTitle);
+                    lbl.style.cssText = 'font-weight:bold; color:var(--sel-fg, var(--fg-color, #0f0));';
+                    row.appendChild(lbl);
+                }
+
+                if (cfg.preview) {
+                    const prevWrap = document.createElement('div');
+                    prevWrap.style.cssText = 'display:flex; flex-direction:column; align-items:center; gap:2px; min-width:56px;';
+                    const pImg = document.createElement('img');
+                    pImg.width = 32;
+                    pImg.height = 32;
+                    pImg.style.cssText = 'display:block; width:32px; height:32px; object-fit:contain; image-rendering:pixelated;';
+                    pImg.onerror = function() { this.style.visibility = 'hidden'; };
+                    const safePrevSrc = resolveImgSrc(cfg.preview.src);
+                    if (safePrevSrc) pImg.src = safePrevSrc;
+                    else pImg.style.visibility = 'hidden';
+
+                    const pLbl = document.createElement('div');
+                    pLbl.textContent = String(cfg.preview.label || '');
+                    pLbl.style.cssText = 'font-size:11px; line-height:1.1; text-align:center; color:var(--menu-fg, #aaa); max-width:90px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+
+                    prevWrap.appendChild(pImg);
+                    prevWrap.appendChild(pLbl);
+                    row.appendChild(prevWrap);
+                    inputState.previewImgEl = pImg;
+                    inputState.previewLblEl = pLbl;
+                }
+
+                fields.forEach(f => {
+                    const el = buildFieldInput(f);
+                    if (el.type === 'checkbox') {
+                        const cbLbl = document.createElement('label');
+                        cbLbl.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:13px; cursor:pointer; user-select:none;';
+                        cbLbl.appendChild(el);
+                        if (f.label) cbLbl.appendChild(document.createTextNode(String(f.label)));
+                        row.appendChild(cbLbl);
+                    } else {
+                        row.appendChild(el);
+                    }
+                });
+
+                actions.forEach(a => {
+                    if (a.kind === 'link') {
+                        row.appendChild(makeLinkEl(a.label, () => triggerAction(a.action || 'cancel')));
+                    } else {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = String(a.label || 'OK');
+                        btn.style.cssText = makeBtnStyle(!!a.primary);
+                        btn.addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            triggerAction(a.action || 'submit');
+                        });
+                        row.appendChild(btn);
+                    }
+                });
+
+                root.appendChild(row);
+                root.appendChild(msgEl);
+                frag.appendChild(root);
+                return frag;
+            }
+
             if (fields.length > 0) {
                 const isGrid = cfg.layout === 'grid';
                 const fieldsWrap = document.createElement('div');
                 fieldsWrap.style.cssText = isGrid
                     ? 'display:inline-grid; grid-template-columns:auto auto auto; align-items:center; gap:5px 6px; margin:0 auto;'
                     : 'display:flex; flex-direction:column; gap:6px;';
-
-                const buildFieldInput = (f) => {
-                    const fType = SAFE_PROXY_INPUT_TYPES.has(String(f.type || '').toLowerCase())
-                        ? String(f.type).toLowerCase()
-                        : 'text';
-                    const el = document.createElement(fType === 'textarea' ? 'textarea' : 'input');
-                    if (fType !== 'textarea') el.type = fType;
-                    el.id = 'qandy-pop-field-' + String(f.name || 'field').replace(/[^A-Za-z0-9_-]/g, '_');
-                    el.name = String(f.name || 'field');
-                    if (f.value !== undefined && f.value !== null) el.value = String(f.value);
-                    if (f.placeholder) el.placeholder = String(f.placeholder);
-                    if (f.maxLength) el.maxLength = Number(f.maxLength);
-                    el.setAttribute('autocomplete', 'off');
-                    el.style.cssText = [
-                        'box-sizing: border-box',
-                        'padding: 4px 6px',
-                        'font-family: inherit',
-                        'font-size: 13px',
-                        'background: var(--input-bg, #000)',
-                        'color: var(--input-fg, #0f0)',
-                        'border: 1px solid var(--sel-bg, #333)',
-                        'border-radius: 3px',
-                        f.width ? ('width:' + sanitizeCssVal(f.width, '100%')) : (isGrid ? 'width:130px' : 'width:100%')
-                    ].join(';');
-
-                    if (f.submitAction) {
-                        el.addEventListener('keydown', (ev) => {
-                            if (ev.key === 'Enter') {
-                                ev.preventDefault();
-                                ev.stopPropagation();
-                                triggerAction(f.submitAction);
-                            }
-                        });
-                    }
-
-                    fieldEls[el.name] = el;
-                    return el;
-                };
 
                 fields.forEach(f => {
                     if (f.inlineAction) {
@@ -2539,6 +2652,12 @@ global.PageOpen = async function (filename, title) {
                         } else {
                             fieldsWrap.appendChild(document.createElement('span'));
                         }
+                    } else if (el.type === 'checkbox') {
+                        const cbLbl = document.createElement('label');
+                        cbLbl.style.cssText = 'display:inline-flex; align-items:center; gap:5px; font-size:13px; cursor:pointer;';
+                        cbLbl.appendChild(el);
+                        if (f.label) cbLbl.appendChild(document.createTextNode(String(f.label)));
+                        fieldsWrap.appendChild(cbLbl);
                     } else {
                         if (f.label) {
                             const lbl = document.createElement('label');
@@ -2554,7 +2673,6 @@ global.PageOpen = async function (filename, title) {
                 root.appendChild(fieldsWrap);
             }
 
-            const actions = Array.isArray(cfg.actions) ? cfg.actions : [];
             if (actions.length > 0) {
                 const actRow = document.createElement('div');
                 actRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;';
@@ -2625,6 +2743,9 @@ global.PageOpen = async function (filename, title) {
                 st.fragment = null;
                 this.mountPopNode(frag, st.pos);
                 this.syncGlobalsFromActive();
+                if (inputState.autoFocusEl && typeof window.activatePopProxyInput === 'function') {
+                    window.activatePopProxyInput(inputState.autoFocusEl);
+                }
             } else {
                 st.fragment = frag;
             }
@@ -2645,11 +2766,29 @@ global.PageOpen = async function (filename, title) {
                 inputState.msgEl.textContent = msg;
                 inputState.msgEl.style.display = msg ? '' : 'none';
             }
+            if (patch.preview && typeof patch.preview === 'object') {
+                if (inputState.previewImgEl && Object.prototype.hasOwnProperty.call(patch.preview, 'src')) {
+                    const safeSrc = resolveImgSrc(patch.preview.src);
+                    if (safeSrc) {
+                        inputState.previewImgEl.style.visibility = 'visible';
+                        inputState.previewImgEl.src = safeSrc;
+                    } else {
+                        inputState.previewImgEl.style.visibility = 'hidden';
+                    }
+                }
+                if (inputState.previewLblEl && Object.prototype.hasOwnProperty.call(patch.preview, 'label')) {
+                    inputState.previewLblEl.textContent = String(patch.preview.label || '');
+                }
+            }
             if (patch.values && typeof patch.values === 'object' && inputState.fieldEls) {
                 for (const name of Object.keys(patch.values)) {
                     const el = inputState.fieldEls[name];
                     if (el) {
-                        el.value = String(patch.values[name] == null ? '' : patch.values[name]);
+                        if (el.type === 'checkbox') {
+                            el.checked = !!patch.values[name];
+                        } else {
+                            el.value = String(patch.values[name] == null ? '' : patch.values[name]);
+                        }
                     }
                 }
             }
