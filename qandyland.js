@@ -916,6 +916,41 @@ async function plugboard(req, stacker, plugs, drive, session) {
         break;
       }
 
+      case 'WH': {
+        if (tape) { runtape(tape); tape = ""; }
+        let online = [];
+        for (let entry of playerIndex.values()) {
+          if (!entry || entry.drive !== drive) continue;
+          if (!entry.username || !entry.item || entry.item.startsWith('Za')) continue;
+          let cleanName = String(entry.username)
+            .replace(/[\x00-\x1f\x7f~|]/g, '')
+            .replace(/--/g, '-')
+            .trim();
+          if (!cleanName) continue;
+          let cleanPub = String(entry.pubId || '')
+            .replace(/[^A-Za-z0-9]/g, '')
+            .slice(0, 4);
+          online.push({
+            name: cleanName,
+            pubId: cleanPub,
+            isGuest: !entry.userKey
+          });
+        }
+        online.sort(function (a, b) {
+          if (a.isGuest !== b.isGuest) return a.isGuest ? 1 : -1;
+          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        });
+        let encoded = online.map(function (p) {
+          return p.pubId ? (p.name + '|' + p.pubId) : p.name;
+        }).join('~');
+        output += 'S^WH' + encoded + '--^S';
+        if (!session) {
+          refresh = false;
+          skipPostTick = true;
+        }
+        break;
+      }
+
       case 'OC': {
         if (tape) { runtape(tape); tape = ""; }
         let objfile = null;

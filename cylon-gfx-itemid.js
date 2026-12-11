@@ -118,8 +118,14 @@ window.gfxItemID = function(i) {
         "Lo": "Mask",
 
         // Weapons
-        "Ma": "Sword",
-        "Mk": "Shield",
+        "Ma": "Fishing Hat",
+        "Mb": "Bronze Helm",
+        "Md": "Magic Hat",
+        "Mf": "Iron Helm",
+        "Mh": "Steel Helm",
+        "Mk": "Wizard Hat",
+        "Ml": "Lava Helm",
+        
 
         // Enemies
         "Pa": "Spider",

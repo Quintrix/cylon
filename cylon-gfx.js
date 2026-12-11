@@ -1651,6 +1651,25 @@ window.CylonGFX = {
         }
 
         switch (cmd) {
+            case 'who': {
+                if (!window.remoteQandylandUrl) {
+                    this.printTerminal('[.4]GFX Error: Not connected to a Qandyland server.[.]');
+                    break;
+                }
+                if (window.cylonGfxSession && this.networkInterval) {
+                    if (window.gfxDo === 'RF') window.gfxDo = '';
+                    window.gfxDo += 'WH';
+                    if (!this.isSyncing) await this.networkTick();
+                } else {
+                    try {
+                        let pong = await this.gfxPing('WH');
+                        if (pong) await this.processPong(pong);
+                    } catch (err) {
+                        this.printTerminal('Error: [.4]' + (err && err.message ? err.message : String(err)) + '[.]');
+                    }
+                }
+                break;
+            }
             case 'list': {
                 let output = "[.2]Available GFX Servers:[.]\n\n";
                 let dos = this.getDOS();

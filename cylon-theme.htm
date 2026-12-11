@@ -93,103 +93,103 @@
         <!-- Row 1 -->
         <div class="label">Profile:</div>
         <div class="input-wrap">
-            <input type="text" id="themeName" value="default" style="width: 90px;">
+            <input type="text" id="themeName" data-label="Profile" value="default" style="width: 90px;">
             <div class="btn-action" onclick="loadThemePop()" style="padding: 2px 6px; font-size: 14px;">LOAD</div>
             <div id="btn-save" class="btn-action" onclick="saveThemeProfile()" style="padding: 2px 6px; font-size: 14px;">SAVE</div>
         </div>
-        <div class="label">themeInputFG:</div>
+        <div class="label">--input-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeInputFG" value="#0f0">
-            <div class="swatch" id="swatch-themeInputFG" onclick="showPicker(event, 'themeInputFG')"></div>
+            <input type="text" id="inputfg" data-label="--input-fg" value="#0f0">
+            <div class="swatch" id="swatch-inputfg" onclick="showPicker(event, 'inputfg')"></div>
         </div>
 
         <div class="spacer"></div>
 
         <!-- Row 2 -->
-        <div class="label">themeFont:</div>
-        <div><input type="text" id="themeFont" value="Courier"></div>
-        <div class="label">themeInputBG:</div>
+        <div class="label">--font-face:</div>
+        <div><input type="text" id="fontface" data-label="--font-face" value="Courier"></div>
+        <div class="label">--input-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeInputBG" value="#000">
-            <div class="swatch" id="swatch-themeInputBG" onclick="showPicker(event, 'themeInputBG')"></div>
+            <input type="text" id="inputbg" data-label="--input-bg" value="#000">
+            <div class="swatch" id="swatch-inputbg" onclick="showPicker(event, 'inputbg')"></div>
         </div>
 
         <div class="spacer"></div>
 
         <!-- Row 3 -->
-        <div class="label">themeBackground:</div>
+        <div class="label">--bg-color:</div>
         <div class="input-wrap">
-            <input type="text" id="themeBackground" value="#030">
-            <div class="swatch" id="swatch-themeBackground" onclick="showPicker(event, 'themeBackground')"></div>
+            <input type="text" id="bgcolor" data-label="--bg-color" value="#030">
+            <div class="swatch" id="swatch-bgcolor" onclick="showPicker(event, 'bgcolor')"></div>
         </div>
-        <div class="label">themeCaseBG:</div>
+        <div class="label">--case-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeCaseBG" value="#080808">
-            <div class="swatch" id="swatch-themeCaseBG" onclick="showPicker(event, 'themeCaseBG')"></div>
+            <input type="text" id="casebg" data-label="--case-bg" value="#080808">
+            <div class="swatch" id="swatch-casebg" onclick="showPicker(event, 'casebg')"></div>
         </div>
 
         <!-- Row 4 -->
-        <div class="label">themeForeground:</div>
+        <div class="label">--fg-color:</div>
         <div class="input-wrap">
-            <input type="text" id="themeForeground" value="#080">
-            <div class="swatch" id="swatch-themeForeground" onclick="showPicker(event, 'themeForeground')"></div>
+            <input type="text" id="fgcolor" data-label="--fg-color" value="#080">
+            <div class="swatch" id="swatch-fgcolor" onclick="showPicker(event, 'fgcolor')"></div>
         </div>
-        <div class="label">themeCaseFG:</div>
+        <div class="label">--case-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeCaseFG" value="#0a0">
-            <div class="swatch" id="swatch-themeCaseFG" onclick="showPicker(event, 'themeCaseFG')"></div>
+            <input type="text" id="casefg" data-label="--case-fg" value="#0a0">
+            <div class="swatch" id="swatch-casefg" onclick="showPicker(event, 'casefg')"></div>
         </div>
 
         <div class="spacer"></div>
 
         <!-- Row 5 -->
-        <div class="label">themeMenuBG:</div>
+        <div class="label">--menu-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeMenuBG" value="#ccc">
-            <div class="swatch" id="swatch-themeMenuBG" onclick="showPicker(event, 'themeMenuBG')"></div>
+            <input type="text" id="menubg" data-label="--menu-bg" value="#ccc">
+            <div class="swatch" id="swatch-menubg" onclick="showPicker(event, 'menubg')"></div>
         </div>
-        <div class="label">themeKeyUpBG:</div>
+        <div class="label">--key-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeKeyUpBG" value="#222">
-            <div class="swatch" id="swatch-themeKeyUpBG" onclick="showPicker(event, 'themeKeyUpBG')"></div>
+            <input type="text" id="keybg" data-label="--key-bg" value="#222">
+            <div class="swatch" id="swatch-keybg" onclick="showPicker(event, 'keybg')"></div>
         </div>
 
         <!-- Row 6 -->
-        <div class="label">themeMenuFG:</div>
+        <div class="label">--menu-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeMenuFG" value="#030">
-            <div class="swatch" id="swatch-themeMenuFG" onclick="showPicker(event, 'themeMenuFG')"></div>
+            <input type="text" id="menufg" data-label="--menu-fg" value="#030">
+            <div class="swatch" id="swatch-menufg" onclick="showPicker(event, 'menufg')"></div>
         </div>
-        <div class="label">themeKeyUpFG:</div>
+        <div class="label">--key-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeKeyUpFG" value="#fff">
-            <div class="swatch" id="swatch-themeKeyUpFG" onclick="showPicker(event, 'themeKeyUpFG')"></div>
+            <input type="text" id="keyfg" data-label="--key-fg" value="#fff">
+            <div class="swatch" id="swatch-keyfg" onclick="showPicker(event, 'keyfg')"></div>
         </div>
 
         <div class="spacer"></div>
 
         <!-- Row 7 -->
-        <div class="label">themeSelectBG:</div>
+        <div class="label">--sel-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeSelectBG" value="#00c">
-            <div class="swatch" id="swatch-themeSelectBG" onclick="showPicker(event, 'themeSelectBG')"></div>
+            <input type="text" id="selbg" data-label="--sel-bg" value="#00c">
+            <div class="swatch" id="swatch-selbg" onclick="showPicker(event, 'selbg')"></div>
         </div>
-        <div class="label">themeKeyDownBG:</div>
+        <div class="label">--key-hl-bg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeKeyDownBG" value="#666">
-            <div class="swatch" id="swatch-themeKeyDownBG" onclick="showPicker(event, 'themeKeyDownBG')"></div>
+            <input type="text" id="keyhlbg" data-label="--key-hl-bg" value="#666">
+            <div class="swatch" id="swatch-keyhlbg" onclick="showPicker(event, 'keyhlbg')"></div>
         </div>
 
         <!-- Row 8 -->
-        <div class="label">themeSelectFG:</div>
+        <div class="label">--sel-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeSelectFG" value="#ccc">
-            <div class="swatch" id="swatch-themeSelectFG" onclick="showPicker(event, 'themeSelectFG')"></div>
+            <input type="text" id="selfg" data-label="--sel-fg" value="#ccc">
+            <div class="swatch" id="swatch-selfg" onclick="showPicker(event, 'selfg')"></div>
         </div>
-        <div class="label">themeKeyDownFG:</div>
+        <div class="label">--key-hl-fg:</div>
         <div class="input-wrap">
-            <input type="text" id="themeKeyDownFG" value="#fff">
-            <div class="swatch" id="swatch-themeKeyDownFG" onclick="showPicker(event, 'themeKeyDownFG')"></div>
+            <input type="text" id="keyhlfg" data-label="--key-hl-fg" value="#fff">
+            <div class="swatch" id="swatch-keyhlfg" onclick="showPicker(event, 'keyhlfg')"></div>
         </div>
 
         <div class="spacer"></div>
@@ -201,51 +201,51 @@
         <div class="spacer"></div>
 
         <!-- Palette Fg1 / Bg6 -->
-        <div class="label">themeTextFg1</div>
+        <div class="label">--text-fg1:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextFg1" value="#000000">
-            <div class="swatch" id="swatch-themeTextFg1" onclick="showPicker(event, 'themeTextFg1')"></div>
+            <input type="text" id="textfg1" data-label="--text-fg1" value="#000000">
+            <div class="swatch" id="swatch-textfg1" onclick="showPicker(event, 'textfg1')"></div>
         </div>
-        <div class="label">themeTextBg6</div>
+        <div class="label">--text-bg6:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextBg6" value="#ffffff">
-            <div class="swatch" id="swatch-themeTextBg6" onclick="showPicker(event, 'themeTextBg6')"></div>
+            <input type="text" id="textbg6" data-label="--text-bg6" value="#ffffff">
+            <div class="swatch" id="swatch-textbg6" onclick="showPicker(event, 'textbg6')"></div>
         </div>
 
         <!-- Palette Fg2 / Bg7 -->
-        <div class="label">themeTextFg2</div>
+        <div class="label">--text-fg2:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextFg2" value="#ffff00">
-            <div class="swatch" id="swatch-themeTextFg2" onclick="showPicker(event, 'themeTextFg2')"></div>
+            <input type="text" id="textfg2" data-label="--text-fg2" value="#ffff00">
+            <div class="swatch" id="swatch-textfg2" onclick="showPicker(event, 'textfg2')"></div>
         </div>
-        <div class="label">themeTextBg7</div>
+        <div class="label">--text-bg7:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextBg7" value="#ffff00">
-            <div class="swatch" id="swatch-themeTextBg7" onclick="showPicker(event, 'themeTextBg7')"></div>
+            <input type="text" id="textbg7" data-label="--text-bg7" value="#ffff00">
+            <div class="swatch" id="swatch-textbg7" onclick="showPicker(event, 'textbg7')"></div>
         </div>
 
         <!-- Palette Fg3 / Bg8 -->
-        <div class="label">themeTextFg3</div>
+        <div class="label">--text-fg3:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextFg3" value="#ff0000">
-            <div class="swatch" id="swatch-themeTextFg3" onclick="showPicker(event, 'themeTextFg3')"></div>
+            <input type="text" id="textfg3" data-label="--text-fg3" value="#ff0000">
+            <div class="swatch" id="swatch-textfg3" onclick="showPicker(event, 'textfg3')"></div>
         </div>
-        <div class="label">themeTextBg8</div>
+        <div class="label">--text-bg8:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextBg8" value="#800080">
-            <div class="swatch" id="swatch-themeTextBg8" onclick="showPicker(event, 'themeTextBg8')"></div>
+            <input type="text" id="textbg8" data-label="--text-bg8" value="#800080">
+            <div class="swatch" id="swatch-textbg8" onclick="showPicker(event, 'textbg8')"></div>
         </div>
 
         <!-- Palette Fg4 / Bg9 -->
-        <div class="label">themeTextFg4</div>
+        <div class="label">--text-fg4:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextFg4" value="#00ff00">
-            <div class="swatch" id="swatch-themeTextFg4" onclick="showPicker(event, 'themeTextFg4')"></div>
+            <input type="text" id="textfg4" data-label="--text-fg4" value="#00ff00">
+            <div class="swatch" id="swatch-textfg4" onclick="showPicker(event, 'textfg4')"></div>
         </div>
-        <div class="label">themeTextBg9</div>
+        <div class="label">--text-bg9:</div>
         <div class="input-wrap">
-            <input type="text" id="themeTextBg9" value="#008000">
-            <div class="swatch" id="swatch-themeTextBg9" onclick="showPicker(event, 'themeTextBg9')"></div>
+            <input type="text" id="textbg9" data-label="--text-bg9" value="#008000">
+            <div class="swatch" id="swatch-textbg9" onclick="showPicker(event, 'textbg9')"></div>
         </div>
 
         <!-- HTML Link Palette Divider -->
@@ -254,27 +254,27 @@
         <div class="spacer"></div>
 
         <!-- HTML Links Row 1 -->
-        <div class="label">htmlLink:</div>
+        <div class="label">--html-link:</div>
         <div class="input-wrap">
-            <input type="text" id="htmlLink" value="#0066cc">
-            <div class="swatch" id="swatch-htmlLink" onclick="showPicker(event, 'htmlLink')"></div>
+            <input type="text" id="htmllink" data-label="--html-link" value="#0066cc">
+            <div class="swatch" id="swatch-htmllink" onclick="showPicker(event, 'htmllink')"></div>
         </div>
-        <div class="label">htmlVisited:</div>
+        <div class="label">--html-visited:</div>
         <div class="input-wrap">
-            <input type="text" id="htmlVisited" value="#800080">
-            <div class="swatch" id="swatch-htmlVisited" onclick="showPicker(event, 'htmlVisited')"></div>
+            <input type="text" id="htmlvisited" data-label="--html-visited" value="#800080">
+            <div class="swatch" id="swatch-htmlvisited" onclick="showPicker(event, 'htmlvisited')"></div>
         </div>
 
         <!-- HTML Links Row 2 -->
-        <div class="label">htmlHover:</div>
+        <div class="label">--html-hover:</div>
         <div class="input-wrap">
-            <input type="text" id="htmlHover" value="#00aaff">
-            <div class="swatch" id="swatch-htmlHover" onclick="showPicker(event, 'htmlHover')"></div>
+            <input type="text" id="htmlhover" data-label="--html-hover" value="#00aaff">
+            <div class="swatch" id="swatch-htmlhover" onclick="showPicker(event, 'htmlhover')"></div>
         </div>
-        <div class="label">htmlActive:</div>
+        <div class="label">--html-active:</div>
         <div class="input-wrap">
-            <input type="text" id="htmlActive" value="#ff0000">
-            <div class="swatch" id="swatch-htmlActive" onclick="showPicker(event, 'htmlActive')"></div>
+            <input type="text" id="htmlactive" data-label="--html-active" value="#ff0000">
+            <div class="swatch" id="swatch-htmlactive" onclick="showPicker(event, 'htmlactive')"></div>
         </div>
 
         <div style="grid-column: 1 / -1; text-align: center; margin-top: 10px;">
@@ -293,16 +293,71 @@
     <script>
         const THEME_DIR = 'cylon-theme';
 
-        const THEME_VARS = {
-            "themeName": "default", "themeFont": "Courier", "themeBackground": "#030", "themeForeground": "#080",
-            "themeMenuBG": "#ccc", "themeMenuFG": "#030", "themeSelectBG": "#00c", "themeSelectFG": "#ccc",
-            "themeInputFG": "#0f0", "themeInputBG": "#000", "themeCaseBG": "#080808", "themeCaseFG": "#0a0",
-            "themeKeyUpBG": "#222", "themeKeyUpFG": "#fff", "themeKeyDownBG": "#666", "themeKeyDownFG": "#fff",
-            "themeTextFg0": "#ffffff", "themeTextFg1": "#000000", "themeTextFg2": "#ffff00", "themeTextFg3": "#ff0000", "themeTextFg4": "#00ff00",
-            "themeTextBg5": "#000000", "themeTextBg6": "#ffffff", "themeTextBg7": "#ffff00", "themeTextBg8": "#800080", "themeTextBg9": "#008000",
-            "htmlLink": "#0066cc", "htmlVisited": "#800080", "htmlHover": "#00aaff", "htmlActive": "#ff0000"
+        // Single source of truth linking dash-free element IDs <-> CSS variables <-> /a/ filenames
+        const THEME_FIELDS = [
+            { id: 'themeName',   css: null,             alpha: 'themeName',       def: 'default' },
+            { id: 'fontface',    css: '--font-face',    alpha: 'themeFont',       def: 'Courier' },
+            { id: 'bgcolor',     css: '--bg-color',     alpha: 'themeBackground', def: '#030' },
+            { id: 'fgcolor',     css: '--fg-color',     alpha: 'themeForeground', def: '#080' },
+            { id: 'menubg',      css: '--menu-bg',      alpha: 'themeMenuBG',     def: '#ccc' },
+            { id: 'menufg',      css: '--menu-fg',      alpha: 'themeMenuFG',     def: '#030' },
+            { id: 'selbg',       css: '--sel-bg',       alpha: 'themeSelectBG',   def: '#00c' },
+            { id: 'selfg',       css: '--sel-fg',       alpha: 'themeSelectFG',   def: '#ccc' },
+            { id: 'inputfg',     css: '--input-fg',     alpha: 'themeInputFG',    def: '#0f0' },
+            { id: 'inputbg',     css: '--input-bg',     alpha: 'themeInputBG',    def: '#000' },
+            { id: 'casebg',      css: '--case-bg',      alpha: 'themeCaseBG',     def: '#080808' },
+            { id: 'casefg',      css: '--case-fg',      alpha: 'themeCaseFG',     def: '#0a0' },
+            { id: 'keybg',       css: '--key-bg',       alpha: 'themeKeyUpBG',    def: '#222' },
+            { id: 'keyfg',       css: '--key-fg',       alpha: 'themeKeyUpFG',    def: '#fff' },
+            { id: 'keyhlbg',     css: '--key-hl-bg',    alpha: 'themeKeyDownBG',  def: '#666' },
+            { id: 'keyhlfg',     css: '--key-hl-fg',    alpha: 'themeKeyDownFG',  def: '#fff' },
+            { id: 'textfg0',     css: '--text-fg0',     alpha: 'themeTextFg0',    def: '#ffffff' },
+            { id: 'textfg1',     css: '--text-fg1',     alpha: 'themeTextFg1',    def: '#000000' },
+            { id: 'textfg2',     css: '--text-fg2',     alpha: 'themeTextFg2',    def: '#ffff00' },
+            { id: 'textfg3',     css: '--text-fg3',     alpha: 'themeTextFg3',    def: '#ff0000' },
+            { id: 'textfg4',     css: '--text-fg4',     alpha: 'themeTextFg4',    def: '#00ff00' },
+            { id: 'textbg5',     css: '--text-bg5',     alpha: 'themeTextBg5',    def: '#000000' },
+            { id: 'textbg6',     css: '--text-bg6',     alpha: 'themeTextBg6',    def: '#ffffff' },
+            { id: 'textbg7',     css: '--text-bg7',     alpha: 'themeTextBg7',    def: '#ffff00' },
+            { id: 'textbg8',     css: '--text-bg8',     alpha: 'themeTextBg8',    def: '#800080' },
+            { id: 'textbg9',     css: '--text-bg9',     alpha: 'themeTextBg9',    def: '#008000' },
+            { id: 'htmllink',    css: '--html-link',    alpha: 'htmlLink',        def: '#0066cc' },
+            { id: 'htmlvisited', css: '--html-visited', alpha: 'htmlVisited',     def: '#800080' },
+            { id: 'htmlhover',   css: '--html-hover',   alpha: 'htmlHover',       def: '#00aaff' },
+            { id: 'htmlactive',  css: '--html-active',  alpha: 'htmlActive',      def: '#ff0000' }
+        ];
+
+        const FIELD_BY_ID = Object.create(null);
+        const FIELD_BY_KEY = Object.create(null);
+        THEME_FIELDS.forEach(f => {
+            f.value = f.def;
+            FIELD_BY_ID[f.id] = f;
+            FIELD_BY_KEY[f.id] = f;
+            FIELD_BY_KEY[f.alpha] = f;
+            if (f.css) FIELD_BY_KEY[f.css] = f;
+        });
+
+        // Legacy cylon-colors.cfg key fallback
+        const LEGACY_KEYS = {
+            "Theme": "themeName", "Font": "themeFont", "BackgroundColor": "themeBackground", "ForegroundColor": "themeForeground",
+            "MenuBgColor": "themeMenuBG", "MenuFgColor": "themeMenuFG", "SelectBgColor": "themeSelectBG", "SelectFgColor": "themeSelectFG",
+            "InputFg": "themeInputFG", "InputBg": "themeInputBG", "CaseBg": "themeCaseBG", "CaseFg": "themeCaseFG",
+            "KeyBg": "themeKeyUpBG", "KeyFg": "themeKeyUpFG", "KeyHlBg": "themeKeyDownBG", "KeyHlFg": "themeKeyDownFG"
         };
-                
+
+        function getFieldVal(id) {
+            let el = document.getElementById(id);
+            if (el) return el.value;
+            let f = FIELD_BY_ID[id];
+            return f ? f.value : '';
+        }
+
+        function setFieldVal(f, val) {
+            f.value = val;
+            let el = document.getElementById(f.id);
+            if (el) el.value = val;
+        }
+
         const PALETTE_COLORS = [
             // White/Grey  Yellow      Green       Blue        Purple      Red         Black/Dark
             '#ffffff',   '#ffffcc',  '#ccffcc',  '#ccccff',  '#ffccff',  '#ffcccc',  '#555555', // Row 1 (Lightest)
@@ -316,14 +371,16 @@
 
 function showPicker(e, inputId) {
     activeColorInputId = inputId;
-    let currentVal = document.getElementById(inputId).value || '#000000';
-    let menuBg = document.getElementById('themeMenuBG').value || '#ccc';
-    let menuFg = document.getElementById('themeMenuFG').value || '#030';
-    let mainFg = document.getElementById('themeForeground').value || '#080';
+    let field = FIELD_BY_ID[inputId];
+    let displayTitle = (field && field.css) ? field.css : inputId;
+    let currentVal = getFieldVal(inputId) || '#000000';
+    let menuBg = getFieldVal('menubg') || '#ccc';
+    let menuFg = getFieldVal('menufg') || '#030';
+    let mainFg = getFieldVal('fgcolor') || '#080';
 
     let html = `
         <div style="display: flex; flex-direction: column; gap: 8px; background-color: ${menuBg}; padding: 12px; border: 2px solid ${mainFg}; color: ${menuFg}; font-family: Courier, monospace; font-size: 14px;">
-            <div style="font-weight: bold; text-align: center; border-bottom: 2px solid ${menuFg}; padding-bottom: 6px; margin-bottom: 2px;">${escapePopHTML(inputId)}</div>
+            <div style="font-weight: bold; text-align: center; border-bottom: 2px solid ${menuFg}; padding-bottom: 6px; margin-bottom: 2px;">${escapePopHTML(displayTitle)}</div>
             <div style="display: grid; grid-template-columns: repeat(7, 30px); gap: 4px;">
                 ${PALETTE_COLORS.map(color => `<a href="gfx:color:${color}" title="${color}" style="display: block; width: 30px; height: 30px; border: 1px solid #000; box-sizing: border-box; background-color: ${color}; text-decoration: none;"></a>`).join('')}
             </div>
@@ -337,7 +394,6 @@ function showPicker(e, inputId) {
     popHtm(html, e ? { x: e.clientX, y: e.clientY } : 'center');
 }
 
-       
         function selectColor(color) {
             if (activeColorInputId) {
                 let input = document.getElementById(activeColorInputId);
@@ -347,13 +403,13 @@ function showPicker(e, inputId) {
         }
 
         CylonSDK.onSystemMenu = function() {
-            let bg = document.getElementById('themeBackground').value || '#000';
-            let fg = document.getElementById('themeForeground').value || '#0f0';
-            let font = document.getElementById('themeFont').value || 'monospace';
-            let menuBg = document.getElementById('themeMenuBG').value || '#111';
-            let menuFg = document.getElementById('themeMenuFG').value || '#aaa';
-            let selBg = document.getElementById('themeSelectBG').value || '#333';
-            let selFg = document.getElementById('themeSelectFG').value || '#0f0';
+            let bg = getFieldVal('bgcolor') || '#000';
+            let fg = getFieldVal('fgcolor') || '#0f0';
+            let font = getFieldVal('fontface') || 'monospace';
+            let menuBg = getFieldVal('menubg') || '#111';
+            let menuFg = getFieldVal('menufg') || '#aaa';
+            let selBg = getFieldVal('selbg') || '#333';
+            let selFg = getFieldVal('selfg') || '#0f0';
 
             let html = `
                 <div style="background-color: ${bg}; color: ${fg}; font-family: ${font}, monospace; padding: 20px; border: 2px solid ${fg}; box-shadow: 0px 4px 15px rgba(0,0,0,0.8); text-align: center; min-width: 250px;" onmouseleave="if(window.hpop) window.hpop();">
@@ -378,24 +434,14 @@ function showPicker(e, inputId) {
 
         function updateLivePreview() {
             let root = document.documentElement;
-            root.style.setProperty('--font-face', document.getElementById('themeFont').value + ', monospace');
-            root.style.setProperty('--bg-color', document.getElementById('themeBackground').value);
-            root.style.setProperty('--fg-color', document.getElementById('themeForeground').value);
-            root.style.setProperty('--menu-bg', document.getElementById('themeMenuBG').value);
-            root.style.setProperty('--menu-fg', document.getElementById('themeMenuFG').value);
-            root.style.setProperty('--sel-bg', document.getElementById('themeSelectBG').value);
-            root.style.setProperty('--sel-fg', document.getElementById('themeSelectFG').value);
-            
-            // Apply new HTML link variables
-            root.style.setProperty('--html-link', document.getElementById('htmlLink').value);
-            root.style.setProperty('--html-visited', document.getElementById('htmlVisited').value);
-            root.style.setProperty('--html-hover', document.getElementById('htmlHover').value);
-            root.style.setProperty('--html-active', document.getElementById('htmlActive').value);
-            
-            Object.keys(THEME_VARS).forEach(id => {
-                let input = document.getElementById(id);
-                let swatch = document.getElementById('swatch-' + id);
-                if (input && swatch) swatch.style.backgroundColor = input.value;
+            THEME_FIELDS.forEach(f => {
+                let val = getFieldVal(f.id);
+                f.value = val;
+                if (f.css) {
+                    root.style.setProperty(f.css, f.css === '--font-face' ? (val + ', monospace') : val);
+                }
+                let swatch = document.getElementById('swatch-' + f.id);
+                if (swatch) swatch.style.backgroundColor = val;
             });
         }
 
@@ -405,21 +451,15 @@ function showPicker(e, inputId) {
                 line = line.trim();
                 if (line && line.includes('=')) {
                     let parts = line.split('=');
-                    let key = parts[0].trim();
-                    // Fallback map for legacy cylon-colors.cfg themes
-                    let legacyMap = {
-                        "Theme": "themeName", "Font": "themeFont", "BackgroundColor": "themeBackground", "ForegroundColor": "themeForeground",
-                        "MenuBgColor": "themeMenuBG", "MenuFgColor": "themeMenuFG", "SelectBgColor": "themeSelectBG", "SelectFgColor": "themeSelectFG",
-                        "InputFg": "themeInputFG", "InputBg": "themeInputBG", "CaseBg": "themeCaseBG", "CaseFg": "themeCaseFG",
-                        "KeyBg": "themeKeyUpBG", "KeyFg": "themeKeyUpFG", "KeyHlBg": "themeKeyDownBG", "KeyHlFg": "themeKeyDownFG"
-                    };
-                    let actualKey = legacyMap[key] || key;
-                    let inputEl = document.getElementById(actualKey);
-                    if (inputEl) inputEl.value = parts.slice(1).join('=').trim();
+                    let rawKey = parts[0].trim();
+                    let actualKey = LEGACY_KEYS[rawKey] || rawKey;
+                    let field = FIELD_BY_KEY[actualKey];
+                    if (field) {
+                        setFieldVal(field, parts.slice(1).join('=').trim());
+                    }
                 }
             });
         }
-
 
         function escapePopHTML(str) {
             return String(str).replace(/[&<>'"]/g, tag => ({
@@ -434,9 +474,9 @@ function showPicker(e, inputId) {
             await initThemes(dos);
             let files = await dos.dir(THEME_DIR);
 
-            let menuBg = document.getElementById('themeMenuBG').value || '#ccc';
-            let menuFg = document.getElementById('themeMenuFG').value || '#030';
-            let mainFg = document.getElementById('themeForeground').value || '#080';
+            let menuBg = getFieldVal('menubg') || '#ccc';
+            let menuFg = getFieldVal('menufg') || '#030';
+            let mainFg = getFieldVal('fgcolor') || '#080';
 
             let html = `
             <div style="background-color: ${menuBg}; color: ${menuFg}; padding: 15px; border: 2px solid ${mainFg}; font-family: Courier, monospace; min-width: 240px;">
@@ -471,13 +511,10 @@ function showPicker(e, inputId) {
             let dos = window.parent.CylonDOS;
             let themeFile = `${THEME_DIR}/${tName}.cfg`;
             if (await dos.exists(themeFile)) {
-                // Clear fields to ensure old themes without link colors fallback to default
-                Object.keys(THEME_VARS).forEach(k => {
-                    let el = document.getElementById(k);
-                    if (el) el.value = THEME_VARS[k];
-                });
+                // Reset fields to defaults so older profiles without link/palette keys fall back cleanly
+                THEME_FIELDS.forEach(f => setFieldVal(f, f.def));
                 applyTextToInputs(await dos.load(themeFile));
-                document.getElementById('themeName').value = tName;
+                setFieldVal(FIELD_BY_ID.themeName, tName);
                 updateLivePreview();
             }
         };
@@ -487,15 +524,13 @@ function showPicker(e, inputId) {
             let dos = window.parent.CylonDOS;
             if (!dos) return;
             
-            let themeName = document.getElementById('themeName').value.replace(/[^a-zA-Z0-9_-]/g, '').trim() || 'default';
-            document.getElementById('themeName').value = themeName;
+            let themeName = getFieldVal('themeName').replace(/[^a-zA-Z0-9_-]/g, '').trim() || 'default';
+            setFieldVal(FIELD_BY_ID.themeName, themeName);
             
-            let cfgLines = [];
-            for (let v of Object.keys(THEME_VARS)) {
-                let el = document.getElementById(v);
-                let val = (v === 'themeName') ? themeName : (el ? el.value.trim() : THEME_VARS[v]);
-                cfgLines.push(`${v}=${val}`);
-            }
+            let cfgLines = THEME_FIELDS.map(f => {
+                let val = (f.id === 'themeName') ? themeName : getFieldVal(f.id).trim();
+                return `${f.alpha}=${val}`;
+            });
 
             if (!(await dos.exists(THEME_DIR))) await dos.mkdir(THEME_DIR);
             await dos.save(`${THEME_DIR}/${themeName}.cfg`, cfgLines.join('\n') + '\n');
@@ -530,13 +565,13 @@ function showPicker(e, inputId) {
             // "Everything is a file" - Read the active system variables directly from /a/
             if (!(await dos.exists('/a'))) await dos.mkdir('/a');
             
-            for (let v of Object.keys(THEME_VARS)) {
-                if (await dos.exists('/a/' + v)) {
-                    let rawVal = await dos.load('/a/' + v);
+            for (let f of THEME_FIELDS) {
+                if (await dos.exists('/a/' + f.alpha)) {
+                    let rawVal = await dos.load('/a/' + f.alpha);
                     // .trim() prevents newline breaks in CSS color assignments from Qandy dos.save operations
-                    document.getElementById(v).value = rawVal ? rawVal.trim() : THEME_VARS[v];
+                    setFieldVal(f, rawVal ? rawVal.trim() : f.def);
                 } else {
-                    document.getElementById(v).value = THEME_VARS[v]; // Default fallback
+                    setFieldVal(f, f.def); // Default fallback
                 }
             }
             
@@ -547,11 +582,12 @@ function showPicker(e, inputId) {
         async function applyTheme() {
             let btn = document.getElementById('apply-btn');
             if (!window.parent || !window.CylonScript) {
-                if(btn) btn.textContent = "ERROR"; return;
+                if (btn) btn.textContent = "ERROR";
+                return;
             }
 
-            let themeName = document.getElementById('themeName').value.replace(/[^a-zA-Z0-9_-]/g, '').trim() || 'default';
-            document.getElementById('themeName').value = themeName; 
+            let themeName = getFieldVal('themeName').replace(/[^a-zA-Z0-9_-]/g, '').trim() || 'default';
+            setFieldVal(FIELD_BY_ID.themeName, themeName);
             
             let dos = window.parent.CylonDOS;
             if (!(await dos.exists('/a'))) await dos.mkdir('/a');
@@ -559,12 +595,10 @@ function showPicker(e, inputId) {
             // 1. Build a DOS Batch Script
             let script = "echo {.green}Applying Theme Variables...{.}\n";
 
-            for (let v of Object.keys(THEME_VARS)) {
-                let el = document.getElementById(v);
-                let val = (v === 'themeName') ? themeName : (el ? el.value.trim() : THEME_VARS[v]);
-                
+            for (let f of THEME_FIELDS) {
+                let val = (f.id === 'themeName') ? themeName : getFieldVal(f.id).trim();
                 // Write each variable to its own file in /a/ using the OS CLI
-                script += `save /a/${v} ${val}\n`;
+                script += `save /a/${f.alpha} ${val}\n`;
             }
 
             try {
@@ -579,13 +613,13 @@ function showPicker(e, inputId) {
                 if (btn) {
                     let oldText = btn.textContent;
                     btn.textContent = "APPLIED!";
-                    btn.style.backgroundColor = document.getElementById('themeForeground').value;
-                    btn.style.color = document.getElementById('themeBackground').value;
+                    btn.style.backgroundColor = getFieldVal('fgcolor');
+                    btn.style.color = getFieldVal('bgcolor');
                     setTimeout(() => { btn.textContent = oldText; updateLivePreview(); }, 1000);
                 }
             } catch (err) {
                 console.error("Failed to apply:", err);
-                if(btn) { btn.textContent = "FAIL"; setTimeout(() => btn.textContent = "APPLY CHANGES", 1000); }
+                if (btn) { btn.textContent = "FAIL"; setTimeout(() => btn.textContent = "APPLY CHANGES", 1000); }
             }
         }
 

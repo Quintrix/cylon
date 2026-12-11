@@ -50,7 +50,7 @@
             display: none;
         }
 
-        /* --- Side Control Panel (~30% width) --- */
+        /* --- Side Control Panel (~28% width) --- */
         #queville-controls {
             flex: 1 1 0;
             min-width: 0;
@@ -61,157 +61,142 @@
             box-sizing: border-box;
         }
 
-        .qpad-util-btn {
-            background: var(--menu-bg, #181818);
-            color: var(--menu-fg, #aaa);
-            border: 1px solid var(--sel-bg, #444);
-            border-radius: 4px;
-            padding: 2px 7px;
-            font-family: inherit;
-            font-size: clamp(10px, 3vh, 12px);
-            cursor: pointer;
-            touch-action: none;
-            flex: 0 0 auto;
-        }
-        .qpad-util-btn:active {
-            background: var(--sel-bg, #444);
-            color: var(--sel-fg, #0f0);
-        }
-
-        /* --- Logged-out Login Sidebar (inputs anchored at top) --- */
-        #qhud-login {
+        #qhud-game {
             display: flex;
             flex-direction: column;
             align-items: stretch;
-            justify-content: flex-start;
-            gap: clamp(4px, 1.5vh, 8px);
             width: 100%;
-            height: 100%;
+            height: 98%;
+            gap: 5px;
             box-sizing: border-box;
         }
-        #qhud-login.flash {
-            outline: 1px solid var(--fg-color, #0f0);
-            border-radius: 4px;
+
+        .qtab-panel {
+            display: none;
+            flex: 1 1 0;
+            min-height: 0;
+            flex-direction: column;
+            gap: 5px;
+            box-sizing: border-box;
         }
+        .qtab-panel.active {
+            display: flex;
+        }
+
+        /* --- Bottom Tab Buttons: [Inven] [Chat] [Keys] --- */
+        #qhud-tabs {
+            display: flex;
+            gap: 4px;
+            flex: 0 0 auto;
+            width: 100%;
+        }
+        .qtab-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            padding: clamp(5px, 1.5vh, 8px) 4px;
+            font-family: inherit;
+            font-size: clamp(11px, 3.2vh, 14px);
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            border: 1px solid var(--sel-bg, #333);
+            background: var(--menu-bg, #181818);
+            color: var(--menu-fg, #aaa);
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .qtab-btn.active {
+            background: var(--sel-bg, #333);
+            color: var(--sel-fg, #0f0);
+            border-color: var(--fg-color, #0f0);
+        }
+        .qtab-btn:active {
+            opacity: 0.85;
+        }
+
+        /* --- [Inven] Tab: Stats + Inventory Grid --- */
+        #qhud-stats {
+            flex: 0 0 auto;
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 4px;
+            background: var(--bg-color, rgba(16, 16, 16, 0.6));
+            padding: 5px 6px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: clamp(10px, 2.8vh, 12px);
+        }
+        #qhud-stats-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+        #qhud-username {
+            font-weight: bold;
+            font-size: clamp(11px, 3.2vh, 14px);
+            color: var(--fg-color, #0f0);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+        #qhud-logout-btn {
+            display: none;
+            background: var(--menu-bg, #181818);
+            color: var(--menu-fg, #aaa);
+            border: 1px solid var(--sel-bg, #444);
+            border-radius: 3px;
+            padding: 2px 6px;
+            font-family: inherit;
+            font-size: clamp(9px, 2.6vh, 11px);
+            cursor: pointer;
+            flex: 0 0 auto;
+        }
+        #qhud-logout-btn:active {
+            background: var(--sel-bg, #333);
+            color: var(--sel-fg, #0f0);
+        }
+        #qhud-stats-body {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .qstat-bar-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .qstat-bar {
+            flex: 1 1 0;
+            height: 8px;
+            display: flex;
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 2px;
+            overflow: hidden;
+            background: #111;
+        }
+        .qstat-bar img {
+            height: 100%;
+            display: block;
+            image-rendering: pixelated;
+        }
+        .qstat-reg-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px 8px;
+            color: var(--menu-fg, #aaa);
+        }
+        .qstat-reg-item strong {
+            color: var(--fg-color, #0f0);
+        }
+
         .qhud-inven-slot.worn {
             background: var(--sel-bg, #333);
             color: var(--sel-fg, #0f0);
             border-color: var(--fg-color, #0f0);
             box-shadow: 0 0 6px var(--fg-color, #0f0), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-        }
-
-        /* --- Logged-out Login Sidebar --- */
-        .qlogin-input {
-            width: 100%;
-            box-sizing: border-box;
-            padding: clamp(3px, 1.2vh, 6px) 6px;
-            font-family: inherit;
-            font-size: clamp(11px, 3.5vh, 14px);
-            background: var(--input-bg, #000);
-            color: var(--input-fg, #0f0);
-            border: 1px solid var(--fg-color, #0f0);
-            border-radius: 4px;
-        }
-        .qlogin-btn-row {
-            display: flex;
-            gap: 5px;
-        }
-
-        .qlogin-btn:focus,
-        #qBtnGuest:focus {
-            outline: 2px solid #ffeb3b;
-            outline-offset: 1px;
-        }
-
-        .qlogin-btn {
-            flex: 1 1 0;
-            min-width: 0;
-            padding: clamp(4px, 1.2vh, 6px) 4px;
-            font-family: inherit;
-            font-size: clamp(10px, 3.2vh, 13px);
-            font-weight: bold;
-            cursor: pointer;
-            border-radius: 4px;
-            border: 1px solid var(--fg-color, #0f0);
-            background: var(--menu-bg, #111);
-            color: var(--fg-color, #0f0);
-        }
-        .qlogin-btn.primary {
-            background: var(--sel-bg, #333);
-            color: var(--sel-fg, #0f0);
-        }
-        .qlogin-btn:active {
-            opacity: 0.8;
-        }
-        #qLoginErr {
-            color: #ff5555;
-            font-size: clamp(10px, 2.8vh, 12px);
-            line-height: 1.2;
-            text-align: center;
-            min-height: 1.1em;
-            word-wrap: break-word;
-        }
-        #qBtnGuest {
-            display: block;
-            width: 100%;
-            padding: clamp(5px, 1.6vh, 8px) 6px;
-            font-family: inherit;
-            font-size: clamp(12px, 4vh, 16px);
-            font-weight: bold;
-            color: #ffeb3b;
-            background: #0b3d0b;
-            border: 2px solid #00e676;
-            border-radius: 4px;
-            cursor: pointer;
-            text-shadow: 1px 1px 0 #000;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
-            box-sizing: border-box;
-        }
-        #qBtnGuest:active {
-            transform: scale(0.98);
-        }
-        .qlogin-title {
-            font-size: clamp(14px, 5vh, 22px);
-            font-weight: 900;
-            letter-spacing: 1px;
-            background: linear-gradient(180deg, #ffeb3b 0%, #00e676 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            filter: drop-shadow(1px 1px 0 #003300);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        /* --- Logged-in HUD (Inventory + Keypad + Username) --- */
-        #qhud-game {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: space-between;
-            width: 100%;
-            height: 100%;
-            gap: clamp(4px, 1.6vh, 10px);
-            box-sizing: border-box;
-            touch-action: none;
-        }
-        #qhud-header {
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 4px;
-            flex: 0 0 auto;
-        }
-        #qhud-username {
-            font-weight: bold;
-            font-size: clamp(11px, 3.6vh, 15px);
-            color: var(--fg-color, #0f0);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            min-width: 0;
-            text-align: center;
         }
 
         #qhud-inven {
@@ -224,13 +209,14 @@
             padding: 5px;
             box-sizing: border-box;
             overflow-y: auto;
+            touch-action: pan-y;
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 4px;
-            --inven-cols: 4; /* Tinker between 4 and 5 */
+            --inven-cols: 4;
         }
-        
+
         #qhud-inven-grid {
             display: grid;
             grid-template-columns: repeat(var(--inven-cols), minmax(0, clamp(42px, 11vh, 64px)));
@@ -291,6 +277,191 @@
             pointer-events: none;
         }
 
+        /* --- [Chat] Tab: Sector Log + Input + ENTER --- */
+        #qchat-log {
+            flex: 1 1 0;
+            min-height: 0;
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 4px;
+            background: var(--bg-color, rgba(16, 16, 16, 0.6));
+            padding: 6px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            touch-action: pan-y;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-size: clamp(11px, 3vh, 13px);
+            line-height: 1.35;
+            word-wrap: break-word;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        #qchat-changelog {
+            padding-bottom: 5px;
+            border-bottom: 1px dashed var(--sel-bg, #333);
+            color: var(--menu-fg, #aaa);
+            font-size: clamp(10px, 2.7vh, 12px);
+        }
+        #qchat-changelog-title {
+            font-weight: bold;
+            color: var(--fg-color, #0f0);
+            margin-bottom: 2px;
+        }
+        #qchat-messages {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .qchat-empty {
+            color: var(--text-fg1, #777);
+            font-style: italic;
+            font-size: clamp(14px, 2.7vh, 12px);
+        }
+        .qchat-line {
+            color: var(--fg-color, #0f0);
+        }
+        .qchat-sender {
+            font-weight: bold;
+            color: var(--menu-fg, #aaa);
+        }
+        .qchat-sender.self {
+            color: var(--sel-fg, #0f0);
+        }
+        #qchat-input-row {
+            display: flex;
+            gap: 4px;
+            flex: 0 0 auto;
+            align-items: stretch;
+        }
+        #Chat {
+            flex: 1 1 0;
+            min-width: 0;
+            box-sizing: border-box;
+            padding: clamp(4px, 1.2vh, 6px) 6px;
+            font-family: inherit;
+            font-size: clamp(11px, 3.2vh, 14px);
+            background: var(--input-bg, #000);
+            color: var(--input-fg, #0f0);
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 4px;
+        }
+        #Chat:focus {
+            outline: none;
+            border-color: var(--fg-color, #0f0);
+        }
+        #qchat-send {
+            flex: 0 0 auto;
+            padding: clamp(4px, 1.2vh, 6px) 8px;
+            font-family: inherit;
+            font-size: clamp(10px, 3vh, 13px);
+            font-weight: bold;
+            background: var(--key-bg, #222);
+            color: var(--key-fg, #fff);
+            border: 1px solid var(--case-fg, #444);
+            border-radius: 4px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        #qchat-send:active {
+            background: var(--key-hl-bg, #666);
+            color: var(--key-hl-fg, #fff);
+        }
+
+        #qwho-list {
+            display: none;
+            flex-direction: column;
+            gap: 3px;
+        }
+        #qtab-chat.who-mode #qchat-messages {
+            display: none;
+        }
+        #qtab-chat.who-mode #qwho-list {
+            display: flex;
+        }
+        #qtab-chat.who-mode #qchat-input-row {
+            display: none;
+        }
+        #qwho-footer-row {
+            display: none;
+            gap: 4px;
+            flex: 0 0 auto;
+            align-items: center;
+            justify-content: space-between;
+        }
+        #qtab-chat.who-mode #qwho-footer-row {
+            display: flex;
+        }
+        #qwho-count {
+            flex: 1 1 0;
+            min-width: 0;
+            font-size: clamp(10px, 2.8vh, 13px);
+            color: var(--menu-fg, #aaa);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #qwho-count strong {
+            color: var(--fg-color, #0f0);
+        }
+        #qwho-refresh {
+            flex: 0 0 auto;
+            padding: clamp(4px, 1.2vh, 6px) 8px;
+            font-family: inherit;
+            font-size: clamp(10px, 3vh, 13px);
+            font-weight: bold;
+            background: var(--key-bg, #222);
+            color: var(--key-fg, #fff);
+            border: 1px solid var(--case-fg, #444);
+            border-radius: 4px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        #qwho-refresh:active {
+            background: var(--key-hl-bg, #666);
+            color: var(--key-hl-fg, #fff);
+        }
+        #qwho-refresh:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+        .qwho-line {
+            color: var(--fg-color, #0f0);
+        }
+        .qwho-line.self {
+            color: var(--sel-fg, #0f0);
+            font-weight: bold;
+        }
+        .qwho-line.guest {
+            color: var(--menu-fg, #aaa);
+        }
+        .qtab-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            padding: clamp(5px, 1.5vh, 8px) 2px;
+            font-family: inherit;
+            font-size: clamp(10px, 2.8vh, 13px);
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            border: 1px solid var(--sel-bg, #333);
+            background: var(--menu-bg, #181818);
+            color: var(--menu-fg, #aaa);
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* --- [Keys] Tab: Room above + Thumbpad at bottom --- */
+        #qtab-keys {
+            justify-content: flex-end;
+            align-items: center;
+        }
+        #qkeys-extra {
+            flex: 1 1 0;
+            min-height: 0;
+            width: 100%;
+        }
+
         #qhud-tooltip {
             position: fixed;
             z-index: 2000;
@@ -315,6 +486,7 @@
             grid-template-rows: repeat(3, minmax(0, 1fr));
             gap: clamp(2px, 1vh, 5px);
             flex: 0 0 auto;
+            touch-action: none;
         }
         .qpad-btn {
             background: var(--key-bg, #222);
@@ -386,26 +558,59 @@
     </div>
 
     <div id="queville-controls">
-        <!-- HUD View (empty inventory + keypad shown before and after login) -->
         <div id="qhud-game">
-            <div id="qhud-inven">
-                <div id="qhud-inven-grid"></div>
+            <!-- [Inven] Panel: Player Stats + Inventory -->
+            <div id="qtab-inven" class="qtab-panel">
+                <div id="qhud-inven">
+                    <div id="qhud-inven-grid"></div>
+                </div>
+                <div id="qhud-stats">
+                    <div id="qhud-stats-body"></div>
+                    <div id="qhud-stats-header">
+                        <span id="qhud-username">(Not logged in)</span>
+                        <button type="button" id="qhud-logout-btn">Logout</button>
+                    </div>
+                </div>
             </div>
-            <div class="qpad-cross">
-                <div class="qpad-btn qpad-up" data-key="up" data-pop-passthrough="true">▲</div>
-                <div class="qpad-btn qpad-left" data-key="left" data-pop-passthrough="true">◀</div>
-                <div class="qpad-btn qpad-enter" data-key="enter" data-pop-passthrough="true">ENTER</div>
-                <div class="qpad-btn qpad-right" data-key="right" data-pop-passthrough="true">▶</div>
-                <button type="button" tabindex="-1" class="qpad-btn qpad-side-btn qpad-side-left qpad-thumb-toggle" title="Move controls to left side">&lt;</button>
-                <div class="qpad-btn qpad-down" data-key="down" data-pop-passthrough="true">▼</div>
-                <button type="button" tabindex="-1" class="qpad-btn qpad-side-btn qpad-side-right qpad-thumb-toggle" title="Move controls to right side">&gt;</button>
+
+            <!-- [Chat] / [Who] Panel: Sector Chat or Online Players -->
+            <div id="qtab-chat" class="qtab-panel active">
+                <div id="qchat-log">
+                    <div id="qchat-messages"></div>
+                    <div id="qwho-list"></div>
+                </div>
+                <div id="qchat-input-row">
+                    <input id="Chat" type="text" maxlength="80" data-label="Chat" autocomplete="off" placeholder="Chat...">
+                    <button id="qchat-send" type="button">ENTER</button>
+                </div>
+                <div id="qwho-footer-row">
+                    <span id="qwho-count">Online: <strong>0</strong></span>
+                    <button id="qwho-refresh" type="button">REFRESH</button>
+                </div>
             </div>
-            <div id="qhud-header">
-                <span id="qhud-username"></span>
+            <!-- [Keys] Panel: Room above + Thumbpad -->
+            <div id="qtab-keys" class="qtab-panel">
+                <div id="qkeys-extra"></div>
+                <div class="qpad-cross">
+                    <div class="qpad-btn qpad-up" data-key="up" data-pop-passthrough="true">▲</div>
+                    <div class="qpad-btn qpad-left" data-key="left" data-pop-passthrough="true">◀</div>
+                    <div class="qpad-btn qpad-enter" data-key="enter" data-pop-passthrough="true">ENTER</div>
+                    <div class="qpad-btn qpad-right" data-key="right" data-pop-passthrough="true">▶</div>
+                    <button type="button" tabindex="-1" class="qpad-btn qpad-side-btn qpad-side-left qpad-thumb-toggle" title="Move controls to left side">&lt;</button>
+                    <div class="qpad-btn qpad-down" data-key="down" data-pop-passthrough="true">▼</div>
+                    <button type="button" tabindex="-1" class="qpad-btn qpad-side-btn qpad-side-right qpad-thumb-toggle" title="Move controls to right side">&gt;</button>
+                </div>
+            </div>
+
+            <!-- Bottom Navigation Tabs -->
+            <div id="qhud-tabs">
+                <button type="button" class="qtab-btn" data-tab="inven">Inven</button>
+                <button type="button" class="qtab-btn active" data-tab="chat">Chat</button>
+                <button type="button" class="qtab-btn" data-tab="who">Who</button>
+                <button type="button" class="qtab-btn" data-tab="keys">Keys</button>
             </div>
         </div>
     </div>
-
 </div>
 
 <script>
@@ -417,6 +622,7 @@ const SERVER_MESSAGE = 'v.3c Alpha Test Release';
 const DEFAULT_INVEN_SLOTS = 16;
 const DEVTEAM_HAT_ID = 'Le';
 const PLAYER_HAT_IDS = ['La', 'Lb', 'Lc', 'Ld'];
+const CHAT_TTL_MS = 60000;
 
 async function resolveServerFromOrigin() {
     const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
@@ -461,38 +667,9 @@ function getItemLabel(id) {
     return id;
 }
 
-// Room to plug in item-specific actions (Eat, Wear, Use, etc.)
-function getInventoryActions(itemId) {
-    const label = getItemLabel(itemId);
-    const actions = [];
-
-    // Example hooks for future item categories:
-    // if (isFoodItem(itemId)) {
-    //     actions.push({ label: `Eat ${label}`, action: () => gfxClick(`SDVe${itemId}`) });
-    // }
-    // if (isArmorItem(itemId)) {
-    //     actions.push({ label: `Wear ${label}`, action: () => gfxClick(`SDVw${itemId}`) });
-    // }
-
-    actions.push({
-        label: `Drop ${label}`,
-        action: () => gfxClick(`SDVd${itemId}`)
-    });
-
-    return actions;
-}
-
-
-
-// Replace <a href="#" data-act="..."> in the fallback branch with gfx: 
-// links or plain text (e.g.
-// Drop via gfx:SDVd${itemId} / Wear via gfx:SDVu${itemId}) so it never sends
-// inert # anchors to popHtm.
-
 function showInvenItemMenu(itemId, e, slotEl) {
     const actions = getInventoryActions(itemId);
 
-    // Determine click coords, falling back to button center for keyboard activation
     let clientX = e && e.clientX;
     let clientY = e && e.clientY;
     if (!clientX && !clientY && slotEl) {
@@ -505,8 +682,10 @@ function showInvenItemMenu(itemId, e, slotEl) {
     if (popMgr && typeof popMgr.showContextMenu === 'function') {
         popMgr.showContextMenu({ clientX, clientY, view: window }, actions);
     } else {
-        // Fallback if run standalone without parent CylonPopManager
-        const links = actions.map(a => `<a href="#" data-act="${escapeAttr(a.label)}">${escapeAttr(a.label)}</a>`).join('<br>');
+        const links = actions.map(a => {
+            const cmd = a.gfxCmd ? `gfx:${escapeAttr(a.gfxCmd)}` : `gfx:SDVd${escapeAttr(itemId)}`;
+            return `<a href="${cmd}">${escapeAttr(a.label)}</a>`;
+        }).join('<br>');
         pop(`<div style="padding:6px;">${links}</div>`, 'center');
     }
 }
@@ -598,12 +777,14 @@ function getInventoryActions(itemId) {
         const worn = isItemWorn(itemId);
         actions.push({
             label: `${getWearSlotVerb(itemId, worn)} ${label}`,
+            gfxCmd: `SDVu${itemId}`,
             action: () => gfxClick(`SDVu${itemId}`)
         });
     }
 
     actions.push({
         label: `Drop ${label}`,
+        gfxCmd: `SDVd${itemId}`,
         action: () => gfxClick(`SDVd${itemId}`)
     });
 
@@ -657,21 +838,13 @@ function escapeAttr(s) {
 
 function setSidebarLoggedIn(isLoggedIn) {
     const userLabel = document.getElementById('qhud-username');
-    if (userLabel) userLabel.textContent = isLoggedIn ? (loggedInUser || '') : '';
+    const logoutBtn = document.getElementById('qhud-logout-btn');
+    if (userLabel) userLabel.textContent = isLoggedIn ? (loggedInUser || '') : '(Not logged in)';
+    if (logoutBtn) logoutBtn.style.display = isLoggedIn ? 'inline-block' : 'none';
     if (!isLoggedIn) {
         window.playerInven = '';
         window.renderInventory('');
     }
-}
-
-function setSidebarLoggedIn(isLoggedIn) {
-    const loginPane = document.getElementById('qhud-login');
-    const gamePane = document.getElementById('qhud-game');
-    const userLabel = document.getElementById('qhud-username');
-
-    if (loginPane) loginPane.style.display = isLoggedIn ? 'none' : 'flex';
-    if (gamePane) gamePane.style.display = isLoggedIn ? 'flex' : 'none';
-    if (userLabel) userLabel.textContent = isLoggedIn ? (loggedInUser || '') : '';
 }
 
 const PREVIEW_SPAWN_TILES = 'U7U6U6U5U0U0U0U0U0U0U5U6U6U7U6U6U5U1A0A0A0A0A0A0U2U5U6U6U6U5U0A2D2G0D3G0G0G0A3U0U5U6U5U5U1A4G1B0G1G0G0G0A5U2U5U5U5U0A2G1G1B4B1B6G0R2G0A3U0U5U5U0A2G1G1G1G1B0G0R0F4A3U0U5U0U1A4G0G1G1B5B3G1F4F4A5U2U0U0A2G0G0G0B5B3G0G1F4G1G0A3U0U0A2G0G0G0B4B6G0G0G1G1G0A3U0U0A2G0G0G0G0B0G0G0G0G0G0A3U0';
@@ -696,13 +869,9 @@ async function renderPreviewMap() {
     window.CylonGFX.renderSectorTiles('Bc');
 }
 
-
 function showServerMenuPopup(errorMsg) {
-    if (errorMsg) setLoginError(errorMsg);
-
     const popMgr = window.parent && window.parent.CylonPopManager;
-    if (popMgr && typeof popMgr.showContextMenu === 'function') {
-        // Ensure OS focus & mode route arrow/Enter keys to the app instead of CLI history
+    if (popMgr && typeof popMgr.showContextMenu === 'function' && typeof QUEVILLE_SERVERS !== 'undefined') {
         if (window.parent && window.parent !== window) {
             window.parent.postMessage(
                 { type: 'QANDY_TAB_FOCUS_APP' },
@@ -715,56 +884,8 @@ function showServerMenuPopup(errorMsg) {
             action: () => selectServer(url)
         }));
         popMgr.showContextMenu({ pos: 'topcenter', view: window }, items);
-        return;
-    }
-
-}
-
-function getDriveSourceUrl(mountInfo) {
-    if (!mountInfo || mountInfo.type === 'idb') return null;
-    if (mountInfo.sourceUrl) return mountInfo.sourceUrl;
-
-    let src = String(mountInfo.source || '').trim();
-    if (!src || src === '(inline)' || /^(ram|rom|ls|idb):$/i.test(src)) {
-        return null;
-    }
-
-    const prefixMatch = /^(ram|rom|ls):([\s\S]*)$/i.exec(src);
-    if (prefixMatch) src = prefixMatch[2].trim();
-    if (!src) return null;
-
-    if (/^https?:\/\//i.test(src)) return src;
-
-    if (src.toLowerCase().endsWith('.gfx')) {
-        try {
-            const baseHref = (window.parent && window.parent !== window)
-                ? window.parent.location.href
-                : window.location.href;
-            if (/^https?:\/\//i.test(baseHref)) {
-                return new URL(src, baseHref).href;
-            }
-        } catch (e) {}
-    }
-    return null;
-}
-
-function isDriveFromServer(mountInfo, serverUrl) {
-    if (!mountInfo || mountInfo.type === 'idb') return false;
-    const driveUrlStr = getDriveSourceUrl(mountInfo);
-    if (!driveUrlStr) return false;
-
-    try {
-        const drvUrl = new URL(driveUrlStr);
-        const srvUrl = new URL(serverUrl);
-        if (drvUrl.host.toLowerCase() !== srvUrl.host.toLowerCase()) return false;
-
-        const drvDir = drvUrl.pathname.substring(0, drvUrl.pathname.lastIndexOf('/') + 1);
-        const srvDir = srvUrl.pathname.substring(0, srvUrl.pathname.lastIndexOf('/') + 1);
-        const drvFile = drvUrl.pathname.substring(drvUrl.pathname.lastIndexOf('/') + 1).toLowerCase();
-
-        return drvDir === srvDir && (drvFile === 'cylon-queville.gfx' || drvFile === 'queville.gfx');
-    } catch (e) {
-        return false;
+    } else if (errorMsg) {
+        showConnectErrorPopup(errorMsg);
     }
 }
 
@@ -846,61 +967,6 @@ async function selectServer(serverUrl) {
     }
 }
 
-function submitAuth(action) {
-    if (!selectedServerUrl) {
-        showServerMenuPopup('Please select a server first.');
-        return;
-    }
-    const user = (document.getElementById('qLoginUser')?.value || '').trim();
-    const pass = document.getElementById('qLoginPass')?.value || '';
-    if (!user || !pass) {
-        setLoginError('Enter username and password.');
-        return;
-    }
-    setLoginError('');
-    window.CylonGFX.handleGfxCommand(action, { user, pass });
-}
-
-function initLoginControls() {
-    const btnLogin = document.getElementById('qBtnLogin');
-    const btnNew = document.getElementById('qBtnNew');
-    const btnGuest = document.getElementById('qBtnGuest');
-    const passInput = document.getElementById('qLoginPass');
-
-    if (passInput) {
-        passInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !loggedInUser) {
-                e.preventDefault();
-                submitAuth('login');
-            }
-        });
-    }
-
-    if (btnLogin) {
-        btnLogin.addEventListener('click', (e) => {
-            e.stopPropagation();
-            submitAuth('login');
-        });
-    }
-    if (btnNew) {
-        btnNew.addEventListener('click', (e) => {
-            e.stopPropagation();
-            submitAuth('new');
-        });
-    }
-    if (btnGuest) {
-        btnGuest.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (!selectedServerUrl) {
-                showServerMenuPopup('Please select a server first.');
-                return;
-            }
-            setLoginError('');
-            window.CylonGFX.handleGfxCommand('guest', '');
-        });
-    }
-}
-
 function showSayPopup() {
     if (typeof window.popInput !== 'function') return;
     activePopInputId = 'say';
@@ -939,6 +1005,296 @@ function showSayPopup() {
     });
 }
 
+// --- Sidebar Tabs & Sector Chatroom State ---
+let activeSidebarTab = 'chat';
+let chatSector = null;
+let chatMessages = [];
+let activeChatKeys = new Set();
+let clearChatInputUntil = 0;
+let whoPlayers = [];
+let whoLoading = false;
+
+function setSidebarTab(tabName) {
+    if (tabName !== 'inven' && tabName !== 'chat' && tabName !== 'who' && tabName !== 'keys') return;
+    activeSidebarTab = tabName;
+
+    document.querySelectorAll('#qhud-tabs .qtab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+    });
+
+    const targetPanelId = (tabName === 'who') ? 'qtab-chat' : ('qtab-' + tabName);
+    document.querySelectorAll('#qhud-game .qtab-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.id === targetPanelId);
+    });
+
+    const chatPanel = document.getElementById('qtab-chat');
+    if (chatPanel) {
+        chatPanel.classList.toggle('who-mode', tabName === 'who');
+    }
+
+    if (tabName === 'chat') {
+        const logEl = document.getElementById('qchat-log');
+        if (logEl) logEl.scrollTop = logEl.scrollHeight;
+    } else if (tabName === 'who') {
+        renderWhoList();
+        requestWhoList();
+    }
+}
+
+function renderWhoList() {
+    const listEl = document.getElementById('qwho-list');
+    const countEl = document.getElementById('qwho-count');
+    if (!listEl || !countEl) return;
+
+    countEl.innerHTML = '';
+    countEl.appendChild(document.createTextNode('Online: '));
+    const strong = document.createElement('strong');
+    strong.textContent = String(whoPlayers.length);
+    countEl.appendChild(strong);
+
+    listEl.innerHTML = '';
+
+    if (whoLoading && whoPlayers.length === 0) {
+        const loading = document.createElement('div');
+        loading.className = 'qchat-empty';
+        loading.textContent = 'Refreshing...';
+        listEl.appendChild(loading);
+        return;
+    }
+
+    if (whoPlayers.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'qchat-empty';
+        empty.textContent = selectedServerUrl ? 'No players online.' : 'Not connected.';
+        listEl.appendChild(empty);
+        return;
+    }
+
+    for (const p of whoPlayers) {
+        const row = document.createElement('div');
+        const isSelf = !!(window.playerId && p.pubId && p.pubId === window.playerId);
+        const isGuest = /^guest/i.test(p.name);
+        row.className = 'qwho-line' + (isSelf ? ' self' : '') + (isGuest ? ' guest' : '');
+        row.textContent = p.name;
+        listEl.appendChild(row);
+    }
+}
+
+async function requestWhoList() {
+    if (!selectedServerUrl || !window.CylonGFX || whoLoading) {
+        renderWhoList();
+        return;
+    }
+
+    whoLoading = true;
+    const refreshBtn = document.getElementById('qwho-refresh');
+    if (refreshBtn) refreshBtn.disabled = true;
+    renderWhoList();
+
+    const safetyTimer = setTimeout(() => {
+        if (whoLoading) {
+            whoLoading = false;
+            if (refreshBtn) refreshBtn.disabled = false;
+            renderWhoList();
+        }
+    }, 5000);
+
+    try {
+        await window.CylonGFX.handleGfxCommand('who', '');
+    } catch (e) {
+        clearTimeout(safetyTimer);
+        whoLoading = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+        renderWhoList();
+    } finally {
+        if (!window.CylonGFX.isSyncing && !(window.gfxDo && window.gfxDo.indexOf('WH') !== -1)) {
+            clearTimeout(safetyTimer);
+            whoLoading = false;
+            if (refreshBtn) refreshBtn.disabled = false;
+            renderWhoList();
+        }
+    }
+}
+
+function resetSectorChat(newSector) {
+    chatSector = newSector || null;
+    chatMessages = [];
+    activeChatKeys = new Set();
+    renderChatMessages();
+}
+
+function pruneExpiredChatMessages(now) {
+    const t = now || Date.now();
+    const before = chatMessages.length;
+    chatMessages = chatMessages.filter(m => m.expiresAt > t);
+    if (chatMessages.length !== before) {
+        renderChatMessages();
+    }
+}
+
+function ingestChatBubbles(bubbles) {
+    const now = Date.now();
+    const nextKeys = new Set();
+    let added = false;
+
+    if (Array.isArray(bubbles)) {
+        for (const b of bubbles) {
+            if (!b || !b.pubId || !b.text) continue;
+            const key = `${b.pubId}|${b.text}`;
+            nextKeys.add(key);
+            if (!activeChatKeys.has(key)) {
+                chatMessages.push({
+                    pubId: b.pubId,
+                    text: b.text,
+                    expiresAt: now + CHAT_TTL_MS
+                });
+                added = true;
+            }
+        }
+    }
+
+    activeChatKeys = nextKeys;
+    const before = chatMessages.length;
+    chatMessages = chatMessages.filter(m => m.expiresAt > now);
+
+    if (added || chatMessages.length !== before) {
+        renderChatMessages(added);
+    }
+}
+
+function renderChatMessages(scrollToBottom) {
+    const listEl = document.getElementById('qchat-messages');
+    const logEl = document.getElementById('qchat-log');
+    if (!listEl) return;
+
+    const wasNearBottom = logEl
+        ? (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight) < 24
+        : false;
+
+    listEl.innerHTML = '';
+
+    if (chatMessages.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'qchat-empty';
+        empty.textContent = chatSector ? `Sector ${chatSector}: no active chat.` : 'No active chat.';
+        listEl.appendChild(empty);
+        return;
+    }
+
+    for (const msg of chatMessages) {
+        const row = document.createElement('div');
+        row.className = 'qchat-line';
+
+        const sender = document.createElement('span');
+        sender.className = 'qchat-sender' + (window.playerId && msg.pubId === window.playerId ? ' self' : '');
+        sender.textContent = `${msg.pubId}: `;
+
+        const body = document.createElement('span');
+        body.textContent = msg.text;
+
+        row.appendChild(sender);
+        row.appendChild(body);
+        listEl.appendChild(row);
+    }
+
+    if (logEl && (scrollToBottom || wasNearBottom)) {
+        logEl.scrollTop = logEl.scrollHeight;
+    }
+}
+
+function submitChatInput() {
+    const chatInput = document.getElementById('Chat');
+    if (!chatInput) return;
+
+    const raw = chatInput.value || '';
+    const msg = raw.trim();
+
+    clearChatInputUntil = Date.now() + 300;
+    chatInput.value = '';
+
+    if (!msg) return;
+
+    if (!loggedInUser || (window.playerItem && window.playerItem.startsWith('Za'))) {
+        showSplashPopup('Please login or play as guest.');
+        return;
+    }
+
+    if (typeof window.CylonCommand === 'function') {
+        window.CylonCommand(`gfx say ${msg}`);
+    } else if (window.CylonGFX) {
+        window.CylonGFX.handleGfxCommand('say', msg);
+    }
+}
+
+
+function initSidebarControls() {
+    document.querySelectorAll('#qhud-tabs .qtab-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setSidebarTab(btn.getAttribute('data-tab'));
+        });
+    });
+
+    const logoutBtn = document.getElementById('qhud-logout-btn');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            gfxClick('LO');
+        });
+    }
+
+    const chatInput = document.getElementById('Chat');
+    const chatSendBtn = document.getElementById('qchat-send');
+
+    if (chatInput) {
+        chatInput.addEventListener('pointerdown', () => {
+            clearChatInputUntil = 0;
+        }, { capture: true });
+
+        chatInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                submitChatInput();
+            }
+        });
+
+        const clearIfJustSubmitted = () => {
+            if (Date.now() < clearChatInputUntil && chatInput.value !== '') {
+                chatInput.value = '';
+                clearChatInputUntil = 0;
+            }
+        };
+        chatInput.addEventListener('input', clearIfJustSubmitted);
+        chatInput.addEventListener('change', clearIfJustSubmitted);
+    }
+
+    if (chatSendBtn) {
+        chatSendBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            submitChatInput();
+        });
+    }
+
+    setInterval(() => pruneExpiredChatMessages(), 2000);
+    setSidebarTab('chat');
+    renderChatMessages();
+
+    const whoRefreshBtn = document.getElementById('qwho-refresh');
+    if (whoRefreshBtn) {
+        whoRefreshBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            requestWhoList();
+        });
+    }
+    setInterval(() => pruneExpiredChatMessages(), 2000);
+    setSidebarTab('chat');
+    renderChatMessages();
+    renderWhoList();
+}
+
 async function autoConnect() {
     const serverUrl = await resolveServerFromOrigin();
     await selectServer(serverUrl);
@@ -950,20 +1306,30 @@ window.onload = async function() {
         return;
     }
 
+    initSidebarControls();
     initQuevilleControls();
     setSidebarLoggedIn(false);
 
-    // Hook tile clicks & sizing
+    // Hook tile clicks, sector chatrooms & sizing
     window.CylonGFX.showTargetMenu = handleTileClick;
+
     const origGfxRefresh = window.CylonGFX.gfxRefresh.bind(window.CylonGFX);
     window.CylonGFX.gfxRefresh = async function(sector, zStr, itemsStr) {
+        if (sector && sector !== chatSector) {
+            resetSectorChat(sector);
+        }
         await origGfxRefresh(sector, zStr, itemsStr);
         checkAvatarRequired();
     };
+
+    const origSyncChatBubbles = window.CylonGFX.syncChatBubbles.bind(window.CylonGFX);
+    window.CylonGFX.syncChatBubbles = function(bubbles) {
+        origSyncChatBubbles(bubbles);
+        ingestChatBubbles(bubbles);
+    };
+
     window.addEventListener('resize', fitDesktopToScreen);
 
-    renderPreviewMap();
-    
     await renderPreviewMap();
     await autoConnect();
 
@@ -1192,7 +1558,7 @@ function showSaveOptionsMenu(clientX, clientY) {
 }
 
 function gfxClick(bytecode) {
-    if (bytecode.startsWith('SRV')) {
+    if (bytecode.startsWith('SRV') && typeof QUEVILLE_SERVERS !== 'undefined') {
         const idx = parseInt(bytecode.substring(3), 10);
         const url = QUEVILLE_SERVERS[idx];
         if (url) selectServer(url);
@@ -1516,6 +1882,24 @@ window.serverdown = function(code) {
                 print(`Logged in as ${loggedInUser}.\n`);
             }
 
+        } else if (verb === 'WH') {
+            const endIdx = code.indexOf('--', col);
+            const rawList = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+
+            whoPlayers = rawList
+                ? rawList.split('~').filter(Boolean).map(entry => {
+                    const sep = entry.indexOf('|');
+                    return sep === -1
+                        ? { name: entry, pubId: '' }
+                        : { name: entry.substring(0, sep), pubId: entry.substring(sep + 1) };
+                })
+                : [];
+            whoLoading = false;
+            const refreshBtn = document.getElementById('qwho-refresh');
+            if (refreshBtn) refreshBtn.disabled = false;
+            renderWhoList();
+
         } else if (verb === 'LO') {
             const endIdx = code.indexOf('--', col);
             col = endIdx < 0 ? code.length : endIdx + 2;
@@ -1524,6 +1908,7 @@ window.serverdown = function(code) {
             if (window.CylonGFX) {
                 window.CylonGFX.resetSession();
             }
+            resetSectorChat(null);
             const iconsLayer = document.getElementById('icons-layer');
             if (iconsLayer) {
                 iconsLayer.querySelectorAll('.dyn-sprite, .chat-bubble, #gfx-sys-cursor').forEach(el => el.remove());
@@ -1539,6 +1924,8 @@ window.serverdown = function(code) {
             if (typeof hpop === 'function') hpop();
 
             setSidebarLoggedIn(false);
+
+            if (activeSidebarTab === 'who') { requestWhoList(); } else { renderWhoList(); }
 
             if (pendingNewUser) {
                 const savedUser = pendingNewUser;
@@ -1731,7 +2118,7 @@ window.keydown = function(key, e) {
         window.CylonGFX.moveCursor(dx, dy);
     }
 
-const popupVisible = !!(popMgr && typeof popMgr.isPopupVisible === 'function' && popMgr.isPopupVisible());
+    const popupVisible = !!(popMgr && typeof popMgr.isPopupVisible === 'function' && popMgr.isPopupVisible());
 
     if (
         window.CylonGFX &&
@@ -1769,6 +2156,8 @@ window.onGfxReset = function() {
     avatarWizardStep = null;
     avatarSubmitTicks = 0;
     activePopInputId = null;
+    resetSectorChat(window.map || null);
+    renderWhoList();
     if (typeof setPopForce === 'function') setPopForce('hidden');
     if (typeof hpop === 'function') hpop();
     if (typeof window.renderInventory === 'function') window.renderInventory();
@@ -1836,7 +2225,6 @@ function showAvatarHeadPopup(sex) {
     let headsHtml = '';
     for (let i = 0; i <= 6; i++) {
         const head = prefix + String.fromCharCode(97 + i);
-
         const avatarCode = head + body;
         headsHtml +=
             `<a href="gfx:VA${avatarCode}--" style="display:inline-flex; flex-direction:column; align-items:center; text-decoration:none; padding:4px; border:1px solid var(--fg-color,#0f0); border-radius:4px;">` +
@@ -1935,7 +2323,7 @@ function initQuevilleControls() {
         });
     });
 
-    document.querySelectorAll('#qhud-game .qpad-btn[data-key]').forEach((btn) => {
+    document.querySelectorAll('#qtab-keys .qpad-btn[data-key]').forEach((btn) => {
         const keyId = btn.getAttribute('data-key');
         const repeatable = (keyId !== 'enter');
         let delayTimer = null;
@@ -1972,7 +2360,6 @@ function initQuevilleControls() {
                     repeatTimer = setInterval(() => triggerCylonPress(keyId), cycleMs + 10);
                 }, 260);
             }
-
         });
 
         btn.addEventListener('pointerup', stopPress);
@@ -1980,6 +2367,67 @@ function initQuevilleControls() {
         btn.addEventListener('lostpointercapture', stopPress);
         window.addEventListener('blur', () => stopPress());
     });
+}
+
+function renderPlayerStats(wzValue, wRegisters) {
+    const statsBody = document.getElementById('qhud-stats-body');
+    if (!statsBody) return;
+
+    statsBody.innerHTML = '';
+    const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
+
+    if (wzValue !== null) {
+        const greenW = Math.max(0, Math.min(100, wzValue));
+        const redW = 100 - greenW;
+
+        const row = document.createElement('div');
+        row.className = 'qstat-bar-row';
+
+        const lbl = document.createElement('span');
+        lbl.textContent = `HP ${greenW}%`;
+
+        const bar = document.createElement('div');
+        bar.className = 'qstat-bar';
+
+        const imgG = document.createElement('img');
+        imgG.src = `${iconDir}Zn.png`;
+        imgG.style.width = `${greenW}%`;
+
+        const imgR = document.createElement('img');
+        imgR.src = `${iconDir}Zo.png`;
+        imgR.style.width = `${redW}%`;
+
+        bar.appendChild(imgG);
+        bar.appendChild(imgR);
+        row.appendChild(lbl);
+        row.appendChild(bar);
+        statsBody.appendChild(row);
+    }
+
+    const keys = Object.keys(wRegisters || {}).filter(k => k !== '$z').sort();
+    if (keys.length > 0) {
+        const list = document.createElement('div');
+        list.className = 'qstat-reg-list';
+        for (const k of keys) {
+            const item = document.createElement('span');
+            item.className = 'qstat-reg-item';
+
+            let label = getItemLabel(k);
+            if (!label || label === 'Unknown') {
+                const wAlias = getItemLabel('W' + k.charAt(1));
+                label = (wAlias && wAlias !== 'Unknown') ? wAlias : k;
+            }
+
+            const strong = document.createElement('strong');
+            strong.textContent = `${k}:${wRegisters[k]}`;
+            item.appendChild(strong);
+            if (label !== k) {
+                item.appendChild(document.createTextNode(` ${label}`));
+            }
+            list.appendChild(item);
+        }
+        statsBody.appendChild(list);
+    }
 }
 
 window.renderInventory = function(invenStr) {
@@ -1995,6 +2443,7 @@ window.renderInventory = function(invenStr) {
     grid.innerHTML = '';
 
     if (!code) {
+        renderPlayerStats(null, {});
         for (let i = 0; i < DEFAULT_INVEN_SLOTS; i++) {
             const emptySlot = document.createElement('div');
             emptySlot.className = 'qhud-inven-slot empty';
@@ -2002,6 +2451,9 @@ window.renderInventory = function(invenStr) {
         }
         return;
     }
+
+    const wRegisters = {};
+    let wzValue = null;
 
     let col = 0;
     while (col < code.length) {
@@ -2017,7 +2469,10 @@ window.renderInventory = function(invenStr) {
         }
 
         if (verb.charAt(0) === '$' || verb >= 'Pa') {
+            const valStr = code.substring(col, col + 2);
             col += 2;
+            if (verb === '$z') wzValue = parseInt(valStr, 10) || 0;
+            if (verb.charAt(0) === '$') wRegisters[verb] = valStr;
             continue;
         }
 
@@ -2054,6 +2509,8 @@ window.renderInventory = function(invenStr) {
 
         grid.appendChild(slot);
     }
+
+    renderPlayerStats(wzValue, wRegisters);
 };
 
 function showProfilePopup() {
