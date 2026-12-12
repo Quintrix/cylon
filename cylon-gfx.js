@@ -21,6 +21,7 @@ window.remoteQandylandUrl = null;
 window.desktopDrive = null;
 window.gfxDrive = null;
 window.cylonGfxSession = null;
+window.toDo = "";
 window.gfxDo = "RF";
 window.movingItems = {};
 
@@ -676,7 +677,14 @@ window.CylonGFX = {
         let afterThisTick = this._afterTickQueue ? this._afterTickQueue.splice(0) : [];
 
         try {
-            let plugs = window.gfxDo || "RF";
+            let plugs = "";
+            if (window.gfxDo && window.gfxDo !== "RF") {
+                plugs = window.gfxDo;
+                if (!plugs.startsWith('Vb')) window.toDo = "";
+            } else {
+                plugs = window.toDo || "RF";
+                window.toDo = "";
+            }
             window.gfxDo = "";
 
             if (this.isLooking && plugs === "RF") {
@@ -744,6 +752,7 @@ window.CylonGFX = {
         window.playerWalk = -1;
         window.playerDo = "";
         window.gfxDo = "RF";
+        window.toDo = "";
         window.movingItems = {};
         this.lastRenderedItems = null;
         this.fillTileCode = null;

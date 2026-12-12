@@ -212,6 +212,47 @@
         display: block;
     }
 
+    .fm-wide-dirs {
+        padding: 8px 12px;
+        border-top: 1px dashed var(--sel-bg, #333);
+        border-bottom: 1px dashed var(--sel-bg, #333);
+        line-height: 1.9;
+        word-wrap: break-word;
+    }
+
+    .fm-wide-sector {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 3px;
+        color: var(--html-link, var(--fg-color, #0f0));
+        font-weight: bold;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .fm-wide-sector:hover {
+        background-color: var(--sel-bg, #222);
+        color: var(--html-hover, var(--sel-fg, #0f0));
+        text-decoration: underline;
+    }
+
+    .fm-wide-sector.active {
+        background-color: var(--sel-bg, #333);
+        color: var(--sel-fg, #0f0);
+        outline: 1px solid var(--fg-color, #0f0);
+    }
+
+    .fm-wide-sector-body {
+        display: none;
+        margin-left: 8px;
+        border-left: 1px dashed var(--sel-bg, #333);
+        padding-left: 4px;
+    }
+
+    .fm-wide-sector-body.expanded {
+        display: block;
+    }
+
     .loading-text {
         padding: 6px 12px;
         opacity: 0.6;
@@ -521,6 +562,7 @@
         <button onclick="showDriveMenu()">DRIVE</button>
         <button id="upstash-save-btn" onclick="saveUpstashDrive()" disabled>UPSTASH SAVE</button>
         <button id="new-tag-btn" onclick="toggleNewTagBar()" disabled>+TAG</button>
+        <button id="sys-hook-btn" onclick="showSysHookMenu(event)" disabled>+SYS</button>
         <button onclick="refreshTree()">REFRESH</button>
     </div>
     <div id="new-tag-bar">
@@ -962,6 +1004,7 @@ async function selectDrive(driveName, opts) {
     window.activeDrive = driveName;
     document.getElementById('active-drive-label').textContent = driveName + ':/';
     document.getElementById('new-tag-btn').disabled = false;
+    document.getElementById('sys-hook-btn').disabled = false;
     const upstashBtn = document.getElementById('upstash-save-btn');
     if (upstashBtn) upstashBtn.disabled = !getRemoteDriveInfo(driveName);
     toggleNewTagBar(false);
@@ -1053,6 +1096,39 @@ function toggleNewTagBar(forceState) {
     } else {
         bar.style.display = 'none';
     }
+}
+
+const SYS_HOOK_FILES = [
+    { file: 'a', label: 'a (alpha)' },
+    { file: 'b', label: 'b (before tick)' },
+    { file: 'c', label: 'c (after tick)' },
+    { file: 'f', label: 'f (fire)' },
+    { file: 'z', label: 'z (omega)' }
+];
+
+function showSysHookMenu(e) {
+    if (!window.activeDrive || !window.parent || !window.parent.CylonPopManager) return;
+
+    let clientX = e && e.clientX;
+    let clientY = e && e.clientY;
+    if (!clientX && !clientY) {
+        const btn = document.getElementById('sys-hook-btn');
+        if (btn) {
+            const r = btn.getBoundingClientRect();
+            clientX = r.left;
+            clientY = r.bottom;
+        }
+    }
+
+    const items = SYS_HOOK_FILES.map(hook => ({
+        label: hook.label,
+        action: async () => {
+            expandedPaths.add(`${window.activeDrive}:/w`);
+            await openFileInEditor(`${window.activeDrive}:/w/${hook.file}`);
+        }
+    }));
+
+    window.parent.CylonPopManager.showContextMenu({ clientX, clientY, view: window }, items);
 }
 
 async function createNewTag() {
@@ -1287,6 +1363,39 @@ function createFileRow(name, fullPath, sizeStr, dateStr) {
     return row;
 }
 
+function isWorldRootPath(dirPath) {
+    const clean = String(dirPath || '').replace(/^[^:]+:\//, '').replace(/^\/+|\/+$/g, '');
+    return clean === 'w';
+}
+
+const QANDY_CHAR_ORDER = QANDY_UPPER + LOWER_AND_SYM;
+
+function getEntryBaseName(entryName) {
+    const clean = String(entryName || '').replace(/[<>]/g, '');
+    return clean.substring(clean.lastIndexOf('/') + 1);
+}
+
+function compareQandyNames(a, b) {
+    const sa = getEntryBaseName(a);
+    const sb = getEntryBaseName(b);
+    const len = Math.min(sa.length, sb.length);
+
+    for (let i = 0; i < len; i++) {
+        const ca = sa.charAt(i);
+        const cb = sb.charAt(i);
+        if (ca === cb) continue;
+
+        const ia = QANDY_CHAR_ORDER.indexOf(ca);
+        const ib = QANDY_CHAR_ORDER.indexOf(cb);
+
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return ca.localeCompare(cb);
+    }
+    return sa.length - sb.length;
+}
+
 async function populateDirectory(dirPath, container) {
     const dos = getDos();
     if (!dos) return;
@@ -1302,7 +1411,7 @@ async function populateDirectory(dirPath, container) {
 
         const dirs = entries
             .filter(e => e.type === 'directory')
-            .sort((a, b) => a.name.localeCompare(b.name));
+            .sort((a, b) => compareQandyNames(a.name, b.name));
 
         const files = entries
             .filter(e => e.type === 'file' && !e.name.endsWith('_dir.sys!'))
@@ -1317,6 +1426,84 @@ async function populateDirectory(dirPath, container) {
             const fileName = f.name.substring(f.name.lastIndexOf('/') + 1);
             const fullPath = dirPath + (dirPath.endsWith('/') ? '' : '/') + fileName;
             container.appendChild(createFileRow(fileName, fullPath, dos.formatSize(f.size), formatDate(f.timestamp)));
+        }
+
+        if (isWorldRootPath(dirPath)) {
+            if (dirs.length > 0) {
+                const wideDiv = document.createElement('div');
+                wideDiv.className = 'fm-wide-dirs';
+
+                const sectorBody = document.createElement('div');
+                sectorBody.className = 'fm-wide-sector-body';
+
+                let activeEl = null;
+                let activePath = null;
+
+                async function openSector(el, sectorPath) {
+                    if (activePath === sectorPath) {
+                        expandedPaths.delete(sectorPath);
+                        el.classList.remove('active');
+                        sectorBody.classList.remove('expanded');
+                        sectorBody.innerHTML = '';
+                        activeEl = null;
+                        activePath = null;
+                        return;
+                    }
+
+                    if (activePath) expandedPaths.delete(activePath);
+                    if (activeEl) activeEl.classList.remove('active');
+
+                    activeEl = el;
+                    activePath = sectorPath;
+                    expandedPaths.add(sectorPath);
+
+                    el.classList.add('active');
+                    sectorBody.classList.add('expanded');
+                    sectorBody.innerHTML = '<div class="loading-text">Loading...</div>';
+                    await populateDirectory(sectorPath, sectorBody);
+                }
+
+                let initialMatch = null;
+                let prevFirstChar = null;
+
+                dirs.forEach((d, idx) => {
+                    const cleanName = d.name.replace(/[<>]/g, '');
+                    const folderName = cleanName.substring(cleanName.lastIndexOf('/') + 1);
+                    const fullPath = dirPath + (dirPath.endsWith('/') ? '' : '/') + folderName;
+                    const firstChar = folderName.charAt(0);
+
+                    if (prevFirstChar !== null && firstChar !== prevFirstChar) {
+                        wideDiv.appendChild(document.createElement('br'));
+                    } else if (idx > 0) {
+                        wideDiv.appendChild(document.createTextNode(' '));
+                    }
+                    prevFirstChar = firstChar;
+
+                    const secSpan = document.createElement('span');
+                    secSpan.className = 'fm-wide-sector';
+                    secSpan.textContent = folderName + '/';
+                    secSpan.title = fullPath;
+
+                    secSpan.onclick = async (e) => {
+                        e.stopPropagation();
+                        await openSector(secSpan, fullPath);
+                    };
+
+                    if (!initialMatch && expandedPaths.has(fullPath)) {
+                        initialMatch = { el: secSpan, path: fullPath };
+                    }
+
+                    wideDiv.appendChild(secSpan);
+                });
+
+                container.appendChild(wideDiv);
+                container.appendChild(sectorBody);
+
+                if (initialMatch) {
+                    await openSector(initialMatch.el, initialMatch.path);
+                }
+            }
+            return;
         }
 
         for (const d of dirs) {
@@ -1438,6 +1625,10 @@ async function openFileInEditor(targetPath, opts) {
                     content = json.code != null ? String(json.code) : '';
                     await dos.save(targetPath, content);
                     noticeEl.style.display = 'none';
+                } else if (json && json.notFound) {
+                    content = '';
+                    noticeEl.textContent = 'New system file (not yet on server) — edit and click SERVER SAVE to create.';
+                    noticeEl.style.display = 'block';
                 } else {
                     const loaded = await dos.load(targetPath);
                     if (loaded !== null) content = loaded;
@@ -1457,8 +1648,10 @@ async function openFileInEditor(targetPath, opts) {
             noticeEl.style.display = 'block';
         }
     } else {
-        targetFileEl.textContent =
-            formatTargetHeadline(targetPath) + (isReadOnly ? ' [VIEW ONLY]' : '');
+        targetFileEl.textContent = formatTargetHeadline(targetPath) + (isReadOnly ? ' [VIEW ONLY]' : '');
+
+        let existsLocally = true;
+        try { existsLocally = await dos.exists(targetPath); } catch (e) { existsLocally = false; }
 
         if (isReadOnly) {
             noticeEl.textContent = 'View Mode';
@@ -1466,16 +1659,22 @@ async function openFileInEditor(targetPath, opts) {
         } else if (remoteInfo && !editableRel) {
             noticeEl.textContent = 'Local Cache Only (this path is not remotely editable on qandyland.js)';
             noticeEl.style.display = 'block';
+        } else if (!existsLocally) {
+            noticeEl.textContent = 'New system file — edit and click LOCAL SAVE to create.';
+            noticeEl.style.display = 'block';
         } else {
             noticeEl.style.display = 'none';
         }
 
-        try {
-            const loaded = await dos.load(targetPath);
-            if (loaded !== null) content = loaded;
-        } catch (e) {
-            content = '';
+        if (existsLocally) {
+            try {
+                const loaded = await dos.load(targetPath);
+                if (loaded !== null) content = loaded;
+            } catch (e) {
+                content = '';
+            }
         }
+
     }
 
     content = content.replace(/\\n/g, '\n');

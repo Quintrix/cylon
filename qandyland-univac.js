@@ -74,6 +74,9 @@ const QANDY_SYM   = "0123456789_,-+=;'()[]@%{}^";
 const QANDY_SYM_ESC = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
 const LOWER_AND_SYM = QANDY_LOWER + QANDY_SYM;
 
+const ITEM_SUFFIXES  = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const ITEM_SUFFIX_RE = /^[A-Za-z0-9]$/;
+
 const MATH_UPPER  = QANDY_UPPER;                 // All 26 rows (A-Z)
 const MATH_RADIX  = 26 * 52;                     // 1352: Aa-Zz = 0..675, A0-Z^ = 676..1351
 
@@ -587,6 +590,88 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
      return invContent;
    }
 
+  function _getGroundItemsAt(sector, itemId, zStr) {
+    var prefix = itemId + zStr;
+    var items = [];
+    var seen = Object.create(null);
+
+    if (typeof _deps.getDirEntries === 'function') {
+      var dirRes = _deps.getDirEntries(driveName, 'w/' + sector);
+      if (dirRes && Array.isArray(dirRes.files)) {
+        for (var i = 0; i < dirRes.files.length; i++) {
+          var fEntry = dirRes.files[i];
+          if (!fEntry || !fEntry.name) continue;
+          var base = fEntry.name.substring(fEntry.name.lastIndexOf('/') + 1);
+          if (base.substring(0, 4) !== prefix) continue;
+          if (base.length !== 4 && !(base.length === 5 && ITEM_SUFFIX_RE.test(base.charAt(4)))) continue;
+          seen[base] = true;
+          items.push({
+            base: base,
+            fullPath: 'w/' + sector + '/' + base,
+            timestamp: fEntry.timestamp || ''
+          });
+        }
+      }
+      return { items: items, seen: seen };
+    }
+
+    if (typeof _deps.fileList === 'function') {
+      var listRes = _deps.fileList(driveName, 'w/' + sector, null, sessionToken);
+      if (listRes && listRes.success && listRes.listing) {
+        var files = listRes.listing.trim().split(/\s+/);
+        for (var j = 0; j < files.length; j++) {
+          var fname = files[j];
+          if (fname.substring(0, 4) !== prefix) continue;
+          if (fname.length !== 4 && !(fname.length === 5 && ITEM_SUFFIX_RE.test(fname.charAt(4)))) continue;
+          seen[fname] = true;
+          items.push({
+            base: fname,
+            fullPath: 'w/' + sector + '/' + fname,
+            timestamp: ''
+          });
+        }
+      }
+    }
+    return { items: items, seen: seen };
+  }
+
+  function _pickOldestGroundItem(items) {
+    if (!items || !items.length) return null;
+    var expiring = items.filter(function (it) {
+      return it.timestamp && it.timestamp.charAt(0) === 'X';
+    });
+    var pool = expiring.length > 0 ? expiring : items;
+    var best = pool[0];
+    var bestKey = String(best.timestamp || '').replace(/^X/, '');
+    for (var i = 1; i < pool.length; i++) {
+      var k = String(pool[i].timestamp || '').replace(/^X/, '');
+      if (!bestKey || (k && k < bestKey)) {
+        best = pool[i];
+        bestKey = k;
+      }
+    }
+    return best;
+  }
+
+  function _findNextDropSlot(sector, itemId, zStr) {
+    var found = _getGroundItemsAt(sector, itemId, zStr);
+    var base4 = itemId + zStr;
+    if (!found.seen[base4]) {
+      return { path: 'w/' + sector + '/' + base4, evictPath: null };
+    }
+    for (var i = 0; i < ITEM_SUFFIXES.length; i++) {
+      var cand = base4 + ITEM_SUFFIXES.charAt(i);
+      if (!found.seen[cand]) {
+        return { path: 'w/' + sector + '/' + cand, evictPath: null };
+      }
+    }
+    var oldest = _pickOldestGroundItem(found.items);
+    return {
+      path: oldest ? oldest.fullPath : ('w/' + sector + '/' + base4),
+      evictPath: oldest ? oldest.fullPath : null
+    };
+  }
+
   // ── Sector scroll-on (a) / scroll-off (z) hooks ───────────────────────────
 
   var suppressSectorHooks = !!(options && options.suppressSectorHooks);
@@ -776,6 +861,14 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         case 'Vg': {
           if (!switchopen) {
             output += "S^Vg^S";
+          }
+          ifnot = false;
+          break;
+        }
+
+        case 'Vq': {
+          if (!switchopen) {
+            output += "S^Vq^S";
           }
           ifnot = false;
           break;
@@ -1018,13 +1111,20 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             var resolvedZ = state.zStr;
-            var targetPath = 'w/' + state.sector + '/' + noun + resolvedZ;
 
             if (ifnot) {
-              _deps.fileDelete(driveName, '/', targetPath, sessionToken);
+              var foundVm = _getGroundItemsAt(state.sector, noun, resolvedZ);
+              var targetVm = _pickOldestGroundItem(foundVm.items);
+              if (targetVm) {
+                _deps.fileDelete(driveName, '/', targetVm.fullPath, sessionToken);
+              }
             } else {
+              var slotVm = _findNextDropSlot(state.sector, noun, resolvedZ);
+              if (slotVm.evictPath) {
+                _deps.fileDelete(driveName, '/', slotVm.evictPath, sessionToken);
+              }
               let ts = 'X' + _deps.futureTimestamp(1);
-              _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
+              _deps.fileSave(driveName, '/', slotVm.path, '', sessionToken, sessionToken, ts);
             }
           }
           ifnot = false;
@@ -1045,11 +1145,14 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             if (ifnot) {
               if (_hasInventoryItem(state.content, 'Za')) {
-                var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
-                var checkLoad = _deps.fileLoad(driveName, '/', targetPath, sessionToken);
-                if (checkLoad.success) {
-                  state.content = _replaceInventoryItem(state.content, 'Za', noun);
-                  _deps.fileDelete(driveName, '/', targetPath, sessionToken);
+                var foundVd = _getGroundItemsAt(state.sector, noun, state.zStr);
+                var targetVd = _pickOldestGroundItem(foundVd.items);
+                if (targetVd) {
+                  var checkLoad = _deps.fileLoad(driveName, '/', targetVd.fullPath, sessionToken);
+                  if (checkLoad.success) {
+                    state.content = _replaceInventoryItem(state.content, 'Za', noun);
+                    _deps.fileDelete(driveName, '/', targetVd.fullPath, sessionToken);
+                  }
                 }
               }
             } else {
@@ -1058,9 +1161,12 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 if (state.avatar.indexOf(noun) > -1 && !_hasInventoryItem(state.content, noun)) {
                   state.avatar = state.avatar.replace(noun, '');
                 }
-                var targetPath = 'w/' + state.sector + '/' + noun + state.zStr;
+                var slotVd = _findNextDropSlot(state.sector, noun, state.zStr);
+                if (slotVd.evictPath) {
+                  _deps.fileDelete(driveName, '/', slotVd.evictPath, sessionToken);
+                }
                 let ts = 'X' + _deps.futureTimestamp(1);
-                _deps.fileSave(driveName, '/', targetPath, '', sessionToken, sessionToken, ts);
+                _deps.fileSave(driveName, '/', slotVd.path, '', sessionToken, sessionToken, ts);
               }
             }
             output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";

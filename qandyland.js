@@ -31,6 +31,7 @@ UNIVAC.inject({
   fileDelete:      DOS.fileDelete,
   fileList:        DOS.fileList,
   fileRename:      DOS.fileRename,
+  getDirEntries:   DOS.getDirEntries,
   futureTimestamp: DOS.futureTimestamp
 });
 
@@ -1023,6 +1024,11 @@ async function plugboard(req, stacker, plugs, drive, session) {
             let base = entryName.split('/').pop();
             if (entryName !== 'w/' + player.map + '/' + base) continue;
             if (base.substring(0, 2) !== itemId || base.substring(2, 4) !== itemZ) continue;
+            if (itemId >= 'Sa' && itemId < 'Ua') {
+              if (base.length < 8) continue;
+            } else {
+              if (base.length !== 4 && !(base.length === 5 && /^[A-Za-z0-9]$/.test(base.charAt(4)))) continue;
+            }
 
             let candidateFullId = base.length >= 8 ? (itemId + base.substring(4, 8)) : itemId;
             if (!matchedPath) {
@@ -2139,7 +2145,7 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
           if (full.indexOf(prefixPath) !== 0) continue;
           var base = full.substring(prefixPath.length);
           // Only delete 4-char items or 6-char static objects at this exact Z
-          if ((base.length === 4 || base.length === 6) && base.substring(0, 4) === (delId + zStr)) {
+          if ((base.length === 4 || base.length === 5 || base.length === 6) && base.substring(0, 4) === (delId + zStr)) {
             if (DOS.fileDelete(drive, '/', full, session).success) {
               deleted.push(base);
             }

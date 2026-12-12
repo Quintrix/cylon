@@ -1297,6 +1297,7 @@ window.onload = async function() {
     window.CylonGFX.gfxRefresh = async function(sector, zStr, itemsStr) {
         if (sector && sector !== chatSector) {
             resetSectorChat(sector);
+            clearToDo();
         }
         await origGfxRefresh(sector, zStr, itemsStr);
         checkAvatarRequired();
@@ -1319,6 +1320,14 @@ window.onload = async function() {
         }
     });
 };
+
+
+let lastDo = "";
+
+function clearToDo() {
+   lastDo = "";
+   window.toDo = "";
+}
 
 // Handle popup <a href="gfx:..."> clicks forwarded from Cylon OS
 window.addEventListener('message', function(e) {
@@ -1348,6 +1357,9 @@ function handleTileClick(z, clientX, clientY) {
     const devMode = hasDevTeamHat();
     const canViewCode = devMode || hasPlayerHat();
     const menuItems = [];
+    clearToDo();
+
+    const groundItems = new Map();
 
     document.querySelectorAll(`.icon-wrap[data-z="${z}"]`).forEach(el => {
         const code = el.getAttribute('data-code') || '';
@@ -1357,11 +1369,14 @@ function handleTileClick(z, clientX, clientY) {
         const itemZStr = code.substring(2, 4);
         const label = el.getAttribute('data-label') || getItemLabel(itemId);
 
-        if (code.length === 4 && /^[A-P]/.test(itemId)) {
-            menuItems.push({
-                label: `Get ${label}`,
-                action: () => gfxClick(`ID${code}`)
-            });
+        if ((code.length === 4 || (code.length === 5 && /^[A-Za-z0-9]$/.test(code.charAt(4)))) &&
+            (/^[A-P]/.test(itemId) || itemId === 'Zj')) {
+            const existing = groundItems.get(itemId);
+            if (existing) {
+                existing.count += 1;
+            } else {
+                groundItems.set(itemId, { itemId, itemZStr, label, count: 1 });
+            }
         } else if (code.length === 6) {
             menuItems.push({
                 label: label,
@@ -1389,6 +1404,14 @@ function handleTileClick(z, clientX, clientY) {
                 action: () => gfxClick(`ID${code}`)
             });
         }
+    });
+
+    groundItems.forEach(entry => {
+        const suffix = entry.count > 1 ? ` (${entry.count})` : '';
+        menuItems.push({
+            label: `Get ${entry.label}${suffix}`,
+            action: () => gfxClick(`ID${entry.itemId}${entry.itemZStr}`)
+        });
     });
 
     if (z === window.playerZ && window.playerItem) {
@@ -1637,6 +1660,7 @@ function gfxClick(bytecode) {
 
     switch (type) {
         case 'LO':
+            clearToDo();
             window.CylonGFX.handleGfxCommand('logout', '');
             break;
         case 'ZD':
@@ -1655,10 +1679,13 @@ function gfxClick(bytecode) {
             if (typeof setPopForce === 'function') setPopForce('hidden');
             if (typeof hpop === 'function') hpop();
             if (window.gfxDo === 'RF') window.gfxDo = '';
+            lastDo = 'OC' + data;
+            window.toDo = "";
             window.gfxDo += 'OC' + data;
             flushNetworkNow();
             break;
         case 'SD':
+            clearToDo();
             if (typeof hpop === 'function') hpop();
             if (window.gfxDo === 'RF') window.gfxDo = '';
             window.gfxDo += data;
@@ -1684,6 +1711,7 @@ window.zdown = function(z) {
     if (typeof setPopForce === 'function') setPopForce('hidden');
     if (typeof hpop === 'function') hpop();
 
+    clearToDo();
     if (z !== window.playerZ) {
         window.CylonGFX.walkToZ(parseInt(z, 10), '');
     }
@@ -1702,6 +1730,9 @@ window.objdown = function(code) {
         const uniqueId = code.length >= 8 ? code.substring(4, 8) : code.substring(4);
         cmd = 'Xt' + uniqueId;
     }
+
+    lastDo = cmd;
+    window.toDo = "";
 
     if (window.playerZ === itemZ) {
         window.playerWalk = -1;
@@ -1729,14 +1760,22 @@ window.itemdown = function(code) {
         return;
     }
 
-    if (itemId >= 'Sa' && itemId <= 'Sd') {
-        if (window.gfxDo === 'RF') window.gfxDo = '';
-        window.gfxDo += (window.playerItem === 'Za' || !uniqueId)
-            ? ('ID' + itemId + itemZStr)
-            : ('Xt' + uniqueId);
-        flushNetworkNow();
-        return;
-    }
+     if (itemId >= 'Sa' && itemId <= 'Sd') {
+         const cmd = (window.playerItem === 'Za' || !uniqueId)
+             ? ('ID' + itemId + itemZStr)
+             : ('Xt' + uniqueId);
+         if (cmd.startsWith('Xt')) {
+             lastDo = cmd;
+             window.toDo = "";
+         } else {
+             clearToDo();
+         }
+         if (window.gfxDo === 'RF') window.gfxDo = '';
+         window.gfxDo += cmd;
+         flushNetworkNow();
+         return;
+     }
+     clearToDo();
 
     const cmd = 'ID' + itemId + itemZStr;
     if (window.playerZ === itemZ) {
@@ -1754,6 +1793,7 @@ window.invdown = function(code) {
     if (!loggedInUser || !window.playerAvatar) return;
     if (typeof setPopForce === 'function') setPopForce('hidden');
 
+    clearToDo();
     if (!code) {
         if (window.playerItem) {
             const zStr = encodeTileZ(window.playerZ);
@@ -1942,6 +1982,7 @@ window.serverdown = function(code) {
             renderWhoList();
 
         } else if (verb === 'LO') {
+            clearToDo();
             const endIdx = code.indexOf('--', col);
             col = endIdx < 0 ? code.length : endIdx + 2;
 
@@ -1978,6 +2019,7 @@ window.serverdown = function(code) {
                 pendingLogoutSplash = { msg: 'Logged out.', user: '' };
             }
         } else if (verb === 'LE') {
+            clearToDo();
             const errCode = code.substring(col, col + 2);
             col += 2;
             const msg = LOGIN_ERRORS[errCode] || ('Login error (' + errCode + ').');
@@ -2066,7 +2108,10 @@ window.serverdown = function(code) {
             removeObjectFromDOM(objId, objZStr);
         } else if (verb === 'Vg') {
             showJoinModalPopup();
+        } else if (verb === 'Vq') {
+            repeatLast = true;
         }
+
     }
 
     if (pendingLogoutSplash) {
@@ -2118,6 +2163,7 @@ window.keydown = function(key, e) {
 
     if (lower === 'escape' || lower === 'esc') {
         if (e) e.preventDefault();
+        clearToDo();
         if (typeof hpop === 'function') hpop();
         if (window.CylonGFX.isLooking) {
             window.CylonGFX.isLooking = false;
@@ -2147,6 +2193,7 @@ window.keydown = function(key, e) {
 
     if (dx !== 0 || dy !== 0) {
         if (e) e.preventDefault();
+        clearToDo();
         const stepMs = Math.max(50, (window.CylonGFX && window.CylonGFX.gfxCycle) || 200);
         const now = performance.now();
         if (now - lastKeyMoveAt < stepMs) {
@@ -2194,6 +2241,7 @@ window.keydown = function(key, e) {
 };
 
 window.onGfxReset = function() {
+    clearToDo();
     avatarWizardStep = null;
     avatarSubmitTicks = 0;
     activePopInputId = null;
@@ -2509,7 +2557,7 @@ window.renderInventory = function(invenStr) {
             continue;
         }
 
-        if (verb.charAt(0) === '$' || verb >= 'Pa') {
+        if (verb.charAt(0) === '$') {
             const valStr = code.substring(col, col + 2);
             col += 2;
             if (verb === '$z') wzValue = parseInt(valStr, 10) || 0;

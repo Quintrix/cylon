@@ -287,6 +287,8 @@ ________________________________________________________________________________
        Vp   Vp$$   Popup overhead: renders item $$ (or register value) above
                    the player's head for 0.8 seconds.
 
+       Vq   Vq     Repeat current skill action
+
        Vr   Vr$$   Remove object: hides object $$ at player's current Z on the
                    client (re-spawns on sector scroll).
 
