@@ -1,0 +1,1565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Cpath d='M6 3v8a2.5 2.5 0 1 1-1.5-2.3V3h7v7a2.5 2.5 0 1 1-1.5-2.3V5H6z' fill='%230f0'/%3E%3C/svg%3E">
+<title>Cylon Music</title>
+<script src="cylon-sdk.js"></script>
+<style>
+    :root {
+        --bg-color: #000;
+        --fg-color: #0f0;
+        --menu-bg: #111;
+        --menu-fg: #aaa;
+        --sel-bg: #004400;
+        --sel-fg: #0f0;
+        --input-bg: #000;
+        --input-fg: #0f0;
+        --case-bg: #080808;
+        --case-fg: #0a0;
+        --text-fg2: #ff0;
+        --text-fg3: #f44;
+        --text-fg4: #0ff;
+        --font-face: monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-color);
+        color: var(--fg-color);
+        font-family: var(--font-face), monospace;
+        display: flex;
+        flex-direction: column;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    .bar {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        padding: 4px 6px;
+        background: var(--menu-bg);
+        border-bottom: 1px solid var(--sel-bg);
+        flex-shrink: 0;
+    }
+
+    .palette-bar {
+        background: var(--case-bg);
+        border-bottom: 1px solid var(--fg-color);
+    }
+
+    .grp {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding-right: 4px;
+        border-right: 1px solid var(--sel-bg);
+    }
+    .grp:last-child { border-right: none; padding-right: 0; }
+
+    button {
+        background: var(--menu-bg);
+        color: var(--menu-fg);
+        border: 1px solid var(--sel-bg);
+        border-radius: 3px;
+        padding: 3px 6px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: bold;
+        cursor: pointer;
+        line-height: 1.2;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+    }
+    button:hover { border-color: var(--fg-color); color: var(--fg-color); }
+    button:active { opacity: 0.8; }
+    button.active {
+        background: var(--sel-bg);
+        color: var(--sel-fg);
+        border-color: var(--fg-color);
+    }
+    button.play-btn.active {
+        background: var(--fg-color);
+        color: var(--bg-color);
+    }
+
+    .stat-pill {
+        font-size: 12px;
+        font-weight: bold;
+        color: var(--fg-color);
+        padding: 0 4px;
+        white-space: nowrap;
+    }
+
+    #staff-wrap {
+        flex: 1 1 0;
+        min-height: 0;
+        position: relative;
+        background: var(--bg-color);
+        overflow: hidden;
+    }
+
+    #staff-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        touch-action: none;
+        cursor: crosshair;
+    }
+
+    .mml-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 6px;
+        background: var(--case-bg);
+        border-top: 1px solid var(--fg-color);
+        flex-shrink: 0;
+    }
+
+    #mml-preview {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow-x: auto;
+        white-space: nowrap;
+        font-size: 12px;
+        color: var(--input-fg, var(--fg-color));
+        background: var(--input-bg, #000);
+        border: 1px solid var(--sel-bg);
+        border-radius: 3px;
+        padding: 3px 6px;
+        user-select: text;
+        -webkit-user-select: text;
+    }
+</style>
+</head>
+<body>
+
+<!-- TOP TRANSPORT & FILE TOOLBAR -->
+<div class="bar">
+    <div class="grp">
+        <button id="btn-play" class="play-btn" onclick="togglePlay()">▶ PLAY</button>
+        <button id="btn-loop" onclick="toggleLoop()">↻ LOOP</button>
+        <button onclick="stopPlayback()">■ STOP</button>
+    </div>
+
+    <div class="grp">
+        <button onclick="changeTempo(-10)">-10</button>
+        <span class="stat-pill" id="lbl-tempo">120 BPM</span>
+        <button onclick="changeTempo(10)">+10</button>
+    </div>
+
+    <div class="grp">
+        <button onclick="prevPage()">◀</button>
+        <span class="stat-pill" id="lbl-page">Pg 1/2</span>
+        <button onclick="nextPage()">▶</button>
+        <button onclick="addPage()" title="Add 4-bar page">+PG</button>
+    </div>
+
+    <div class="grp">
+        <button id="btn-grid-8" class="active" onclick="setStepDiv(8)">1/8</button>
+        <button id="btn-grid-16" onclick="setStepDiv(16)">1/16</button>
+        <button id="btn-zoom" onclick="toggleZoom()">32c</button>
+    </div>
+
+    <div class="grp">
+        <button onclick="cycleDemo()">DEMO</button>
+        <button onclick="openImportDialog()">IMPORT</button>
+        <button onclick="openSaveDialog()">SAVE</button>
+        <button onclick="openLoadDialog()">LOAD</button>
+        <button onclick="copyMML()">COPY</button>
+        <button onclick="clearSong()">CLR</button>
+    </div>
+</div>
+
+<!-- NOTE / TRACK PALETTE TOOLBAR -->
+<div class="bar palette-bar">
+    <div class="grp">
+        <button id="trk-auto" class="active" onclick="setTrackMode('auto')">AUTO</button>
+        <button id="trk-0" onclick="setTrackMode(0)">T1:TREB</button>
+        <button id="trk-1" onclick="setTrackMode(1)">T2:BASS</button>
+        <button id="trk-2" onclick="setTrackMode(2)">T3:LEAD</button>
+    </div>
+
+    <div class="grp" id="dur-group">
+        <button data-dur="1" onclick="setToolDur(1)">1</button>
+        <button data-dur="2" onclick="setToolDur(2)">2</button>
+        <button data-dur="4" class="active" onclick="setToolDur(4)">4</button>
+        <button data-dur="8" onclick="setToolDur(8)">8</button>
+        <button id="btn-dur-16" data-dur="16" onclick="setToolDur(16)" style="display:none;">16</button>
+        <button id="btn-dot" onclick="toggleDot()">.</button>
+    </div>
+
+    <div class="grp">
+        <button id="acc-nat" class="active" onclick="setAcc('')">♮</button>
+        <button id="acc-sharp" onclick="setAcc('#')">♯</button>
+        <button id="acc-flat" onclick="setAcc('-')">♭</button>
+    </div>
+
+    <div class="grp">
+        <button id="btn-erase" onclick="toggleEraseMode()">ERASE</button>
+    </div>
+
+    <span class="stat-pill" id="lbl-cursor">Z:000 C4</span>
+</div>
+
+<!-- 40x25 STYLE GRAND STAFF CANVAS -->
+<div id="staff-wrap">
+    <canvas id="staff-canvas" tabindex="0"></canvas>
+</div>
+
+<!-- LIVE GENERATED PLAY / SIDPLAY MML BAR -->
+<div class="mml-bar">
+    <span class="stat-pill" id="lbl-voices">PLAY:</span>
+    <div id="mml-preview"></div>
+</div>
+
+<script>
+// ============================================================================
+// 1. PITCH MAP (25 ROWS matching 40x25 .gfx vertical address space)
+//    Rows 0..12  = Treble Staff (A5 down to C4)
+//    Row  13     = Beat / Measure Ruler
+//    Rows 14..24 = Bass Staff   (C4 down to G2)
+// ============================================================================
+const PITCH_ROWS = [
+    { row: 0,  letter: 'A', oct: 5, staff: 0, kind: 'ledger' },
+    { row: 1,  letter: 'G', oct: 5, staff: 0, kind: 'space'  },
+    { row: 2,  letter: 'F', oct: 5, staff: 0, kind: 'line'   },
+    { row: 3,  letter: 'E', oct: 5, staff: 0, kind: 'space'  },
+    { row: 4,  letter: 'D', oct: 5, staff: 0, kind: 'line'   },
+    { row: 5,  letter: 'C', oct: 5, staff: 0, kind: 'space'  },
+    { row: 6,  letter: 'B', oct: 4, staff: 0, kind: 'line'   },
+    { row: 7,  letter: 'A', oct: 4, staff: 0, kind: 'space'  },
+    { row: 8,  letter: 'G', oct: 4, staff: 0, kind: 'line'   },
+    { row: 9,  letter: 'F', oct: 4, staff: 0, kind: 'space'  },
+    { row: 10, letter: 'E', oct: 4, staff: 0, kind: 'line'   },
+    { row: 11, letter: 'D', oct: 4, staff: 0, kind: 'space'  },
+    { row: 12, letter: 'C', oct: 4, staff: 0, kind: 'ledger' },
+    null, // Row 13: Measure / Beat Ruler
+    { row: 14, letter: 'C', oct: 4, staff: 1, kind: 'ledger' },
+    { row: 15, letter: 'B', oct: 3, staff: 1, kind: 'space'  },
+    { row: 16, letter: 'A', oct: 3, staff: 1, kind: 'line'   },
+    { row: 17, letter: 'G', oct: 3, staff: 1, kind: 'space'  },
+    { row: 18, letter: 'F', oct: 3, staff: 1, kind: 'line'   },
+    { row: 19, letter: 'E', oct: 3, staff: 1, kind: 'space'  },
+    { row: 20, letter: 'D', oct: 3, staff: 1, kind: 'line'   },
+    { row: 21, letter: 'C', oct: 3, staff: 1, kind: 'space'  },
+    { row: 22, letter: 'B', oct: 2, staff: 1, kind: 'line'   },
+    { row: 23, letter: 'A', oct: 2, staff: 1, kind: 'space'  },
+    { row: 24, letter: 'G', oct: 2, staff: 1, kind: 'line'   }
+];
+
+const TOTAL_ROWS = 25;
+const GUTTER_COLS = 4; // Mirrors 40-wide .gfx (4 header cols + 32 beat cols + 4 info/pad)
+const DEFAULT_PAGE_COLS = 32;
+
+const TRACK_NAMES = ['T1', 'T2', 'T3'];
+const TRACK_VOL   = [15, 11, 12]; // Balance bass/lead against treble square waves
+
+// ============================================================================
+// 2. SONG & EDITOR STATE
+// ============================================================================
+let song = {
+    tempo: 120,
+    stepDiv: 8,        // 8 = 1/8 note per col, 16 = 1/16 note per col
+    pages: 2,          // Each page = 32 columns (4 bars at 1/8, 2 bars at 1/16)
+    tracks: [new Map(), new Map(), new Map()]
+    // Map key: `${col}:${row}`, value: { col, row, len, dot, acc }
+};
+
+let ui = {
+    trackMode: 'auto', // 'auto' | 0 | 1 | 2
+    dur: 4,            // 1, 2, 4, 8, 16
+    dot: false,
+    acc: '',           // '', '#', '-'
+    eraseMode: false,
+    page: 0,
+    viewCols: 32,      // 32 or 16 columns visible per screen
+    subOffset: 0,      // 0 or 16 when viewCols === 16
+    cursorCol: 0,
+    cursorRow: 12,     // Middle C
+    isPlaying: false,
+    isLooping: false,
+    playStep: -1,
+    playStartTime: 0,
+    playHandle: null,
+    rafId: null,
+    demoIndex: 0
+};
+
+const canvas = document.getElementById('staff-canvas');
+const ctx = canvas.getContext('2d');
+
+// ============================================================================
+// 3. SOUND ENGINE BRIDGE (cylon-sound.js on parent or self)
+// ============================================================================
+function getSoundAPI() {
+    const p = (window.parent && window.parent !== window) ? window.parent : null;
+    const qs = window.QandySound || (p && p.QandySound) || null;
+    return {
+        qs,
+        init: () => {
+            if (qs && typeof qs.init === 'function') return qs.init();
+            if (p && typeof p.sound_js === 'function') return p.sound_js();
+            if (typeof window.sound_js === 'function') return window.sound_js();
+            return null;
+        },
+        note: (name, ms) => {
+            if (qs && typeof qs.note === 'function') return qs.note(name, ms);
+            if (p && typeof p.playNote === 'function') return p.playNote(name, ms);
+            if (typeof window.playNote === 'function') return window.playNote(name, ms);
+            return false;
+        },
+        sidplay: (mml, cb) => {
+            if (p && typeof p.sidplay === 'function') return p.sidplay(mml, cb);
+            if (qs && typeof qs.tracks === 'function') return qs.tracks(mml, cb);
+            if (typeof window.sidplay === 'function') return window.sidplay(mml, cb);
+            return false;
+        },
+        stop: () => {
+            if (qs && typeof qs.stop === 'function') return qs.stop();
+            if (p && typeof p.stopTune === 'function') return p.stopTune();
+            if (typeof window.stopTune === 'function') return window.stopTune();
+        },
+        compile: (mml) => {
+            if (qs && typeof qs.compile === 'function') return qs.compile(mml);
+            if (p && typeof p.compileMML === 'function') return p.compileMML(mml);
+            if (typeof window.compileMML === 'function') return window.compileMML(mml);
+            return null;
+        },
+        getAudioCtx: () => (p && p.audioContext) || window.audioContext || null
+    };
+}
+
+function getDos() {
+    return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS;
+}
+
+function getThemeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const val = (name, fallback) => (cs.getPropertyValue(name) || '').trim() || fallback;
+    return {
+        bg:     val('--bg-color', '#000'),
+        fg:     val('--fg-color', '#0f0'),
+        menuBg: val('--menu-bg', '#111'),
+        menuFg: val('--menu-fg', '#aaa'),
+        selBg:  val('--sel-bg', '#004400'),
+        selFg:  val('--sel-fg', '#0f0'),
+        caseBg: val('--case-bg', '#080808'),
+        caseFg: val('--case-fg', '#0a0'),
+        accent2: val('--text-fg2', '#ff0'),
+        accent3: val('--text-fg3', '#f44'),
+        accent4: val('--text-fg4', '#0ff')
+    };
+}
+
+function refocusCanvas() {
+    const ae = document.activeElement;
+    if (ae && ae !== canvas && ae.tagName === 'BUTTON') {
+        ae.blur();
+        canvas.focus({ preventScroll: true });
+    }
+}
+
+function totalSongCols() {
+    return song.pages * DEFAULT_PAGE_COLS;
+}
+
+function calcSteps(len, dot, stepDiv) {
+    let base = Math.max(1, Math.round(stepDiv / len));
+    if (dot && base >= 2) base += Math.floor(base / 2);
+    return base;
+}
+
+function resolveTargetTrack(row) {
+    if (ui.trackMode === 'auto') {
+        const info = PITCH_ROWS[row];
+        return (info && info.staff === 1) ? 1 : 0;
+    }
+    return ui.trackMode;
+}
+
+function formatPitchName(row, acc) {
+    const info = PITCH_ROWS[row];
+    if (!info) return 'RULER';
+    return info.letter + (acc || '') + info.oct;
+}
+
+function auditionRow(row, acc) {
+    const info = PITCH_ROWS[row];
+    if (!info) return;
+    const snd = getSoundAPI();
+    snd.init();
+    const soundName = info.letter + (acc === '-' ? 'b' : (acc || '')) + info.oct;
+    snd.note(soundName, 140);
+}
+
+// ============================================================================
+// 4. MML COMPILER (Grid -> cylon-sound.js play / sidplay string)
+// ============================================================================
+function getDurationChunks(stepDiv) {
+    if (stepDiv === 16) {
+        return [
+            { l: 1,  dot: false, s: 16 },
+            { l: 2,  dot: true,  s: 12 },
+            { l: 2,  dot: false, s: 8  },
+            { l: 4,  dot: true,  s: 6  },
+            { l: 4,  dot: false, s: 4  },
+            { l: 8,  dot: true,  s: 3  },
+            { l: 8,  dot: false, s: 2  },
+            { l: 16, dot: false, s: 1  }
+        ];
+    }
+    return [
+        { l: 1, dot: false, s: 8 },
+        { l: 2, dot: true,  s: 6 },
+        { l: 2, dot: false, s: 4 },
+        { l: 4, dot: true,  s: 3 },
+        { l: 4, dot: false, s: 2 },
+        { l: 8, dot: false, s: 1 }
+    ];
+}
+
+function decomposeSteps(steps, stepDiv) {
+    const chunks = getDurationChunks(stepDiv);
+    const out = [];
+    let rem = Math.max(0, Math.round(steps));
+    for (const c of chunks) {
+        while (rem >= c.s) {
+            out.push(c);
+            rem -= c.s;
+        }
+    }
+    return out;
+}
+
+function getSongEndCol() {
+    let maxEnd = 0;
+    for (let t = 0; t < 3; t++) {
+        for (const n of song.tracks[t].values()) {
+            const s = calcSteps(n.len, n.dot, song.stepDiv);
+            if (n.col + s > maxEnd) maxEnd = n.col + s;
+        }
+    }
+    if (maxEnd === 0) return 0;
+    // Align end to full measure (8 cols at 1/8, 16 cols at 1/16) or exact end
+    const barCols = song.stepDiv;
+    return Math.ceil(maxEnd / barCols) * barCols;
+}
+
+function compileTrackToMML(trackIdx, endCol, includeHeader) {
+    const tMap = song.tracks[trackIdx];
+    if (!tMap || tMap.size === 0 || endCol <= 0) return '';
+
+    const byCol = new Map();
+    for (const n of tMap.values()) {
+        if (!byCol.has(n.col)) byCol.set(n.col, []);
+        byCol.get(n.col).push(n);
+    }
+
+    const activeCols = Array.from(byCol.keys()).sort((a, b) => a - b);
+    if (activeCols.length === 0) return '';
+
+    const tokens = [];
+    if (includeHeader) {
+        tokens.push('T' + song.tempo);
+        if (TRACK_VOL[trackIdx] !== 15) tokens.push('V' + TRACK_VOL[trackIdx]);
+    }
+
+    let curL = null;
+    let col = 0;
+
+    function emitRests(steps) {
+        const parts = decomposeSteps(steps, song.stepDiv);
+        for (const p of parts) {
+            tokens.push('R' + p.l + (p.dot ? '.' : ''));
+        }
+    }
+
+    for (let i = 0; i < activeCols.length; i++) {
+        const c = activeCols[i];
+        if (c >= endCol) break;
+
+        if (c > col) {
+            emitRests(c - col);
+            col = c;
+        }
+
+        const notes = byCol.get(c).slice().sort((a, b) => b.row - a.row);
+        const nextCol = (i + 1 < activeCols.length) ? Math.min(endCol, activeCols[i + 1]) : endCol;
+        const maxAvail = Math.max(1, nextCol - col);
+
+        let desiredSteps = 1;
+        for (const n of notes) {
+            desiredSteps = Math.max(desiredSteps, calcSteps(n.len, n.dot, song.stepDiv));
+        }
+        const actualSteps = Math.min(desiredSteps, maxAvail);
+        const chunks = decomposeSteps(actualSteps, song.stepDiv);
+        const mainChunk = chunks[0];
+
+        if (notes.length === 1) {
+            const n = notes[0];
+            if (curL !== mainChunk.l) {
+                tokens.push('L' + mainChunk.l);
+                curL = mainChunk.l;
+            }
+            const p = PITCH_ROWS[n.row];
+            tokens.push(p.letter + (n.acc || '') + p.oct + (mainChunk.dot ? '.' : ''));
+        } else {
+            const inner = notes.map(n => {
+                const p = PITCH_ROWS[n.row];
+                return p.letter + (n.acc || '') + p.oct;
+            }).join('');
+            tokens.push('[' + inner + ']' + mainChunk.l + (mainChunk.dot ? '.' : ''));
+        }
+
+        for (let k = 1; k < chunks.length; k++) {
+            const r = chunks[k];
+            tokens.push('R' + r.l + (r.dot ? '.' : ''));
+        }
+
+        col += actualSteps;
+    }
+
+    if (col < endCol) {
+        emitRests(endCol - col);
+    }
+
+    return tokens.join(' ');
+}
+
+function compileSongMML() {
+    const endCol = getSongEndCol();
+    if (endCol <= 0) return '';
+
+    const parts = [];
+    for (let t = 0; t < 3; t++) {
+        const mml = compileTrackToMML(t, endCol, true);
+        if (mml) parts.push(mml);
+    }
+    return parts.join(' ; ');
+}
+
+function refreshMMLBar() {
+    const mml = compileSongMML();
+    const el = document.getElementById('mml-preview');
+    const lbl = document.getElementById('lbl-voices');
+    if (el) el.textContent = mml || '(Place notes on the staff to build a play statement)';
+    if (lbl) {
+        const activeCount = song.tracks.filter(t => t.size > 0).length;
+        lbl.textContent = activeCount > 1 ? `SIDPLAY (${activeCount}T):` : 'PLAY:';
+    }
+}
+
+// ============================================================================
+// 5. MML IMPORTER (Parses play/sidplay MML via cylon-sound.js compileMML)
+// ============================================================================
+const NOTE_TO_ROW = {
+    'A5': { row: 0, acc: '' }, 'G#5': { row: 1, acc: '#' }, 'G5': { row: 1, acc: '' },
+    'F#5': { row: 2, acc: '#' }, 'F5': { row: 2, acc: '' }, 'E5': { row: 3, acc: '' },
+    'D#5': { row: 4, acc: '#' }, 'D5': { row: 4, acc: '' }, 'C#5': { row: 5, acc: '#' },
+    'C5': { row: 5, acc: '' }, 'B4': { row: 6, acc: '' }, 'A#4': { row: 7, acc: '#' },
+    'A4': { row: 7, acc: '' }, 'G#4': { row: 8, acc: '#' }, 'G4': { row: 8, acc: '' },
+    'F#4': { row: 9, acc: '#' }, 'F4': { row: 9, acc: '' }, 'E4': { row: 10, acc: '' },
+    'D#4': { row: 11, acc: '#' }, 'D4': { row: 11, acc: '' }, 'C#4': { row: 12, acc: '#' },
+    'C4': { row: 12, acc: '' },
+    'B3': { row: 15, acc: '' }, 'A#3': { row: 16, acc: '#' }, 'A3': { row: 16, acc: '' },
+    'G#3': { row: 17, acc: '#' }, 'G3': { row: 17, acc: '' }, 'F#3': { row: 18, acc: '#' },
+    'F3': { row: 18, acc: '' }, 'E3': { row: 19, acc: '' }, 'D#3': { row: 20, acc: '#' },
+    'D3': { row: 20, acc: '' }, 'C#3': { row: 21, acc: '#' }, 'C3': { row: 21, acc: '' },
+    'B2': { row: 22, acc: '' }, 'A#2': { row: 23, acc: '#' }, 'A2': { row: 23, acc: '' },
+    'G#2': { row: 24, acc: '#' }, 'G2': { row: 24, acc: '' }
+};
+
+function mapNoteToStaffRow(name, trackIdx) {
+    if (!name) return null;
+    let m = /^([A-Ga-g])([#b]?)(-?\d+)$/.exec(String(name).trim());
+    if (!m) return null;
+
+    let letter = m[1].toUpperCase();
+    let acc = m[2] === 'b' ? '-' : (m[2] || '');
+    let oct = parseInt(m[3], 10);
+
+    // Fold out-of-range octaves into G2..A5
+    while (oct < 2 || (oct === 2 && (letter === 'C' || letter === 'D' || letter === 'E' || letter === 'F'))) {
+        oct++;
+    }
+    while (oct > 5 || (oct === 5 && letter === 'B')) {
+        oct--;
+    }
+
+    if (letter === 'C' && oct === 4 && trackIdx === 1) {
+        return { row: 14, acc: acc };
+    }
+
+    // Prefer flat spelling on bass/natural check
+    let key = letter + (acc === '#' ? '#' : '') + oct;
+    if (acc === '-') {
+        const flatKey = letter + oct;
+        const foundNat = NOTE_TO_ROW[flatKey];
+        if (foundNat) return { row: foundNat.row, acc: '-' };
+    }
+
+    if (NOTE_TO_ROW[key]) {
+        const hit = NOTE_TO_ROW[key];
+        if (trackIdx === 1 && hit.row === 12) return { row: 14, acc: hit.acc };
+        return { row: hit.row, acc: hit.acc };
+    }
+    return null;
+}
+
+function quantizeStepToLen(steps, stepDiv) {
+    const chunks = getDurationChunks(stepDiv);
+    let best = chunks[chunks.length - 1];
+    let bestDiff = Infinity;
+    for (const c of chunks) {
+        const d = Math.abs(c.s - steps);
+        if (d < bestDiff) {
+            bestDiff = d;
+            best = c;
+        }
+    }
+    return { len: best.l, dot: best.dot, s: best.s };
+}
+
+function importMMLString(rawMML) {
+    const snd = getSoundAPI();
+    const cleaned = String(rawMML || '').trim();
+    if (!cleaned) return false;
+
+    const trackStrings = cleaned.split(';').map(s => s.trim()).filter(Boolean).slice(0, 3);
+    if (trackStrings.length === 0) return false;
+
+    // Extract tempo from first T<num>
+    const tMatch = /T\s*(\d+)/i.exec(trackStrings[0]);
+    const tempo = tMatch ? Math.max(40, Math.min(240, parseInt(tMatch[1], 10) || 120)) : 120;
+
+    // Detect if 1/16 grid is needed
+    let needs16 = /L\s*16\b|\]\s*16\b|R\s*16\b/i.test(cleaned);
+    const stepDiv = needs16 ? 16 : 8;
+    const secPerStep = (60 / tempo) * (4 / stepDiv);
+
+    const newTracks = [new Map(), new Map(), new Map()];
+    let maxCol = 0;
+
+    trackStrings.forEach((tStr, idx) => {
+        if (!/T\s*\d+/i.test(tStr)) tStr = 'T' + tempo + ' ' + tStr;
+        const compiled = snd.compile(tStr);
+        if (!compiled || !compiled.events) return;
+
+        // Calculate actual step durations from event timestamps + total
+        const events = compiled.events;
+        for (let i = 0; i < events.length; i++) {
+            const ev = events[i];
+            if (!ev.freq || !ev.name) continue;
+
+            const col = Math.max(0, Math.round(ev.time / secPerStep));
+            let nextTime = compiled.total;
+            for (let j = i + 1; j < events.length; j++) {
+                if (events[j].time > ev.time + 0.001) {
+                    nextTime = events[j].time;
+                    break;
+                }
+            }
+            // Account for MML articulation (default 7/8) by estimating from next event or dur / (7/8)
+            const stepSpan = Math.max(1, Math.round(Math.min(nextTime - ev.time, ev.dur / 0.72) / secPerStep));
+            const q = quantizeStepToLen(stepSpan, stepDiv);
+
+            const mapped = mapNoteToStaffRow(ev.name, idx);
+            if (!mapped) continue;
+
+            newTracks[idx].set(`${col}:${mapped.row}`, {
+                col,
+                row: mapped.row,
+                len: q.len,
+                dot: q.dot,
+                acc: mapped.acc
+            });
+            if (col + q.s > maxCol) maxCol = col + q.s;
+        }
+    });
+
+    stopPlayback();
+    song.tempo = tempo;
+    song.stepDiv = stepDiv;
+    song.pages = Math.max(1, Math.ceil(Math.max(32, maxCol) / DEFAULT_PAGE_COLS));
+    song.tracks = newTracks;
+    ui.page = 0;
+    ui.subOffset = 0;
+    ui.cursorCol = 0;
+    updateAllLabels();
+    drawStaff();
+    return true;
+}
+
+// ============================================================================
+// 6. BUILT-IN MULTI-TRACK DEMOS
+// ============================================================================
+const DEMOS = [
+    {
+        name: 'Cylon Arp (2-Voice)',
+        mml: 'T132 V15 L8 C5 E5 G5 E5 C5 E5 G5 E5 A4 C5 E5 C5 A4 C5 E5 C5 F4 A4 C5 A4 F4 A4 C5 A4 G4 B4 D5 B4 G4 B4 D5 G5 ; T132 V11 L2 C3 C3 A2 A2 F3 F3 G2 G2'
+    },
+    {
+        name: 'Minuet in G (2-Voice)',
+        mml: 'T120 V15 L4 D5 L8 G4 A4 B4 C5 L4 D5 G4 G4 E5 L8 C5 D5 E5 F#5 L4 G5 G4 G4 ; T120 V11 L2 G3 L4 B3 L2 A3 L4 D3 L2 G3 L4 B3 L2 C4 L4 B3'
+    },
+    {
+        name: 'Qandy 3-Track Chiptune',
+        mml: 'T140 V15 L8 E5 G5 L4 A5 L8 G5 E5 L4 D5 L8 C5 D5 L4 E5 G5 L8 E5 C5 L4 D5 R4 ; T140 V11 L4 C3 G3 C3 G3 F3 C4 C3 G3 A2 E3 F3 C3 G2 D3 G2 R4 ; T140 V12 L8 R8 [C4E4]8 R8 [C4E4]8 R8 [F4A4]8 R8 [G4B4]8 R8 [C4E4]8 R8 [C4E4]8 R8 [G4B4]4.'
+    }
+];
+
+function cycleDemo() {
+    const demo = DEMOS[ui.demoIndex % DEMOS.length];
+    ui.demoIndex++;
+    importMMLString(demo.mml);
+    if (window.pop) {
+        window.pop(`<div style="padding:8px 14px; text-align:center;">Loaded: <b>${demo.name}</b></div>`, 'topcenter');
+        setTimeout(() => { if (window.hpop) window.hpop(); }, 900);
+    }
+    refocusCanvas();
+}
+
+// ============================================================================
+// 7. PLAYBACK ENGINE (sidplay + synced playhead)
+// ============================================================================
+function togglePlay() {
+    if (ui.isPlaying) {
+        stopPlayback();
+    } else {
+        startPlayback();
+    }
+    refocusCanvas();
+}
+
+function toggleLoop() {
+    ui.isLooping = !ui.isLooping;
+    document.getElementById('btn-loop').classList.toggle('active', ui.isLooping);
+    refocusCanvas();
+}
+
+function startPlayback() {
+    const mml = compileSongMML();
+    if (!mml) return;
+
+    const snd = getSoundAPI();
+    snd.init();
+    stopPlayback();
+
+    const endCol = getSongEndCol();
+    const secPerStep = (60 / song.tempo) * (4 / song.stepDiv);
+
+    const launch = () => {
+        const audioCtx = snd.getAudioCtx();
+        ui.isPlaying = true;
+        ui.playStartTime = audioCtx ? (audioCtx.currentTime + 0.03) : (performance.now() / 1000);
+        document.getElementById('btn-play').classList.add('active');
+
+        ui.playHandle = snd.sidplay(mml, () => {
+            if (ui.isPlaying && ui.isLooping) {
+                launch();
+            } else {
+                ui.isPlaying = false;
+                ui.playStep = -1;
+                document.getElementById('btn-play').classList.remove('active');
+                if (ui.rafId) { cancelAnimationFrame(ui.rafId); ui.rafId = null; }
+                drawStaff();
+            }
+        });
+
+        if (!ui.playHandle) {
+            ui.isPlaying = false;
+            document.getElementById('btn-play').classList.remove('active');
+            return;
+        }
+
+        const tickHead = () => {
+            if (!ui.isPlaying) return;
+            const ac = snd.getAudioCtx();
+            const nowSec = ac ? ac.currentTime : (performance.now() / 1000);
+            const step = Math.floor(Math.max(0, nowSec - ui.playStartTime) / secPerStep);
+
+            if (step < endCol) {
+                ui.playStep = step;
+                const targetPage = Math.floor(step / DEFAULT_PAGE_COLS);
+                if (targetPage !== ui.page && targetPage < song.pages) {
+                    ui.page = targetPage;
+                    ui.subOffset = (ui.viewCols === 16 && (step % DEFAULT_PAGE_COLS) >= 16) ? 16 : 0;
+                    updatePageLabel();
+                } else if (ui.viewCols === 16) {
+                    const sub = ((step % DEFAULT_PAGE_COLS) >= 16) ? 16 : 0;
+                    if (sub !== ui.subOffset) ui.subOffset = sub;
+                }
+                drawStaff();
+            }
+            ui.rafId = requestAnimationFrame(tickHead);
+        };
+        if (ui.rafId) cancelAnimationFrame(ui.rafId);
+        ui.rafId = requestAnimationFrame(tickHead);
+    };
+
+    launch();
+}
+
+function stopPlayback() {
+    ui.isPlaying = false;
+    ui.playStep = -1;
+    if (ui.rafId) {
+        cancelAnimationFrame(ui.rafId);
+        ui.rafId = null;
+    }
+    const snd = getSoundAPI();
+    snd.stop();
+    ui.playHandle = null;
+    const btn = document.getElementById('btn-play');
+    if (btn) btn.classList.remove('active');
+    drawStaff();
+}
+
+// ============================================================================
+// 8. NOTE EDITING & CONTROLS
+// ============================================================================
+function placeOrToggleNote(col, row) {
+    const info = PITCH_ROWS[row];
+    if (!info) return;
+
+    const tIdx = resolveTargetTrack(row);
+    const tMap = song.tracks[tIdx];
+    const key = `${col}:${row}`;
+
+    if (ui.eraseMode) {
+        tMap.delete(key);
+        refreshMMLBar();
+        drawStaff();
+        return;
+    }
+
+    const existing = tMap.get(key);
+    if (existing && existing.len === ui.dur && existing.dot === ui.dot && existing.acc === ui.acc) {
+        tMap.delete(key);
+    } else {
+        tMap.set(key, {
+            col,
+            row,
+            len: ui.dur,
+            dot: ui.dot,
+            acc: ui.acc
+        });
+        auditionRow(row, ui.acc);
+    }
+
+    refreshMMLBar();
+    drawStaff();
+}
+
+function setTrackMode(mode) {
+    ui.trackMode = mode;
+    document.getElementById('trk-auto').classList.toggle('active', mode === 'auto');
+    for (let i = 0; i < 3; i++) {
+        document.getElementById('trk-' + i).classList.toggle('active', mode === i);
+    }
+    refocusCanvas();
+}
+
+function setToolDur(len) {
+    ui.dur = len;
+    ui.eraseMode = false;
+    document.getElementById('btn-erase').classList.remove('active');
+    document.querySelectorAll('#dur-group button[data-dur]').forEach(b => {
+        b.classList.toggle('active', parseInt(b.dataset.dur, 10) === len);
+    });
+    refocusCanvas();
+}
+
+function toggleDot() {
+    ui.dot = !ui.dot;
+    document.getElementById('btn-dot').classList.toggle('active', ui.dot);
+    refocusCanvas();
+}
+
+function setAcc(acc) {
+    ui.acc = acc;
+    document.getElementById('acc-nat').classList.toggle('active', acc === '');
+    document.getElementById('acc-sharp').classList.toggle('active', acc === '#');
+    document.getElementById('acc-flat').classList.toggle('active', acc === '-');
+    refocusCanvas();
+}
+
+function toggleEraseMode() {
+    ui.eraseMode = !ui.eraseMode;
+    document.getElementById('btn-erase').classList.toggle('active', ui.eraseMode);
+    refocusCanvas();
+}
+
+function changeTempo(delta) {
+    song.tempo = Math.max(40, Math.min(240, song.tempo + delta));
+    document.getElementById('lbl-tempo').textContent = song.tempo + ' BPM';
+    refreshMMLBar();
+    refocusCanvas();
+}
+
+function setStepDiv(div) {
+    song.stepDiv = div;
+    document.getElementById('btn-grid-8').classList.toggle('active', div === 8);
+    document.getElementById('btn-grid-16').classList.toggle('active', div === 16);
+    document.getElementById('btn-dur-16').style.display = (div === 16) ? 'inline-block' : 'none';
+    if (div === 8 && ui.dur === 16) setToolDur(8);
+    refreshMMLBar();
+    drawStaff();
+    refocusCanvas();
+}
+
+function toggleZoom() {
+    ui.viewCols = (ui.viewCols === 32) ? 16 : 32;
+    ui.subOffset = (ui.viewCols === 16 && (ui.cursorCol % DEFAULT_PAGE_COLS) >= 16) ? 16 : 0;
+    document.getElementById('btn-zoom').textContent = ui.viewCols + 'c';
+    drawStaff();
+    refocusCanvas();
+}
+
+function updatePageLabel() {
+    document.getElementById('lbl-page').textContent = `Pg ${ui.page + 1}/${song.pages}`;
+}
+
+function prevPage() {
+    if (ui.viewCols === 16 && ui.subOffset > 0) {
+        ui.subOffset = 0;
+        ui.cursorCol = ui.page * DEFAULT_PAGE_COLS;
+    } else if (ui.page > 0) {
+        ui.page--;
+        ui.subOffset = (ui.viewCols === 16) ? 16 : 0;
+        ui.cursorCol = ui.page * DEFAULT_PAGE_COLS + ui.subOffset;
+    }
+    updateAllLabels();
+    drawStaff();
+    refocusCanvas();
+}
+
+function nextPage() {
+    if (ui.viewCols === 16 && ui.subOffset === 0) {
+        ui.subOffset = 16;
+        ui.cursorCol = ui.page * DEFAULT_PAGE_COLS + 16;
+    } else if (ui.page < song.pages - 1) {
+        ui.page++;
+        ui.subOffset = 0;
+        ui.cursorCol = ui.page * DEFAULT_PAGE_COLS;
+    }
+    updateAllLabels();
+    drawStaff();
+    refocusCanvas();
+}
+
+function addPage() {
+    song.pages++;
+    ui.page = song.pages - 1;
+    ui.subOffset = 0;
+    ui.cursorCol = ui.page * DEFAULT_PAGE_COLS;
+    updateAllLabels();
+    drawStaff();
+    refocusCanvas();
+}
+
+function clearSong() {
+    stopPlayback();
+    song.tracks = [new Map(), new Map(), new Map()];
+    song.pages = 2;
+    ui.page = 0;
+    ui.subOffset = 0;
+    ui.cursorCol = 0;
+    updateAllLabels();
+    drawStaff();
+    refocusCanvas();
+}
+
+function updateCursorLabel() {
+    const localCol = ui.cursorCol % ui.viewCols;
+    const zBase52 = (ui.cursorRow * 40) + (GUTTER_COLS + localCol);
+    const pitch = formatPitchName(ui.cursorRow, ui.acc);
+    document.getElementById('lbl-cursor').textContent = `C${ui.cursorCol + 1} ${pitch} (Z:${zBase52})`;
+}
+
+function updateAllLabels() {
+    document.getElementById('lbl-tempo').textContent = song.tempo + ' BPM';
+    document.getElementById('btn-grid-8').classList.toggle('active', song.stepDiv === 8);
+    document.getElementById('btn-grid-16').classList.toggle('active', song.stepDiv === 16);
+    document.getElementById('btn-dur-16').style.display = (song.stepDiv === 16) ? 'inline-block' : 'none';
+    updatePageLabel();
+    updateCursorLabel();
+    refreshMMLBar();
+}
+
+// ============================================================================
+// 9. CLIPBOARD, IMPORT, SAVE & LOAD (CylonDOS + CylonSDK popInput)
+// ============================================================================
+function copyMML() {
+    const mml = compileSongMML();
+    if (!mml) return;
+
+    const clip = (window.parent && window.parent.navigator && window.parent.navigator.clipboard)
+        ? window.parent.navigator.clipboard
+        : navigator.clipboard;
+
+    if (clip && typeof clip.writeText === 'function') {
+        clip.writeText(mml).then(() => {
+            if (window.pop) {
+                window.pop('<div style="padding:10px 16px;">Copied MML to clipboard!</div>', 'center');
+                setTimeout(() => { if (window.hpop) window.hpop(); }, 900);
+            }
+        }).catch(() => {
+            if (window.popClipboard) window.popClipboard(mml, 'Copy MML to Clipboard');
+        });
+    } else if (window.popClipboard) {
+        window.popClipboard(mml, 'Copy MML to Clipboard');
+    }
+    refocusCanvas();
+}
+
+function openImportDialog() {
+    if (typeof window.popInput !== 'function') return;
+    window.popInput({
+        id: 'music-import',
+        title: 'Import MML / PLAY String',
+        position: 'topcenter',
+        force: true,
+        width: '300px',
+        fields: [
+            { name: 'mml', type: 'textarea', value: compileSongMML(), placeholder: 'T120 O4 L4 C E G ; O3 L2 C G', autoFocus: true }
+        ],
+        actions: [
+            { label: 'IMPORT', action: 'import', kind: 'button', primary: true },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ]
+    }, (action, values) => {
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+        if (action === 'import' && values.mml) {
+            importMMLString(values.mml);
+        }
+        refocusCanvas();
+    });
+}
+
+function openSaveDialog() {
+    const dos = getDos();
+    if (!dos || typeof window.popInput !== 'function') return;
+    const mml = compileSongMML();
+    if (!mml) return;
+
+    window.popInput({
+        id: 'music-save',
+        title: 'Save Tune (.mml)',
+        position: 'topcenter',
+        force: true,
+        width: '260px',
+        fields: [
+            { name: 'filename', label: 'File:', type: 'text', value: 'song.mml', autoFocus: true, submitAction: 'save' }
+        ],
+        actions: [
+            { label: 'SAVE', action: 'save', kind: 'button', primary: true },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ]
+    }, async (action, values) => {
+        if (action !== 'save') {
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            refocusCanvas();
+            return;
+        }
+        const fname = (values.filename || '').trim();
+        if (!fname) {
+            if (window.updatePopInput) window.updatePopInput({ message: 'Enter a filename.' });
+            return;
+        }
+        try {
+            await dos.save(fname, mml);
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            if (window.pop) {
+                window.pop(`<div style="padding:10px 16px;">Saved ${fname}</div>`, 'center');
+                setTimeout(() => { if (window.hpop) window.hpop(); }, 900);
+            }
+        } catch (err) {
+            if (window.updatePopInput) window.updatePopInput({ message: err.message || String(err) });
+        }
+        refocusCanvas();
+    });
+}
+
+function openLoadDialog() {
+    const dos = getDos();
+    if (!dos || typeof window.popInput !== 'function') return;
+
+    window.popInput({
+        id: 'music-load',
+        title: 'Load Tune (.mml)',
+        position: 'topcenter',
+        force: true,
+        width: '260px',
+        fields: [
+            { name: 'filename', label: 'File:', type: 'text', value: 'song.mml', autoFocus: true, submitAction: 'load' }
+        ],
+        actions: [
+            { label: 'LOAD', action: 'load', kind: 'button', primary: true },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ]
+    }, async (action, values) => {
+        if (action !== 'load') {
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            refocusCanvas();
+            return;
+        }
+        const fname = (values.filename || '').trim();
+        if (!fname) {
+            if (window.updatePopInput) window.updatePopInput({ message: 'Enter a filename.' });
+            return;
+        }
+        try {
+            const txt = await dos.load(fname);
+            if (txt === null) {
+                if (window.updatePopInput) window.updatePopInput({ message: 'File not found.' });
+                return;
+            }
+            if (typeof window.hpopInput === 'function') window.hpopInput();
+            importMMLString(txt);
+        } catch (err) {
+            if (window.updatePopInput) window.updatePopInput({ message: err.message || String(err) });
+        }
+        refocusCanvas();
+    });
+}
+
+// ============================================================================
+// 10. CANVAS RENDERER (25-Row Grand Staff)
+// ============================================================================
+function getGridLayout() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const gutterW = Math.max(44, Math.min(76, Math.floor(w * 0.11)));
+    const gridW = Math.max(100, w - gutterW - 6);
+    const colW = gridW / ui.viewCols;
+    const rowH = h / TOTAL_ROWS;
+    return { w, h, gutterW, gridW, colW, rowH };
+}
+
+function drawStaff() {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+
+    if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+        canvas.width = Math.floor(cw * dpr);
+        canvas.height = Math.floor(ch * dpr);
+    }
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const colors = getThemeColors();
+    const { w, h, gutterW, colW, rowH } = getGridLayout();
+    const startCol = ui.page * DEFAULT_PAGE_COLS + ui.subOffset;
+    const endCol = startCol + ui.viewCols;
+    const barCols = song.stepDiv; // 8 for 1/8, 16 for 1/16
+
+    // Background
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle row striping for spaces vs lines + staff lines
+    for (let r = 0; r < TOTAL_ROWS; r++) {
+        const yCenter = (r + 0.5) * rowH;
+        const info = PITCH_ROWS[r];
+
+        if (!info) {
+            // Row 13: Measure / Beat Ruler
+            ctx.fillStyle = colors.menuBg;
+            ctx.fillRect(0, r * rowH, w, rowH);
+            ctx.strokeStyle = colors.selBg;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, r * rowH);
+            ctx.lineTo(w, r * rowH);
+            ctx.moveTo(0, (r + 1) * rowH);
+            ctx.lineTo(w, (r + 1) * rowH);
+            ctx.stroke();
+            continue;
+        }
+
+        if (info.kind === 'line') {
+            ctx.strokeStyle = colors.fg;
+            ctx.globalAlpha = 0.55;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(gutterW * 0.25, yCenter);
+            ctx.lineTo(w - 4, yCenter);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+        } else if (info.kind === 'ledger') {
+            ctx.strokeStyle = colors.menuFg;
+            ctx.globalAlpha = 0.22;
+            ctx.setLineDash([3, 4]);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(gutterW, yCenter);
+            ctx.lineTo(w - 4, yCenter);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    // Vertical measure barlines & beat grid
+    ctx.font = `bold ${Math.max(9, Math.min(12, Math.floor(rowH * 0.72)))}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i <= ui.viewCols; i++) {
+        const absCol = startCol + i;
+        const x = gutterW + i * colW;
+        const isBar = (absCol % barCols === 0);
+        const isBeat = (absCol % (barCols / 4) === 0);
+
+        ctx.strokeStyle = isBar ? colors.fg : colors.menuFg;
+        ctx.globalAlpha = isBar ? 0.65 : (isBeat ? 0.22 : 0.08);
+        ctx.lineWidth = isBar ? 1.5 : 1;
+
+        ctx.beginPath();
+        ctx.moveTo(x, 2 * rowH);
+        ctx.lineTo(x, 10 * rowH + rowH);
+        ctx.moveTo(x, 16 * rowH);
+        ctx.lineTo(x, 24 * rowH + rowH);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        if (i < ui.viewCols && isBeat) {
+            const barNum = Math.floor(absCol / barCols) + 1;
+            const beatNum = Math.floor((absCol % barCols) / (barCols / 4)) + 1;
+            ctx.fillStyle = isBar ? colors.fg : colors.menuFg;
+            ctx.fillText(beatNum === 1 ? `|${barNum}` : String(beatNum), x + colW * 0.5, 13.5 * rowH);
+        }
+    }
+
+    // Gutter labels (Clefs + Pitch cursor marker)
+    ctx.fillStyle = colors.fg;
+    ctx.textAlign = 'center';
+    ctx.font = `bold ${Math.max(11, Math.min(16, Math.floor(rowH * 1.1)))}px monospace`;
+    ctx.fillText('TREB', gutterW * 0.5, 6.5 * rowH);
+    ctx.fillStyle = colors.accent4;
+    ctx.fillText('BASS', gutterW * 0.5, 20.5 * rowH);
+
+    // Highlight active cursor pitch label in gutter
+    if (PITCH_ROWS[ui.cursorRow]) {
+        ctx.fillStyle = colors.selBg;
+        ctx.fillRect(2, ui.cursorRow * rowH, gutterW - 6, rowH);
+        ctx.fillStyle = colors.selFg;
+        ctx.font = `bold ${Math.max(9, Math.min(12, Math.floor(rowH * 0.78)))}px monospace`;
+        ctx.fillText(formatPitchName(ui.cursorRow, ui.acc), gutterW * 0.5, (ui.cursorRow + 0.5) * rowH);
+    }
+
+    // Playhead sweep
+    if (ui.isPlaying && ui.playStep >= startCol && ui.playStep < endCol) {
+        const px = gutterW + (ui.playStep - startCol) * colW;
+        ctx.fillStyle = colors.fg;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(px, 0, colW, h);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = colors.fg;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, h);
+        ctx.stroke();
+    }
+
+    // Cursor cell highlight
+    if (ui.cursorCol >= startCol && ui.cursorCol < endCol) {
+        const cx = gutterW + (ui.cursorCol - startCol) * colW;
+        const cy = ui.cursorRow * rowH;
+        ctx.strokeStyle = colors.accent2;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx + 1, cy + 1, colW - 2, rowH - 2);
+    }
+
+    // Render notes across all 3 tracks
+    const trackColors = [colors.fg, colors.accent4, colors.accent2];
+    const headRx = Math.max(4, Math.min(colW * 0.38, rowH * 0.48));
+    const headRy = Math.max(3.5, Math.min(rowH * 0.44, headRx * 0.8));
+
+    for (let t = 0; t < 3; t++) {
+        const tCol = trackColors[t];
+        for (const n of song.tracks[t].values()) {
+            const steps = calcSteps(n.len, n.dot, song.stepDiv);
+            const noteStart = n.col;
+            const noteEnd = n.col + steps;
+
+            // Skip notes completely off-page
+            if (noteEnd <= startCol || noteStart >= endCol) continue;
+
+            const visStart = Math.max(startCol, noteStart);
+            const visEnd = Math.min(endCol, noteEnd);
+            const xSustain = gutterW + (visStart - startCol) * colW;
+            const wSustain = (visEnd - visStart) * colW;
+            const cy = (n.row + 0.5) * rowH;
+
+            // Duration sustain bar (shows exact beat length across grid columns!)
+            if (steps > 1) {
+                ctx.fillStyle = tCol;
+                ctx.globalAlpha = 0.18;
+                ctx.fillRect(xSustain + 2, cy - headRy * 0.55, Math.max(4, wSustain - 4), headRy * 1.1);
+                ctx.globalAlpha = 1;
+            }
+
+            if (noteStart < startCol || noteStart >= endCol) continue;
+
+            const cx = gutterW + (noteStart - startCol + 0.5) * colW;
+
+            // Ledger line under/above note if needed (e.g. C4, A5)
+            if (PITCH_ROWS[n.row] && PITCH_ROWS[n.row].kind === 'ledger') {
+                ctx.strokeStyle = tCol;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(cx - headRx * 1.5, cy);
+                ctx.lineTo(cx + headRx * 1.5, cy);
+                ctx.stroke();
+            }
+
+            // Note head
+            ctx.strokeStyle = tCol;
+            ctx.fillStyle = tCol;
+            ctx.lineWidth = 1.8;
+
+            if (t === 2) {
+                // Track 3: Diamond chip notehead
+                ctx.beginPath();
+                ctx.moveTo(cx, cy - headRy);
+                ctx.lineTo(cx + headRx, cy);
+                ctx.lineTo(cx, cy + headRy);
+                ctx.lineTo(cx - headRx, cy);
+                ctx.closePath();
+                if (n.len <= 2) ctx.stroke(); else ctx.fill();
+            } else {
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, headRx, headRy, -0.2, 0, Math.PI * 2);
+                if (n.len <= 2) {
+                    ctx.fillStyle = colors.bg;
+                    ctx.fill();
+                    ctx.stroke();
+                } else {
+                    ctx.fill();
+                }
+            }
+
+            // Stem (for half, quarter, 8th, 16th)
+            if (n.len >= 2) {
+                const stemUp = (PITCH_ROWS[n.row].staff === 0) ? (n.row >= 6) : (n.row >= 20);
+                const stemX = stemUp ? (cx + headRx - 0.5) : (cx - headRx + 0.5);
+                const stemH = rowH * 2.2;
+                const stemY2 = stemUp ? (cy - stemH) : (cy + stemH);
+
+                ctx.beginPath();
+                ctx.moveTo(stemX, cy);
+                ctx.lineTo(stemX, stemY2);
+                ctx.stroke();
+
+                // Flag(s) for 8th / 16th notes
+                if (n.len >= 8) {
+                    const dir = stemUp ? 1 : -1;
+                    ctx.beginPath();
+                    ctx.moveTo(stemX, stemY2);
+                    ctx.lineTo(stemX + headRx * 0.9, stemY2 + dir * rowH * 0.7);
+                    if (n.len >= 16) {
+                        ctx.moveTo(stemX, stemY2 + dir * rowH * 0.5);
+                        ctx.lineTo(stemX + headRx * 0.9, stemY2 + dir * rowH * 1.2);
+                    }
+                    ctx.stroke();
+                }
+            }
+
+            // Dotted marker
+            if (n.dot) {
+                ctx.beginPath();
+                ctx.arc(cx + headRx + 3.5, cy + 1, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Accidental symbol (# or b)
+            if (n.acc) {
+                ctx.fillStyle = colors.accent2;
+                ctx.font = `bold ${Math.max(10, Math.floor(rowH * 0.95))}px monospace`;
+                ctx.fillText(n.acc === '#' ? '♯' : '♭', cx - headRx - 5, cy);
+            }
+        }
+    }
+
+    ctx.restore();
+}
+
+// ============================================================================
+// 11. POINTER & KEYBOARD INPUT (CylonSDK Integration)
+// ============================================================================
+canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    canvas.focus({ preventScroll: true });
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const { gutterW, colW, rowH } = getGridLayout();
+
+    const row = Math.max(0, Math.min(TOTAL_ROWS - 1, Math.floor(y / rowH)));
+    if (x < gutterW) {
+        if (PITCH_ROWS[row]) {
+            ui.cursorRow = row;
+            auditionRow(row, ui.acc);
+            updateCursorLabel();
+            drawStaff();
+        }
+        return;
+    }
+
+    const localCol = Math.max(0, Math.min(ui.viewCols - 1, Math.floor((x - gutterW) / colW)));
+    const absCol = ui.page * DEFAULT_PAGE_COLS + ui.subOffset + localCol;
+    ui.cursorCol = absCol;
+
+    if (row === 13) {
+        updateCursorLabel();
+        drawStaff();
+        return;
+    }
+
+    ui.cursorRow = row;
+    updateCursorLabel();
+    placeOrToggleNote(absCol, row);
+});
+
+window.keydown = function(key, e) {
+    const popMgr = window.parent && window.parent.CylonPopManager;
+    if (popMgr && typeof popMgr.isPopupVisible === 'function' && popMgr.isPopupVisible()) {
+        return;
+    }
+
+    const k = String(key || '');
+    const lower = k.toLowerCase();
+
+    if (k === 'ArrowUp' || lower === 'up') {
+        if (e) e.preventDefault();
+        let nextRow = ui.cursorRow - 1;
+        if (nextRow === 13) nextRow = 12;
+        if (nextRow >= 0) {
+            ui.cursorRow = nextRow;
+            auditionRow(ui.cursorRow, ui.acc);
+            updateCursorLabel();
+            drawStaff();
+        }
+        return;
+    }
+
+    if (k === 'ArrowDown' || lower === 'down') {
+        if (e) e.preventDefault();
+        let nextRow = ui.cursorRow + 1;
+        if (nextRow === 13) nextRow = 14;
+        if (nextRow < TOTAL_ROWS) {
+            ui.cursorRow = nextRow;
+            auditionRow(ui.cursorRow, ui.acc);
+            updateCursorLabel();
+            drawStaff();
+        }
+        return;
+    }
+
+    if (k === 'ArrowLeft' || lower === 'left') {
+        if (e) e.preventDefault();
+        if (ui.cursorCol > 0) {
+            ui.cursorCol--;
+            const p = Math.floor(ui.cursorCol / DEFAULT_PAGE_COLS);
+            ui.page = p;
+            ui.subOffset = (ui.viewCols === 16 && (ui.cursorCol % DEFAULT_PAGE_COLS) >= 16) ? 16 : 0;
+            updateAllLabels();
+            drawStaff();
+        }
+        return;
+    }
+
+    if (k === 'ArrowRight' || lower === 'right') {
+        if (e) e.preventDefault();
+        if (ui.cursorCol < totalSongCols() - 1) {
+            ui.cursorCol++;
+            const p = Math.floor(ui.cursorCol / DEFAULT_PAGE_COLS);
+            ui.page = p;
+            ui.subOffset = (ui.viewCols === 16 && (ui.cursorCol % DEFAULT_PAGE_COLS) >= 16) ? 16 : 0;
+            updateAllLabels();
+            drawStaff();
+        }
+        return;
+    }
+
+    if (k === 'Enter' || k === ' ') {
+        if (e) e.preventDefault();
+        placeOrToggleNote(ui.cursorCol, ui.cursorRow);
+        return;
+    }
+
+    if (k === 'Backspace' || k === 'Delete') {
+        if (e) e.preventDefault();
+        const tIdx = resolveTargetTrack(ui.cursorRow);
+        song.tracks[tIdx].delete(`${ui.cursorCol}:${ui.cursorRow}`);
+        if (k === 'Backspace' && ui.cursorCol > 0) {
+            ui.cursorCol--;
+            updateCursorLabel();
+        }
+        refreshMMLBar();
+        drawStaff();
+        return;
+    }
+
+    if (k === '1') setToolDur(1);
+    else if (k === '2') setToolDur(2);
+    else if (k === '4') setToolDur(4);
+    else if (k === '8') setToolDur(8);
+    else if (k === '6' && song.stepDiv === 16) setToolDur(16);
+    else if (k === '.') toggleDot();
+    else if (k === '#' || k === '+') setAcc(ui.acc === '#' ? '' : '#');
+    else if (k === '-' || lower === 'b') setAcc(ui.acc === '-' ? '' : '-');
+    else if (lower === 'n' || k === '0') setAcc('');
+    else if (lower === 'e') toggleEraseMode();
+    else if (lower === 'p') togglePlay();
+    else if (lower === 'escape' || lower === 'esc') {
+        if (ui.isPlaying) stopPlayback();
+    }
+};
+
+// ============================================================================
+// 12. INITIALIZATION
+// ============================================================================
+window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'QANDY_UPDATE_COLORS') {
+        drawStaff();
+    }
+});
+
+window.onload = function() {
+    if (window.CylonSDK && window.parent && window.parent.CylonColors) {
+        window.CylonSDK.applyColors(window.parent.CylonColors);
+    }
+
+    window.addEventListener('resize', drawStaff);
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(drawStaff).observe(document.getElementById('staff-wrap'));
+    }
+
+    // Load first multi-track demo so user can hit PLAY right away
+    importMMLString(DEMOS[0].mml);
+    canvas.focus({ preventScroll: true });
+};
+</script>
+</body>
+</html>

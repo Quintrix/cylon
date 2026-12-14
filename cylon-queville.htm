@@ -1914,6 +1914,7 @@ window.serverdown = function(code) {
     const dialogParts = [];
     let pendingLogoutSplash = null;
     let popNot = false;
+    let repeatLast = false;
     let col = 0;
 
     function formatPopText(raw) {
@@ -2114,9 +2115,8 @@ window.serverdown = function(code) {
 
     }
 
-    if (pendingLogoutSplash) {
-        showSplashPopup(pendingLogoutSplash.msg, pendingLogoutSplash.user);
-    }
+    if (repeatLast && lastDo) { window.toDo = lastDo; }
+    if (pendingLogoutSplash) { showSplashPopup(pendingLogoutSplash.msg, pendingLogoutSplash.user);     }
 
     if (dialogParts.length > 0) {
         const bodyHtml = dialogParts.join('').replace(/ +$/, '');
