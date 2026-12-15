@@ -44,7 +44,7 @@
   var ARCHIVE_FORMAT = 'qandy-ramdrive';
   var ARCHIVE_VERSION = 2;
   var MAX_NAME_BYTES = 255;
-  var MAX_FILE_BYTES = 512 * 1024;
+  var MAX_FILE_BYTES = 1024 * 1024 * 1024 * 1024;
   var MAX_ENTRIES = 20000;
   var MAX_PARTITIONS = 32;
   var DEFAULT_QUOTA = 32 * 1024 * 1024;

@@ -253,6 +253,19 @@ window.CylonGFX = {
         }
     },
 
+    getTileFromPoint: function(clientX, clientY) {
+        const wrapper = document.getElementById('screen-wrapper') || document.getElementById('desktop-wrapper');
+        if (!wrapper) return null;
+        const rect = wrapper.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+
+        const pctX = (clientX - rect.left) / rect.width;
+        const pctY = (clientY - rect.top) / rect.height;
+        const x = Math.max(0, Math.min(Math.floor(pctX * this.gridWide), this.gridWide - 1));
+        const y = Math.max(0, Math.min(Math.floor(pctY * this.gridTall), this.gridTall - 1));
+        return { x, y, z: y * this.gridWide + x };
+    },
+
     setupListeners: function() {
         if (!this._listenersAdded) {
             window.addEventListener('message', async (e) => {
@@ -295,15 +308,9 @@ window.CylonGFX = {
                     }
                 }
 
-                let rect = wrapper.getBoundingClientRect();
-                let pctX = (e.clientX - rect.left) / rect.width;
-                let pctY = (e.clientY - rect.top) / rect.height;
-                let x = Math.floor(pctX * this.gridWide);
-                let y = Math.floor(pctY * this.gridTall);
-
-                x = Math.max(0, Math.min(x, this.gridWide - 1));
-                y = Math.max(0, Math.min(y, this.gridTall - 1));
-                let z = y * this.gridWide + x;
+                const hit = this.getTileFromPoint(e.clientX, e.clientY);
+                if (!hit) return;
+                const z = hit.z;
 
                 window.lastClickZ = z;
                 if (window.parent && window.parent !== window) {
@@ -311,6 +318,10 @@ window.CylonGFX = {
                 }
 
                 if (wrapper.id === 'desktop-wrapper') {
+                    if (typeof window.zdown === 'function') {
+                        window.zdown(z, e.clientX, e.clientY, e);
+                        return;
+                    }
                     if (!window.remoteQandylandUrl && this.enableFileMove && this.pendingMovePath) {
                         const pendingPath = this.pendingMovePath;
                         this.pendingMovePath = null;
@@ -320,8 +331,10 @@ window.CylonGFX = {
                         return;
                     }
                     if (!window.remoteQandylandUrl && this.clickMovesCursor) {
+                        const alreadyOnTile = (window.playerZ === z);
                         window.playerWalk = -1;
                         this.setCursorZ(z);
+                        if (!alreadyOnTile) return;
                     }
                     this.showTargetMenu(z, e.clientX, e.clientY);
                 }
@@ -332,20 +345,18 @@ window.CylonGFX = {
                 window.focus();
                 if (window.parent && window.parent.document) window.parent.document.dispatchEvent(new Event('click'));
 
-                let rect = wrapper.getBoundingClientRect();
-                let pctX = (e.clientX - rect.left) / rect.width;
-                let pctY = (e.clientY - rect.top) / rect.height;
-                let x = Math.floor(pctX * this.gridWide);
-                let y = Math.floor(pctY * this.gridTall);
-
-                x = Math.max(0, Math.min(x, this.gridWide - 1));
-                y = Math.max(0, Math.min(y, this.gridTall - 1));
-                let z = y * this.gridWide + x;
+                const hit = this.getTileFromPoint(e.clientX, e.clientY);
+                if (!hit) return;
+                const z = hit.z;
 
                 window.lastClickZ = z;
                 if (window.parent && window.parent !== window) { window.parent.lastClickZ = z; }
 
                 if (wrapper.id === 'desktop-wrapper') {
+                    if (typeof this.onTileContextMenu === 'function') {
+                        this.onTileContextMenu(z, e.clientX, e.clientY, e);
+                        return;
+                    }
                     if (!window.remoteQandylandUrl) {
                         window.playerWalk = -1;
                         this.setCursorZ(z);

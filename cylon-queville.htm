@@ -1292,6 +1292,7 @@ window.onload = async function() {
 
     // Hook tile clicks, sector chatrooms & sizing
     window.CylonGFX.showTargetMenu = handleTileClick;
+    window.zdown = handleTileClick;
 
     const origGfxRefresh = window.CylonGFX.gfxRefresh.bind(window.CylonGFX);
     window.CylonGFX.gfxRefresh = async function(sector, zStr, itemsStr) {
@@ -1339,7 +1340,7 @@ window.addEventListener('message', function(e) {
 });
 
 // --- Tile & Entity Click Handling ---
-function handleTileClick(z, clientX, clientY) {
+function handleTileClick(z, clientX, clientY, e) {
     if (!selectedServerUrl) {
         showServerMenuPopup('Please select a server first.');
         return;
@@ -1361,12 +1362,27 @@ function handleTileClick(z, clientX, clientY) {
 
     const groundItems = new Map();
 
-    document.querySelectorAll(`.icon-wrap[data-z="${z}"]`).forEach(el => {
+    // Match objects anchored on tile z AND any multi-tile/tall sprite hit at (clientX, clientY)
+    const matchedEls = new Set(document.querySelectorAll(`.icon-wrap[data-z="${z}"]`));
+    if (e && e.target && e.target.closest) {
+        const hitWrap = e.target.closest('.icon-wrap');
+        if (hitWrap && hitWrap.id !== 'gfx-sys-cursor') matchedEls.add(hitWrap);
+    }
+    if (typeof clientX === 'number' && typeof clientY === 'number' && document.elementsFromPoint) {
+        for (const node of document.elementsFromPoint(clientX, clientY)) {
+            const hitWrap = node.closest ? node.closest('.icon-wrap') : null;
+            if (hitWrap && hitWrap.id !== 'gfx-sys-cursor') matchedEls.add(hitWrap);
+        }
+    }
+
+    matchedEls.forEach(el => {
         const code = el.getAttribute('data-code') || '';
         if (code.length < 4) return;
         const itemId = code.substring(0, 2);
         const origId = el.getAttribute('data-orig-id') || itemId;
         const itemZStr = code.substring(2, 4);
+        const elZAttr = el.getAttribute('data-z');
+        const objZ = elZAttr !== null ? parseInt(elZAttr, 10) : decodeTileZ(itemZStr);
         const label = el.getAttribute('data-label') || getItemLabel(itemId);
 
         if ((code.length === 4 || (code.length === 5 && /^[A-Za-z0-9]$/.test(code.charAt(4)))) &&
@@ -1385,17 +1401,17 @@ function handleTileClick(z, clientX, clientY) {
             if (canViewCode) {
                 menuItems.push({
                     label: `View Code ${label}`,
-                    action: () => walkAndRunGfx(z, 'view', origId)
+                    action: () => walkAndRunGfx(objZ, 'view', origId)
                 });
             }
             if (devMode) {
                 menuItems.push({
                     label: 'Edit Code',
-                    action: () => walkAndRunGfx(z, 'edit', origId)
+                    action: () => walkAndRunGfx(objZ, 'edit', origId)
                 });
                 menuItems.push({
                     label: `Delete ${label}`,
-                    action: () => walkAndRunGfx(z, 'del', origId)
+                    action: () => walkAndRunGfx(objZ, 'del', origId)
                 });
             }
         } else if (itemId >= 'Sa' && itemId < 'Ua') {
@@ -1447,14 +1463,14 @@ function handleTileClick(z, clientX, clientY) {
     }
 
     if (menuItems.length === 0) {
-        window.zdown(z);
+        walkToTile(z);
         return;
     }
 
     if (z !== window.playerZ) {
         menuItems.push({
             label: 'Walk Here',
-            action: () => window.zdown(z)
+            action: () => walkToTile(z)
         });
     }
 
@@ -1664,7 +1680,7 @@ function gfxClick(bytecode) {
             window.CylonGFX.handleGfxCommand('logout', '');
             break;
         case 'ZD':
-            window.zdown(decodeTileZ(data));
+            walkToTile(decodeTileZ(data));
             break;
         case 'IN':
             window.invdown(data);
@@ -1706,7 +1722,7 @@ function gfxClick(bytecode) {
 }
 
 // --- Client Event Handlers ---
-window.zdown = function(z) {
+function walkToTile(z) {
     if (!loggedInUser || !window.playerAvatar) return;
     if (typeof setPopForce === 'function') setPopForce('hidden');
     if (typeof hpop === 'function') hpop();
@@ -1715,7 +1731,7 @@ window.zdown = function(z) {
     if (z !== window.playerZ) {
         window.CylonGFX.walkToZ(parseInt(z, 10), '');
     }
-};
+}
 
 window.objdown = function(code) {
     if (!loggedInUser || !window.playerAvatar) return;

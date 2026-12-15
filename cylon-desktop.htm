@@ -608,6 +608,30 @@ window.onload = async function() {
         }
     };
 
+    window.zdown = function(z, clientX, clientY, e) {
+       const gfx = window.CylonGFX;
+       if (!gfx) return;
+
+       // Dropping an icon that is currently being moved
+       if (!window.remoteQandylandUrl && gfx.enableFileMove && gfx.pendingMovePath) {
+           const pendingPath = gfx.pendingMovePath;
+           gfx.pendingMovePath = null;
+           window.playerWalk = -1;
+           gfx.setCursorZ(z);
+           gfx.moveObjectToZ(pendingPath, z).then(() => gfx.showTargetMenu(z, clientX, clientY));
+           return;
+       }
+
+       // First click on a different tile: walk cursor there without opening the menu
+       if (!window.remoteQandylandUrl && z !== window.playerZ) {
+           gfx.walkToZ(z);
+           return;
+       }
+
+       // Cursor is already on this tile: open the context menu
+       gfx.showTargetMenu(z, clientX, clientY);
+    };
+
     // ------------------------------------------------------------------------
     // EXECUTE CURSOR (Keyboard Enter)
     // ------------------------------------------------------------------------
