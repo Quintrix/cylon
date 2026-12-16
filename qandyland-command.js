@@ -143,8 +143,8 @@ var HELP_MAIN = [
   '  cls                            Clear the terminal screen',
   '  help [command]                 Show help (e.g. "help mount" or "help krystals")\n',
   'Sysop & Server Admin',
-  '  export [drive] [file.json]     Save a RAM drive snapshot as a .json file',
-  '  import <file> [type] [drive]   Import JSON snapshot into RAM/ROM (-m to merge)',
+  '  export [drive] [file.json]     Save a drive snapshot as a .json file',
+  '  import <file> [type] [drive]   Import JSON snapshot (-m to merge)',
   '  exam <file>                    Examine file metadata in detail',
   '  search <pattern>               Search across the current drive',
   '  serverstorage [drive]          Inspect raw drive storage & manifest',
@@ -160,14 +160,16 @@ var HELP_MOUNT = [
   'Mount Command Help:\n',
   '  mount                               Show the mount table',
   '  mount <file> <where> [name] [-r]    Mount a drive. <where> says what kind:',
-  '                                        ram  RAM drive loaded from <file|url>  (-s <size>)',
-  '                                        rom  read-only image from <file|url>',
+  '                                        ram      RAM drive loaded from <file|url>  (-s <size>)',
+  '                                        rom      read-only image from <file|url>',
+  '                                        upstash  Upstash Redis virtual drive (<file> = namespace)',
   '  mount ram: [name]                   Blank RAM drive (default name: "ram")\n',
   '  The drive is named after <file> (without .gfx/.json) unless you give a [name].',
   '  Examples:',
-  '    mount cylon-capflag.gfx ram',
-  '    mount cylon-capflag.gfx ram capflag2',
-  '    mount capflag.json ram',
+  '    mount cylon-queville.gfx ram queville',
+  '    mount qandy upstash',
+  '    mount queville upstash qsave',
+  '    mount forums upstash -r',
   '    mount https://example.com/live.json rom live\n'
 ].join('\n');
 
@@ -179,6 +181,9 @@ var HELP_KRYSTALS = [
 
 var HELP_UPSTASH = [
   'Upstash Server Help:\n',
+  'Virtual Drives:',
+  '  mount <namespace> upstash [name] [-r]   Mount Upstash namespace as a DOS drive',
+  '  (All root folders on Upstash drives use a 1-char security gate, e.g. u/, f/, g/)\n',
   'Player Files (requires CWD on a .gfx drive):',
   '  upstash                        List all player files',
   '  upstash list [pattern]         List player files (e.g. upstash list j*)',
@@ -244,7 +249,7 @@ function createExecutor(opts) {
         r.type,
         r.source,
         r.readOnly ? 'ro' : 'rw',
-        dos.formatSize(r.used),
+        r.type === 'upstash' ? '-' : dos.formatSize(r.used),
         r.quota ? dos.formatSize(r.quota) : '-'
       ]);
     });
@@ -373,17 +378,17 @@ function createExecutor(opts) {
           var where = args[1] ? String(args[1]).toLowerCase() : null;
           var driveName;
 
-          if (where && /^(ram|rom|idb|ls|host)$/i.test(where)) {
+          if (where && /^(ram|rom|upstash|idb|ls|host)$/i.test(where)) {
             options.type = where;
             driveName = args[2];
-          } else if (/^(ram|rom|idb|ls|host):/i.test(source)) {
+          } else if (/^(ram|rom|upstash|idb|ls|host):/i.test(source)) {
             driveName = args[1];
           } else if (!args[1] && (source.toLowerCase().endsWith('.gfx') || source.toLowerCase().endsWith('.json') || /^https?:\/\//i.test(source))) {
             options.type = 'ram';
           } else if (args[1]) {
-            throw new Error('unknown mount location: ' + args[1] + ' (use ram or rom)');
+            throw new Error('unknown mount location: ' + args[1] + ' (use ram, rom, or upstash)');
           } else {
-            return { handled: true, ok: true, output: usage('mount <file> <ram|rom> [name] [-r] [-s size]') };
+            return { handled: true, ok: true, output: usage('mount <file> <ram|rom|upstash> [name] [-r] [-s size]') };
           }
 
           var mountedName = await dos.mount(source, driveName, options);
@@ -413,22 +418,24 @@ function createExecutor(opts) {
           var targetName = dos.resolveDriveName(args[0]);
           if (!targetName) throw new Error('drive not mounted: ' + args[0]);
           var info = dos.mounts().filter(function (m) { return m.name === targetName; })[0];
-          if (info && info.count > 0 && !flags.yes) {
+          if (info && (info.count > 0 || info.type === 'upstash') && !flags.yes) {
             return {
               handled: true,
               ok: true,
-              output: 'This will erase ' + info.count + ' entries (' + dos.formatSize(info.used) +
-                ') on ' + targetName + '. This cannot be undone.\nRe-run to confirm: format ' + targetName + ' -y'
+              output: (info.type === 'upstash'
+                ? ('This will erase all Upstash keys under "' + targetName + '". This cannot be undone.')
+                : ('This will erase ' + info.count + ' entries (' + dos.formatSize(info.used) + ') on ' + targetName + '. This cannot be undone.')) +
+                '\nRe-run to confirm: format ' + targetName + ' -y'
             };
           }
-          var fmtRes = dos.formatDrive(targetName);
+          var fmtRes = await dos.formatDrive(targetName);
           return { handled: true, ok: true, output: 'Formatted "' + fmtRes.name + '" (' + fmtRes.erased + ' entries erased).' };
         }
 
         case 'dir': {
           var wcDir = dos.extractWildcard(args[0] || '');
           var dirRef = resolveRef(wcDir.path);
-          var dirRes = dos.getDirEntries(dirRef.driveName, dirRef.path);
+          var dirRes = await dos.getDirEntries(dirRef.driveName, dirRef.path);
           var lines = [];
 
           dirRes.subdirs.forEach(function (d) {
@@ -453,7 +460,7 @@ function createExecutor(opts) {
         case 'list': {
           var wcLs = dos.extractWildcard(args[0] || '');
           var lsRef = resolveRef(wcLs.path);
-          var lsRes = dos.getDirEntries(lsRef.driveName, lsRef.path);
+          var lsRes = await dos.getDirEntries(lsRef.driveName, lsRef.path, { includeSizes: false });
           var outLines = [];
 
           lsRes.subdirs.forEach(function (d) {
@@ -470,7 +477,7 @@ function createExecutor(opts) {
         case 'cd':
         case 'chdir': {
           var cdRef = resolveRef(args.join(' ') || '/');
-          if (cdRef.path && !dos.dirExists(cdRef.driveName, cdRef.path)) {
+          if (cdRef.path && !(await dos.dirExists(cdRef.driveName, cdRef.path))) {
             throw new Error('directory not found');
           }
           dos.setDrive(cdRef.driveName);
@@ -483,7 +490,7 @@ function createExecutor(opts) {
         case 'md': {
           if (!args[0]) return { handled: true, ok: true, output: usage('mkdir <path>') };
           var mkRef = resolveRef(args.join(' '));
-          var mkr = dos.dirMake(mkRef.driveName, '/', mkRef.path, 'console');
+          var mkr = await dos.dirMake(mkRef.driveName, '/', mkRef.path, 'console');
           if (!mkr.success) throw new Error(mkr.error);
           return { handled: true, ok: true, output: 'Directory created.' };
         }
@@ -492,7 +499,7 @@ function createExecutor(opts) {
         case 'rd': {
           if (!args[0]) return { handled: true, ok: true, output: usage('rmdir <path>') };
           var rmRef = resolveRef(args.join(' '));
-          var rmr = dos.dirRemove(rmRef.driveName, '/', rmRef.path, 'console');
+          var rmr = await dos.dirRemove(rmRef.driveName, '/', rmRef.path, 'console');
           if (!rmr.success) throw new Error(rmr.error);
           var curC = dos.getDriveCwd(rmRef.driveName).replace(/^\/+|\/+$/g, '');
           if (curC === rmRef.path || curC.indexOf(rmRef.path + '/') === 0) {
@@ -511,13 +518,13 @@ function createExecutor(opts) {
 
         case 'alpha': {
           var aRef = resolveRef(args[0] || '');
-          var aRes = dos.getDirEntries(aRef.driveName, aRef.path);
+          var aRes = await dos.getDirEntries(aRef.driveName, aRef.path, { includeSizes: false });
           if (!aRes.files.length) return { handled: true, ok: true, output: '(no variables found)' };
           var alphaOut = [];
           for (var ai = 0; ai < aRes.files.length; ai++) {
             var ae = aRes.files[ai];
             var aName = dos.rawBaseName(ae.name);
-            var aLoaded = dos.fileLoad(aRef.driveName, '/', ae.name, 'console');
+            var aLoaded = await dos.fileLoad(aRef.driveName, '/', ae.name, 'console');
             var aVal = aLoaded.success ? String(aLoaded.content == null ? '' : aLoaded.content) : '';
             aVal = sanitizeForTerminal(aVal).trim().replace(/\r?\n/g, '\\n');
             alphaOut.push(aName + ' = ' + aVal);
@@ -530,7 +537,7 @@ function createExecutor(opts) {
           if (args.length < 2) return { handled: true, ok: true, output: usage('save <file> <text>') };
           var svRef = resolveRef(args[0]);
           if (!svRef.path) throw new Error('invalid path');
-          var svRes = dos.fileSave(svRef.driveName, '/', svRef.path, args.slice(1).join(' '), 'console', 'console');
+          var svRes = await dos.fileSave(svRef.driveName, '/', svRef.path, args.slice(1).join(' '), 'console', 'console');
           if (!svRes.success) throw new Error(svRes.error);
           return { handled: true, ok: true, output: 'File saved.' };
         }
@@ -540,7 +547,7 @@ function createExecutor(opts) {
           if (!args[0]) return { handled: true, ok: true, output: usage(cmd + ' <file>') };
           var tyRef = resolveRef(args.join(' '));
           if (!tyRef.path) throw new Error('invalid path');
-          var tyRes = dos.fileLoad(tyRef.driveName, '/', tyRef.path, 'console');
+          var tyRes = await dos.fileLoad(tyRef.driveName, '/', tyRef.path, 'console');
           if (!tyRes.success) return { handled: true, ok: true, output: 'File not found.' };
           var rawText = tyRes.content == null ? '' : String(tyRes.content);
           var fullLen = rawText.length;
@@ -561,7 +568,7 @@ function createExecutor(opts) {
           if (args.length < 2) return { handled: true, ok: true, output: usage('copy <src> <dst> [-k]') };
           var cpSrc = resolveRef(args[0]);
           var cpDst = resolveRef(args[1]);
-          var copiedTo = dos.copyPath(cpSrc.driveName, cpSrc.path, cpDst.driveName, cpDst.path, args[0], { keepFlags: !!flags.keep });
+          var copiedTo = await dos.copyPath(cpSrc.driveName, cpSrc.path, cpDst.driveName, cpDst.path, args[0], { keepFlags: !!flags.keep });
           return { handled: true, ok: true, output: 'Copied to ' + copiedTo };
         }
 
@@ -585,7 +592,7 @@ function createExecutor(opts) {
           if (rnSrc.driveName !== rnDst.driveName) {
             throw new Error('cannot rename across drives (use copy)');
           }
-          var rnr = dos.fileRename(rnSrc.driveName, '/', rnSrc.path, rnDst.path, 'console');
+          var rnr = await dos.fileRename(rnSrc.driveName, '/', rnSrc.path, rnDst.path, 'console');
           if (!rnr.success) throw new Error(rnr.error);
           return { handled: true, ok: true, output: 'Renamed.' };
         }
@@ -599,12 +606,12 @@ function createExecutor(opts) {
           if (!wcDel.regex) {
             var delRef = resolveRef(delInput);
             if (!delRef.path) throw new Error('invalid path');
-            var fdr = dos.fileDelete(delRef.driveName, '/', delRef.path, 'console');
+            var fdr = await dos.fileDelete(delRef.driveName, '/', delRef.path, 'console');
             if (!fdr.success) throw new Error(fdr.error);
             return { handled: true, ok: true, output: 'File deleted.' };
           }
           var delDirRef = resolveRef(wcDel.path);
-          var delList = dos.getDirEntries(delDirRef.driveName, delDirRef.path);
+          var delList = await dos.getDirEntries(delDirRef.driveName, delDirRef.path, { includeSizes: false });
           var targets = delList.files.filter(function (f) {
             return !dos.isWriteProtected(f.name) && wcDel.regex.test(dos.rawBaseName(f.name));
           });
@@ -618,7 +625,7 @@ function createExecutor(opts) {
           }
           var delCount = 0;
           for (var ti = 0; ti < targets.length; ti++) {
-            if (dos.fileDelete(delDirRef.driveName, '/', targets[ti].name, 'console').success) delCount++;
+            if ((await dos.fileDelete(delDirRef.driveName, '/', targets[ti].name, 'console')).success) delCount++;
           }
           return { handled: true, ok: true, output: 'Deleted ' + delCount + ' file(s).' };
         }
@@ -627,8 +634,8 @@ function createExecutor(opts) {
           if (!args[0]) return { handled: true, ok: true, output: usage('exists <path>') };
           var exRef = resolveRef(args.join(' '));
           if (!exRef.path) return { handled: true, ok: true, output: 'TRUE' };
-          var found = dos.dirExists(exRef.driveName, exRef.path) ||
-                      dos.fileExists(exRef.driveName, '/', exRef.path).exists;
+          var found = (await dos.dirExists(exRef.driveName, exRef.path)) ||
+                      (await dos.fileExists(exRef.driveName, '/', exRef.path)).exists;
           return { handled: true, ok: true, output: found ? 'TRUE' : 'FALSE' };
         }
 
@@ -659,13 +666,13 @@ function createExecutor(opts) {
           if (!fileName) fileName = resolvedTarget + '.json';
           if (!/\.json$/i.test(fileName)) fileName += '.json';
 
-          var expRes = dos.exportDrive(resolvedTarget, fileName);
+          var expRes = await dos.exportDrive(resolvedTarget, fileName);
           if (!expRes.success) throw new Error(expRes.error);
           return { handled: true, ok: true, output: expRes.result };
         }
 
         case 'import': {
-          if (!args[0]) return { handled: true, ok: true, output: usage('import <file> [ram|rom] [drive] [-m]') };
+          if (!args[0]) return { handled: true, ok: true, output: usage('import <file> [ram|rom|upstash] [drive] [-m]') };
           var fileArg = args[0];
           var typeArg = args[1];
           var driveArg = args[2];
@@ -675,12 +682,16 @@ function createExecutor(opts) {
           if (typeArg && driveArg) {
             targetImpDrive = driveArg.replace(/:$/, '');
             var kind = String(typeArg).toLowerCase();
-            if (!/^(ram|rom)$/.test(kind)) {
-              throw new Error('invalid drive type "' + typeArg + '" (use ram or rom)');
+            if (!/^(ram|rom|upstash)$/.test(kind)) {
+              throw new Error('invalid drive type "' + typeArg + '" (use ram, rom, or upstash)');
             }
             if (!dos.getDrive(targetImpDrive)) {
-              await dos.mount('ram:', targetImpDrive, { type: 'ram' });
-              if (kind === 'rom') lockAsRom = true;
+              if (kind === 'upstash') {
+                await dos.mount('upstash:' + targetImpDrive, targetImpDrive, { type: 'upstash' });
+              } else {
+                await dos.mount('ram:', targetImpDrive, { type: 'ram' });
+                if (kind === 'rom') lockAsRom = true;
+              }
             }
           } else if (args[1] && !args[2]) {
             targetImpDrive = args[1].replace(/:$/, '');
@@ -697,7 +708,7 @@ function createExecutor(opts) {
             rawText = fs.readFileSync(resolved, 'utf8');
           }
 
-          var impRes = dos.importDriveData(targetImpDrive, rawText, 'console', { mode: flags.merge ? 'merge' : 'replace' });
+          var impRes = await dos.importDriveData(targetImpDrive, rawText, 'console', { mode: flags.merge ? 'merge' : 'replace' });
           if (!impRes.success) throw new Error(impRes.error);
 
           if (lockAsRom) {
@@ -715,7 +726,8 @@ function createExecutor(opts) {
         case 'examine': {
           if (!args[0]) return { handled: true, ok: true, output: usage('exam <filename>') };
           var exmRef = resolveRef(args.join(' '));
-          var exEntry = dos.findEntry(exmRef.driveName, exmRef.path) || dos.findEntry(exmRef.driveName, args.join(' '));
+          var exEntry = (await dos.findEntry(exmRef.driveName, exmRef.path)) ||
+                        (await dos.findEntry(exmRef.driveName, args.join(' ')));
           if (!exEntry) throw new Error('file "' + args.join(' ') + '" not found');
           return {
             handled: true,
@@ -735,7 +747,7 @@ function createExecutor(opts) {
           var cur = dos.pwd();
           if (cur === '(no drive)') throw new Error('no drive mounted');
           var sDrive = cur.substring(0, cur.indexOf(':'));
-          var srRes = dos.fileSearch(sDrive, args[0]);
+          var srRes = await dos.fileSearch(sDrive, args[0]);
           if (!srRes.success) throw new Error(srRes.error);
           if (!srRes.results.length) return { handled: true, ok: true, output: 'No matching files found.' };
           var rows = srRes.results.map(function (sr) {
@@ -757,7 +769,7 @@ function createExecutor(opts) {
           }
           if (!driveArg2) return { handled: true, ok: true, output: usage('serverstorage [drive-name]') };
 
-          var info2 = dos.getDriveDebugInfo(driveArg2);
+          var info2 = await dos.getDriveDebugInfo(driveArg2);
           if (!info2) {
             var available = dos.listDrives();
             return {
@@ -847,7 +859,7 @@ function createExecutor(opts) {
           var dtDriveObj = dos.getDrive(dtDrive);
           if (!dtDriveObj) throw new Error('drive not mounted: ' + dtDrive);
 
-          if (!dos.dirExists(dtDrive, 'a')) {
+          if (!(await dos.dirExists(dtDrive, 'a'))) {
             return {
               handled: true,
               ok: false,
@@ -863,7 +875,7 @@ function createExecutor(opts) {
             };
           }
 
-          var dtLoad = dos.fileLoad(dtDrive, '/', 'a/playerDevTeam', 'console');
+          var dtLoad = await dos.fileLoad(dtDrive, '/', 'a/playerDevTeam', 'console');
           var dtMembers = [];
           if (dtLoad.success && dtLoad.content) {
             dtMembers = dtLoad.content
@@ -896,9 +908,9 @@ function createExecutor(opts) {
             }
             dtMembers.splice(remIdx, 1);
             if (dtMembers.length === 0) {
-              dos.fileDelete(dtDrive, '/', 'a/playerDevTeam', 'console');
+              await dos.fileDelete(dtDrive, '/', 'a/playerDevTeam', 'console');
             } else {
-              var remSave = dos.fileSave(dtDrive, '/', 'a/playerDevTeam', dtMembers.join('\n') + '\n', 'console', 'console');
+              var remSave = await dos.fileSave(dtDrive, '/', 'a/playerDevTeam', dtMembers.join('\n') + '\n', 'console', 'console');
               if (!remSave.success) throw new Error(remSave.error);
             }
             return {
@@ -920,11 +932,11 @@ function createExecutor(opts) {
             return { handled: true, ok: true, output: 'User "' + addUser + '" is already on the devteam.' };
           }
           dtMembers.push(addUser);
-          var addSave = dos.fileSave(dtDrive, '/', 'a/playerDevTeam', dtMembers.join('\n') + '\n', 'console', 'console');
+          var addSave = await dos.fileSave(dtDrive, '/', 'a/playerDevTeam', dtMembers.join('\n') + '\n', 'console', 'console');
           if (!addSave.success) throw new Error(addSave.error);
 
           var warnNote = '';
-          if (!dos.fileExists(dtDrive, '/', 'u/' + addUser).exists) {
+          if (!(await dos.fileExists(dtDrive, '/', 'u/' + addUser)).exists) {
             warnNote = ' (note: user account not yet registered in u/)';
           }
           return {
@@ -959,14 +971,14 @@ function createExecutor(opts) {
           }
           var uDrive = uPwd.substring(0, uPwd.indexOf(':'));
           var uDriveObj = dos.getDrive(uDrive);
-          var isGfx = uDriveObj && ((uDriveObj.source && /\.gfx$/i.test(uDriveObj.source)) || dos.dirExists(uDrive, 'w'));
+          var isGfx = uDriveObj && ((uDriveObj.source && /\.gfx$/i.test(uDriveObj.source)) || (await dos.dirExists(uDrive, 'w')));
           if (!isGfx) {
             return { handled: true, ok: false, output: 'Change directory to a .gfx drive to access user files.' };
           }
           if (uDriveObj.readOnly) {
             return { handled: true, ok: false, output: 'Error: drive ' + uDrive + ':/ is read-only (ROM mode).' };
           }
-          if (!upstash.getNamespace(uDrive)) {
+          if (!(await upstash.getNamespace(uDrive))) {
             return { handled: true, ok: false, output: 'Error: Upstash is not enabled on ' + uDrive + ':/ (missing or disabled a/gfxUpstash).' };
           }
 
@@ -991,35 +1003,21 @@ function createExecutor(opts) {
             var vRes = await upstash.view(uDrive, args[1]);
             if (!vRes.ok) return { handled: true, ok: false, output: 'Error: ' + vRes.error };
             var rec = vRes.record;
-            var statusDisp = rec.status || 'player';
-            if (vRes.statusInfo && vRes.statusInfo.expired) {
-              statusDisp += ' (expired -> reverts to player on next login)';
-            }
             var lines = [
-              'Player File (' + vRes.gfx + '):',
-              '  Username:   ' + sanitizeForTerminal(rec.username),
-              '  Password:   ' + (rec.password ? '[hashed]' : '(none)'),
-              '  Status:     ' + sanitizeForTerminal(statusDisp),
-              '  Server:     ' + (rec.server ? sanitizeForTerminal(rec.server) : '(offline)'),
-              '  Location:   sector ' + sanitizeForTerminal(rec.sector) + ', z ' + sanitizeForTerminal(rec.z),
-              '  Item/Avat:  ' + sanitizeForTerminal(rec.item || '') + ' / ' + sanitizeForTerminal(rec.avatar || '(none)'),
-              '  Created:    ' + _formatTimestampHuman(rec.created),
-              '  Last Login: ' + _formatTimestampHuman(rec.lastLogin),
-              '  Inventory:  ' + sanitizeForTerminal(rec.inventory || '')
+              'Player File (' + vRes.gfx + (vRes.legacy ? ' [legacy /u/]' : '') + '):',
+              '  Username:      ' + sanitizeForTerminal(rec.username),
+              '  Email:         ' + (rec.email ? sanitizeForTerminal(rec.email) : '(none)'),
+              '  Password:      ' + (rec.password ? '[hashed]' : '(none)'),
+              '  Global Status: ' + sanitizeForTerminal(rec.globalStatus || rec.status || 'player'),
+              '  Game Status:   ' + sanitizeForTerminal(rec.gameStatus || rec.status || 'player'),
+              '  Server:        ' + (rec.server ? sanitizeForTerminal(rec.server) : '(offline)'),
+              '  Location:      sector ' + sanitizeForTerminal(rec.sector) + ', z ' + sanitizeForTerminal(rec.z),
+              '  Item/Avatar:   ' + sanitizeForTerminal(rec.item || '') + ' / ' + sanitizeForTerminal(rec.avatar || '(none)'),
+              '  Created:       ' + _formatTimestampHuman(rec.created),
+              '  Last Login:    ' + _formatTimestampHuman(rec.lastLogin),
+              '  Inventory:     ' + sanitizeForTerminal(rec.inventory || '')
             ];
             return { handled: true, ok: true, output: lines.join('\n') };
-          }
-
-          if (sub === 'ban' || sub === 'mute') {
-            if (!args[1]) return { handled: true, ok: true, output: usage('upstash ' + sub + ' <player> [duration]') };
-            var sRes = await upstash.setStatus(uDrive, args[1], sub, args[2]);
-            if (!sRes.ok) return { handled: true, ok: false, output: 'Error: ' + sRes.error };
-            var extra = sRes.kicked ? ' (kicked active session)' : '';
-            return {
-              handled: true,
-              ok: true,
-              output: 'Updated ' + sRes.username + ' status -> ' + sRes.status + extra
-            };
           }
 
           if (sub === 'del' || sub === 'delete' || sub === 'rm') {

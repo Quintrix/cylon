@@ -3,7 +3,7 @@
 //
 // ──── UNIVAC – Qandyland Punch Card Processor ────────────────────────────────
 //
-// UNIVAC(driveName, itemfile, objfile)
+// await UNIVAC(driveName, itemfile, objfile, sessionToken, options)
 //
 //   driveName – the drive the world lives on (e.g. 'capflag.gfx')
 //   itemfile  – full canonical path to the player-item file being processed
@@ -28,12 +28,12 @@ function inject(deps) {
 
 var VALID_QPC_TAG_RE = /^[a-z0-9]{3,}$/;
 
-function loadPunchCode(driveName, objfile) {
+async function loadPunchCode(driveName, objfile) {
   var raw = '';
   if (objfile && objfile.substring(0, 4) === 'RAM:') {
     raw = objfile.substring(4);
   } else {
-    var objLoad = _deps.fileLoad(driveName, '/', objfile, 'UNIVAC');
+    var objLoad = await _deps.fileLoad(driveName, '/', objfile, 'UNIVAC');
     if (!objLoad.success || !objLoad.content) {
       return null;
     }
@@ -44,17 +44,29 @@ function loadPunchCode(driveName, objfile) {
   // Tags must be >= 3 chars and contain only lowercase letters and numerals.
   var expanded = String(raw);
   for (var pass = 0; pass < 8; pass++) {
+    var matches = [];
+    expanded.replace(/\[([^\]]*)\]/g, function (fullMatch, tagName) {
+      if (VALID_QPC_TAG_RE.test(tagName)) matches.push(tagName);
+      return fullMatch;
+    });
+    if (matches.length === 0) break;
+
+    var tagCache = Object.create(null);
+    for (var mi = 0; mi < matches.length; mi++) {
+      var tn = matches[mi];
+      if (Object.prototype.hasOwnProperty.call(tagCache, tn)) continue;
+      var tagLoad = await _deps.fileLoad(driveName, '/', 'q/' + tn, 'UNIVAC');
+      tagCache[tn] = (tagLoad && tagLoad.success && tagLoad.content) ? tagLoad.content : '';
+    }
+
     var changed = false;
     expanded = expanded.replace(/\[([^\]]*)\]/g, function (fullMatch, tagName) {
       if (!VALID_QPC_TAG_RE.test(tagName)) {
         return fullMatch;
       }
-      var tagLoad = _deps.fileLoad(driveName, '/', 'q/' + tagName, 'UNIVAC');
-      if (tagLoad && tagLoad.success && tagLoad.content) {
-        changed = true;
-        return tagLoad.content;
-      }
-      return '';
+      var rep = tagCache[tagName] || '';
+      if (rep) changed = true;
+      return rep;
     });
     if (!changed) break;
   }
@@ -225,8 +237,8 @@ function _parseObjPath(objfile, zBase) {
   };
 }
 
-function _isValidExit(driveName, currentSector, targetSector) {
-  var eLoad = _deps.fileLoad(driveName, '/', 'w/' + currentSector + '/e', 'UNIVAC');
+async function _isValidExit(driveName, currentSector, targetSector) {
+  var eLoad = await _deps.fileLoad(driveName, '/', 'w/' + currentSector + '/e', 'UNIVAC');
   if (!eLoad.success) return true;
   if (!eLoad.content) return false;
   var exits = String(eLoad.content).replace(/\s+/g, '');
@@ -254,8 +266,8 @@ function _isCitySector(sector) {
   return LOWER_AND_SYM.indexOf(sector.charAt(1)) >= 26;
 }
 
-function _updatePFile(driveName, id, newSector, zStr, avatar) {
-  _deps.fileSave(driveName, '/', 'p/' + id, newSector + zStr + avatar, 'UNIVAC', 'UNIVAC');
+async function _updatePFile(driveName, id, newSector, zStr, avatar) {
+  await _deps.fileSave(driveName, '/', 'p/' + id, newSector + zStr + avatar, 'UNIVAC', 'UNIVAC');
 }
 
 function _canWalkTerrain(tileCode, inv) {
@@ -302,7 +314,7 @@ function _getMoveCost(w5Value, tileCode) {
 }
 
 // ── UNIVAC ────────────────────────────────────────────────────────────────────
-function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
+async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   sessionToken = sessionToken || 'UNIVAC';
 
   if (!_deps) {
@@ -311,25 +323,25 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   }
 
   var zBase = 10;
-  var baseLoad = _deps.fileLoad(driveName, '/', 'a/gfxZBase', 'UNIVAC');
+  var baseLoad = await _deps.fileLoad(driveName, '/', 'a/gfxZBase', 'UNIVAC');
   if (baseLoad.success && baseLoad.content) {
     var b = parseInt(baseLoad.content, 10);
     if (!isNaN(b) && ((b >= 2 && b <= 36) || b === 52)) zBase = b;
   }
 
-  var driveReg = getDriveRegisters(driveName);
+  var driveReg = await getDriveRegisters(driveName);
   var register = Object.create(driveReg);
   var univacRegDirty = false;
 
   if (options && options.memRegs && typeof options.memRegs === 'object') {
-     for (var mk in options.memRegs) {
-       if (Object.prototype.hasOwnProperty.call(options.memRegs, mk) && isMemoryReg(mk) && mk !== '$^') {
-         var mv = options.memRegs[mk];
-         if (typeof mv === 'string' && mv.length === 2) {
-           register[mk] = mv;
-         }
-       }
-     }
+    for (var mk in options.memRegs) {
+      if (Object.prototype.hasOwnProperty.call(options.memRegs, mk) && isMemoryReg(mk) && mk !== '$^') {
+        var mv = options.memRegs[mk];
+        if (typeof mv === 'string' && mv.length === 2) {
+          register[mk] = mv;
+        }
+      }
+    }
   }
 
   function setReg(key, val) {
@@ -350,7 +362,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   if (itemfile) {
     parsedItem = _parseItemPath(itemfile, zBase);
-    var itemLoad = _deps.fileLoad(driveName, '/', itemfile, 'UNIVAC');
+    var itemLoad = await _deps.fileLoad(driveName, '/', itemfile, 'UNIVAC');
     if (!itemLoad.success) {
       console.error('UNIVAC: cannot load item file: ' + itemfile);
       return;
@@ -386,7 +398,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     : 'player';
 
   // ── 2. Load the object's punch code (resolving /q/[tag] & whitespace) ─────
-  var tape = loadPunchCode(driveName, objfile);
+  var tape = await loadPunchCode(driveName, objfile);
   if (tape === null) {
     console.error('UNIVAC: cannot load object file: ' + driveName + objfile);
     return;
@@ -397,18 +409,18 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
-  function getGridDimensions() {
+  async function getGridDimensions() {
     var cols = 8;
     var rows = 12;
 
-    var aWideLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
-    if (!aWideLoad.success) aWideLoad = _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
+    var aWideLoad = await _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
+    if (!aWideLoad.success) aWideLoad = await _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
     if (aWideLoad.success && aWideLoad.content) {
       cols = parseInt(aWideLoad.content, 10) || cols;
     }
 
-    var aTallLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
-    if (!aTallLoad.success) aTallLoad = _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
+    var aTallLoad = await _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
+    if (!aTallLoad.success) aTallLoad = await _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
     if (aTallLoad.success && aTallLoad.content) {
       rows = parseInt(aTallLoad.content, 10) || rows;
     }
@@ -442,10 +454,10 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return token;
   }
 
-  function findItemZ(sectorCode, token, maxTiles) {
+  async function findItemZ(sectorCode, token, maxTiles) {
     if (!token || token.length !== 2) return null;
     if (typeof _deps.fileList === 'function') {
-      var listRes = _deps.fileList(driveName, 'w/' + sectorCode, null, 'UNIVAC');
+      var listRes = await _deps.fileList(driveName, 'w/' + sectorCode, null, 'UNIVAC');
       if (listRes && listRes.success && listRes.listing) {
         var files = listRes.listing.trim().split(/\s+/);
         for (var i = 0; i < files.length; i++) {
@@ -462,9 +474,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   var CITY_EXIT_DATA_RE = new RegExp('^[0-9A-Za-z' + QANDY_SYM_ESC + ']{2}$');
 
-  function findCityExitZ(sectorCode) {
+  async function findCityExitZ(sectorCode) {
     if (typeof _deps.fileList === 'function') {
-      var listRes = _deps.fileList(driveName, 'w/' + sectorCode, null, 'UNIVAC');
+      var listRes = await _deps.fileList(driveName, 'w/' + sectorCode, null, 'UNIVAC');
       if (listRes && listRes.success && listRes.listing) {
         var files = listRes.listing.trim().split(/\s+/);
         for (var i = 0; i < files.length; i++) {
@@ -537,10 +549,10 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   }
 
   var _mapCache = {};
-  function getTileAt(sec, zIdx) {
+  async function getTileAt(sec, zIdx) {
     if (zIdx < 0) return 'Ga';
     if (!_mapCache[sec]) {
-      var mLoad = _deps.fileLoad(driveName, '/', 'w/' + sec + '/m', 'UNIVAC');
+      var mLoad = await _deps.fileLoad(driveName, '/', 'w/' + sec + '/m', 'UNIVAC');
       _mapCache[sec] = (mLoad.success && mLoad.content) ? mLoad.content : null;
     }
     var data = _mapCache[sec];
@@ -550,53 +562,53 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return data.substring(charIdx, charIdx + 2);
   }
 
-   function _hasInventoryItem(invContent, target) {
-     if (!invContent || !target || target.length !== 2 || target.charAt(0) === REG_PREFIX) return false;
-     var i = 0;
-     while (i < invContent.length) {
-       if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
-         i += 4;
-         continue;
-       }
-       if (i + 2 <= invContent.length) {
-         if (invContent.slice(i, i + 2) === target) return true;
-         i += 2;
-       } else {
-         break;
-       }
-     }
-     return false;
-   }
+  function _hasInventoryItem(invContent, target) {
+    if (!invContent || !target || target.length !== 2 || target.charAt(0) === REG_PREFIX) return false;
+    var i = 0;
+    while (i < invContent.length) {
+      if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
+        i += 4;
+        continue;
+      }
+      if (i + 2 <= invContent.length) {
+        if (invContent.slice(i, i + 2) === target) return true;
+        i += 2;
+      } else {
+        break;
+      }
+    }
+    return false;
+  }
 
-   function _replaceInventoryItem(invContent, target, replacement) {
-     if (!invContent || !target || !replacement) return invContent;
-     if (target.length !== 2 || replacement.length !== 2) return invContent;
-     if (target.charAt(0) === REG_PREFIX || replacement.charAt(0) === REG_PREFIX) return invContent;
-     var i = 0;
-     while (i < invContent.length) {
-       if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
-         i += 4;
-         continue;
-       }
-       if (i + 2 <= invContent.length) {
-         if (invContent.slice(i, i + 2) === target) {
-           return invContent.slice(0, i) + replacement + invContent.slice(i + 2);
-         }
-         i += 2;
-       } else {
-         break;
-       }
-     }
-     return invContent;
-   }
+  function _replaceInventoryItem(invContent, target, replacement) {
+    if (!invContent || !target || !replacement) return invContent;
+    if (target.length !== 2 || replacement.length !== 2) return invContent;
+    if (target.charAt(0) === REG_PREFIX || replacement.charAt(0) === REG_PREFIX) return invContent;
+    var i = 0;
+    while (i < invContent.length) {
+      if (invContent.charAt(i) === REG_PREFIX && i + 4 <= invContent.length) {
+        i += 4;
+        continue;
+      }
+      if (i + 2 <= invContent.length) {
+        if (invContent.slice(i, i + 2) === target) {
+          return invContent.slice(0, i) + replacement + invContent.slice(i + 2);
+        }
+        i += 2;
+      } else {
+        break;
+      }
+    }
+    return invContent;
+  }
 
-  function _getGroundItemsAt(sector, itemId, zStr) {
+  async function _getGroundItemsAt(sector, itemId, zStr) {
     var prefix = itemId + zStr;
     var items = [];
     var seen = Object.create(null);
 
     if (typeof _deps.getDirEntries === 'function') {
-      var dirRes = _deps.getDirEntries(driveName, 'w/' + sector);
+      var dirRes = await _deps.getDirEntries(driveName, 'w/' + sector);
       if (dirRes && Array.isArray(dirRes.files)) {
         for (var i = 0; i < dirRes.files.length; i++) {
           var fEntry = dirRes.files[i];
@@ -616,7 +628,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     }
 
     if (typeof _deps.fileList === 'function') {
-      var listRes = _deps.fileList(driveName, 'w/' + sector, null, sessionToken);
+      var listRes = await _deps.fileList(driveName, 'w/' + sector, null, sessionToken);
       if (listRes && listRes.success && listRes.listing) {
         var files = listRes.listing.trim().split(/\s+/);
         for (var j = 0; j < files.length; j++) {
@@ -653,8 +665,8 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return best;
   }
 
-  function _findNextDropSlot(sector, itemId, zStr) {
-    var found = _getGroundItemsAt(sector, itemId, zStr);
+  async function _findNextDropSlot(sector, itemId, zStr) {
+    var found = await _getGroundItemsAt(sector, itemId, zStr);
     var base4 = itemId + zStr;
     if (!found.seen[base4]) {
       return { path: 'w/' + sector + '/' + base4, evictPath: null };
@@ -683,29 +695,29 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return !suppressSectorHooks && !inScrollOffHook && !!state.playerid && state.id !== 'Za';
   }
 
-  function runSectorHook(sec, scriptName) {
+  async function runSectorHook(sec, scriptName) {
     if (!sec) return;
     var hookPath = 'w/' + sec + '/' + scriptName;
-    var hookTape = loadPunchCode(driveName, hookPath);
+    var hookTape = await loadPunchCode(driveName, hookPath);
     if (!hookTape) return;
-    runTape(hookTape, hookPath);
+    await runTape(hookTape, hookPath);
   }
 
-  function runScrollOff(oldSec) {
+  async function runScrollOff(oldSec) {
     if (!canRunSectorHooks() || transitionDepth >= MAX_TRANSITION_DEPTH) return;
     inScrollOffHook = true;
     try {
-      runSectorHook(oldSec, 'z');
+      await runSectorHook(oldSec, 'z');
     } finally {
       inScrollOffHook = false;
     }
   }
 
-  function runScrollOn(newSec) {
+  async function runScrollOn(newSec) {
     if (!canRunSectorHooks() || transitionDepth >= MAX_TRANSITION_DEPTH) return;
     transitionDepth++;
     try {
-      runSectorHook(newSec, 'a');
+      await runSectorHook(newSec, 'a');
     } finally {
       transitionDepth--;
     }
@@ -717,7 +729,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   var VU_RE = new RegExp('^[LMN][a-z' + QANDY_SYM_ESC + ']$');
   var XA_REG_RE = new RegExp('(\\$[0-9a-z])(' + REG_VAL_RE_SRC + ')?', 'g');
 
-  function runTape(activeTape, activeObjFile) {
+  async function runTape(activeTape, activeObjFile) {
     var column = 0;
     var switchopen = false;
     var ifnot = false;
@@ -753,17 +765,17 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var appliedXa = false;
             if (!state.playerid) {
               state.id = newId;
-              loadconfig(driveName);
-              state.playerid = tickOdometer(driveName);
+              await loadconfig(driveName);
+              state.playerid = await tickOdometer(driveName);
 
-              var spawnSecLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawn', 'UNIVAC');
+              var spawnSecLoad = await _deps.fileLoad(driveName, '/', 'a/gfxSpawn', 'UNIVAC');
               if (spawnSecLoad.success && spawnSecLoad.content && spawnSecLoad.content.trim().length === 2) {
                 state.sector = spawnSecLoad.content.trim();
               } else {
                 state.sector = register['Aa'];
               }
 
-              var spawnZLoad = _deps.fileLoad(driveName, '/', 'a/gfxSpawnZ', 'UNIVAC');
+              var spawnZLoad = await _deps.fileLoad(driveName, '/', 'a/gfxSpawnZ', 'UNIVAC');
               if (spawnZLoad.success && spawnZLoad.content) {
                 state.z = decodeZ(spawnZLoad.content.trim(), zBase);
                 state.zStr = encodeZ(state.z, zBase);
@@ -1113,18 +1125,18 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var resolvedZ = state.zStr;
 
             if (ifnot) {
-              var foundVm = _getGroundItemsAt(state.sector, noun, resolvedZ);
+              var foundVm = await _getGroundItemsAt(state.sector, noun, resolvedZ);
               var targetVm = _pickOldestGroundItem(foundVm.items);
               if (targetVm) {
-                _deps.fileDelete(driveName, '/', targetVm.fullPath, sessionToken);
+                await _deps.fileDelete(driveName, '/', targetVm.fullPath, sessionToken);
               }
             } else {
-              var slotVm = _findNextDropSlot(state.sector, noun, resolvedZ);
+              var slotVm = await _findNextDropSlot(state.sector, noun, resolvedZ);
               if (slotVm.evictPath) {
-                _deps.fileDelete(driveName, '/', slotVm.evictPath, sessionToken);
+                await _deps.fileDelete(driveName, '/', slotVm.evictPath, sessionToken);
               }
               let ts = 'X' + _deps.futureTimestamp(1);
-              _deps.fileSave(driveName, '/', slotVm.path, '', sessionToken, sessionToken, ts);
+              await _deps.fileSave(driveName, '/', slotVm.path, '', sessionToken, sessionToken, ts);
             }
           }
           ifnot = false;
@@ -1139,19 +1151,18 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-
         case 'Vd': {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             if (ifnot) {
               if (_hasInventoryItem(state.content, 'Za')) {
-                var foundVd = _getGroundItemsAt(state.sector, noun, state.zStr);
+                var foundVd = await _getGroundItemsAt(state.sector, noun, state.zStr);
                 var targetVd = _pickOldestGroundItem(foundVd.items);
                 if (targetVd) {
-                  var checkLoad = _deps.fileLoad(driveName, '/', targetVd.fullPath, sessionToken);
+                  var checkLoad = await _deps.fileLoad(driveName, '/', targetVd.fullPath, sessionToken);
                   if (checkLoad.success) {
                     state.content = _replaceInventoryItem(state.content, 'Za', noun);
-                    _deps.fileDelete(driveName, '/', targetVd.fullPath, sessionToken);
+                    await _deps.fileDelete(driveName, '/', targetVd.fullPath, sessionToken);
                   }
                 }
               }
@@ -1161,12 +1172,12 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 if (state.avatar.indexOf(noun) > -1 && !_hasInventoryItem(state.content, noun)) {
                   state.avatar = state.avatar.replace(noun, '');
                 }
-                var slotVd = _findNextDropSlot(state.sector, noun, state.zStr);
+                var slotVd = await _findNextDropSlot(state.sector, noun, state.zStr);
                 if (slotVd.evictPath) {
-                  _deps.fileDelete(driveName, '/', slotVd.evictPath, sessionToken);
+                  await _deps.fileDelete(driveName, '/', slotVd.evictPath, sessionToken);
                 }
                 let ts = 'X' + _deps.futureTimestamp(1);
-                _deps.fileSave(driveName, '/', slotVd.path, '', sessionToken, sessionToken, ts);
+                await _deps.fileSave(driveName, '/', slotVd.path, '', sessionToken, sessionToken, ts);
               }
             }
             output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";
@@ -1183,32 +1194,32 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var GFX_COLS = 8;
             var GFX_ROWS = 12;
 
-            var aWideLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
-            if (!aWideLoad.success) aWideLoad = _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
+            var aWideLoad = await _deps.fileLoad(driveName, '/', 'a/gfxGridWide', 'UNIVAC');
+            if (!aWideLoad.success) aWideLoad = await _deps.fileLoad(driveName, '/', 'a/mapx', 'UNIVAC');
             if (aWideLoad.success && aWideLoad.content) {
               GFX_COLS = parseInt(aWideLoad.content, 10) || GFX_COLS;
             }
 
-            var aTallLoad = _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
-            if (!aTallLoad.success) aTallLoad = _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
+            var aTallLoad = await _deps.fileLoad(driveName, '/', 'a/gfxGridTall', 'UNIVAC');
+            if (!aTallLoad.success) aTallLoad = await _deps.fileLoad(driveName, '/', 'a/mapy', 'UNIVAC');
             if (aTallLoad.success && aTallLoad.content) {
               GFX_ROWS = parseInt(aTallLoad.content, 10) || GFX_ROWS;
             }
 
             var airLock = true;
-            var aAirLockLoad = _deps.fileLoad(driveName, '/', 'a/gfxAirLock', 'UNIVAC');
+            var aAirLockLoad = await _deps.fileLoad(driveName, '/', 'a/gfxAirLock', 'UNIVAC');
             if (aAirLockLoad.success && aAirLockLoad.content) {
               airLock = (aAirLockLoad.content.trim().toLowerCase() === 'true');
             }
 
             var roundWorld = true;
-            var aRoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxRoundWorld', 'UNIVAC');
+            var aRoundLoad = await _deps.fileLoad(driveName, '/', 'a/gfxRoundWorld', 'UNIVAC');
             if (aRoundLoad.success && aRoundLoad.content) {
               roundWorld = (aRoundLoad.content.trim().toLowerCase() === 'true');
             }
 
             var maxMapBounds = 'Hh'; // default from 1984 qandy
-            var aBoundLoad = _deps.fileLoad(driveName, '/', 'a/gfxLowerBound', 'UNIVAC');
+            var aBoundLoad = await _deps.fileLoad(driveName, '/', 'a/gfxLowerBound', 'UNIVAC');
             if (aBoundLoad.success && aBoundLoad.content && aBoundLoad.content.trim().length === 2) {
               maxMapBounds = aBoundLoad.content.trim();
             }
@@ -1276,19 +1287,19 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               }
             }
 
-            var moveModeLoad = _deps.fileLoad(driveName, '/', 'a/univacBootsOn', 'UNIVAC');
+            var moveModeLoad = await _deps.fileLoad(driveName, '/', 'a/univacBootsOn', 'UNIVAC');
             var moveMode = (moveModeLoad.success && moveModeLoad.content) ? moveModeLoad.content.trim() : '';
             var terrainActive = (moveMode.length === 2 && moveMode !== '00');
 
-            var movePoolLoad = _deps.fileLoad(driveName, '/', 'a/univacMoves', 'UNIVAC');
+            var movePoolLoad = await _deps.fileLoad(driveName, '/', 'a/univacMoves', 'UNIVAC');
             var poolReg = (movePoolLoad.success && movePoolLoad.content) ? movePoolLoad.content.trim() : '';
             var poolActive = isPlayerReg(poolReg); // $0-$9 or $a-$z
 
             var localTile = 'Ga';
             if (isEdge) {
-              localTile = getTileAt(currentMap, currentZ);
+              localTile = await getTileAt(currentMap, currentZ);
             } else if (!moveBlocked) {
-              localTile = getTileAt(currentMap, tempZ);
+              localTile = await getTileAt(currentMap, tempZ);
             }
 
             if (terrainActive && !moveBlocked) {
@@ -1331,11 +1342,11 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 nextSector = calculateTargetSector(currentMap, dirChar, maxMapBounds, roundWorld);
               }
 
-              if (nextSector && (cityWorldChar !== null || _isValidExit(driveName, currentMap, nextSector))) {
+              if (nextSector && (cityWorldChar !== null || (await _isValidExit(driveName, currentMap, nextSector)))) {
                 targetMap = nextSector;
 
                 if (cityWorldChar !== null) {
-                  var exitZ = findCityExitZ(nextSector);
+                  var exitZ = await findCityExitZ(nextSector);
                   if (exitZ !== null) {
                     targetZ = decodeZ(exitZ, zBase);
                   } else {
@@ -1360,7 +1371,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
             var sectorChanged = (targetMap !== currentMap);
             if (sectorChanged) {
-              runScrollOff(currentMap);
+              await runScrollOff(currentMap);
             }
 
             var newAvatar = state.avatar;
@@ -1378,7 +1389,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             state.avatar = newAvatar;
 
             if (sectorChanged) {
-              runScrollOn(targetMap);
+              await runScrollOn(targetMap);
             }
           }
           break;
@@ -1395,20 +1406,20 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               ifnot = false;
               break;
             }
-            if (!ifnot && !_isValidExit(driveName, state.sector, targetSector)) {
+            if (!ifnot && !(await _isValidExit(driveName, state.sector, targetSector))) {
               ifnot = false;
               break;
             }
 
-            var bounds     = getGridDimensions();
-            var foundZInfo = findItemZ(targetSector, targetItem, bounds.maxTiles);
+            var bounds     = await getGridDimensions();
+            var foundZInfo = await findItemZ(targetSector, targetItem, bounds.maxTiles);
             var targetZStr = foundZInfo ? foundZInfo.zStr : state.zStr;
             var targetZ    = foundZInfo ? foundZInfo.z    : state.z;
 
             var oldSector = state.sector;
             var sectorChanged = (targetSector !== oldSector);
             if (sectorChanged) {
-              runScrollOff(oldSector);
+              await runScrollOff(oldSector);
             }
 
             state.sector = targetSector;
@@ -1416,7 +1427,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             state.z      = targetZ;
 
             if (sectorChanged) {
-              runScrollOn(targetSector);
+              await runScrollOn(targetSector);
             }
           }
           ifnot = false;
@@ -1434,12 +1445,12 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               ifnot = false;
               break;
             }
-            if (!ifnot && !_isValidExit(driveName, state.sector, targetSector)) {
+            if (!ifnot && !(await _isValidExit(driveName, state.sector, targetSector))) {
               ifnot = false;
               break;
             }
 
-            var bounds     = getGridDimensions();
+            var bounds     = await getGridDimensions();
             var validZInfo = parseValidZ(resolvedZTok, bounds.maxTiles);
             var targetZStr = validZInfo ? validZInfo.zStr : state.zStr;
             var targetZ    = validZInfo ? validZInfo.z    : state.z;
@@ -1447,7 +1458,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var oldSector = state.sector;
             var sectorChanged = (targetSector !== oldSector);
             if (sectorChanged) {
-              runScrollOff(oldSector);
+              await runScrollOff(oldSector);
             }
 
             state.sector = targetSector;
@@ -1455,7 +1466,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             state.z      = targetZ;
 
             if (sectorChanged) {
-              runScrollOn(targetSector);
+              await runScrollOn(targetSector);
             }
           }
           ifnot = false;
@@ -1471,19 +1482,19 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 var targetSector = state.sector.charAt(0) + cityChar;
                 var targetZStr = state.zStr;
 
-                var exitZ = findCityExitZ(targetSector);
+                var exitZ = await findCityExitZ(targetSector);
                 if (exitZ !== null) {
                   targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
                 }
 
                 var sectorChanged = (targetSector !== oldSector);
-                if (sectorChanged) runScrollOff(oldSector);
+                if (sectorChanged) await runScrollOff(oldSector);
 
                 state.sector = targetSector;
                 state.zStr   = targetZStr;
                 state.z      = decodeZ(targetZStr, zBase);
 
-                if (sectorChanged) runScrollOn(targetSector);
+                if (sectorChanged) await runScrollOn(targetSector);
               }
             } else {
               var worldChar = _worldCharFromCity(state.sector.charAt(1));
@@ -1491,19 +1502,19 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 var oldSector = state.sector;
                 var targetSector = state.sector.charAt(0) + worldChar;
                 var targetZStr = state.zStr;
-                var exitZ = findCityExitZ(targetSector);
+                var exitZ = await findCityExitZ(targetSector);
                 if (exitZ !== null) {
                   targetZStr = (zBase === 52) ? exitZ : exitZ.toUpperCase();
                 }
 
                 var sectorChanged = (targetSector !== oldSector);
-                if (sectorChanged) runScrollOff(oldSector);
+                if (sectorChanged) await runScrollOff(oldSector);
 
                 state.sector = targetSector;
                 state.zStr   = targetZStr;
                 state.z      = decodeZ(targetZStr, zBase);
 
-                if (sectorChanged) runScrollOn(targetSector);
+                if (sectorChanged) await runScrollOn(targetSector);
               }
             }
             ifnot = false;
@@ -1517,12 +1528,12 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           if (!switchopen) {
             var activeSectors = {};
 
-            var pListRes = _deps.fileList(driveName, 'p/', null, sessionToken);
+            var pListRes = await _deps.fileList(driveName, 'p/', null, sessionToken);
             if (pListRes && pListRes.success && pListRes.listing) {
               var pFiles = pListRes.listing.trim().split(/\s+/);
               for (var i = 0; i < pFiles.length; i++) {
                 if (!pFiles[i]) continue;
-                var pLoad = _deps.fileLoad(driveName, '/', 'p/' + pFiles[i], 'UNIVAC');
+                var pLoad = await _deps.fileLoad(driveName, '/', 'p/' + pFiles[i], 'UNIVAC');
                 if (pLoad.success && pLoad.content && pLoad.content.length >= 2) {
                   var sec = pLoad.content.substring(0, 2);
                   activeSectors[sec] = true;
@@ -1537,7 +1548,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var myTeam = state.id;
 
             for (var sec in activeSectors) {
-              var secListRes = _deps.fileList(driveName, 'w/' + sec, null, sessionToken);
+              var secListRes = await _deps.fileList(driveName, 'w/' + sec, null, sessionToken);
               if (secListRes && secListRes.success && secListRes.listing) {
                 var wFiles = secListRes.listing.trim().split(/\s+/);
                 var secPlayers = [];
@@ -1576,13 +1587,15 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           column += 4;
 
           if (!switchopen && !ifnot) {
-            var atkLoad = _deps.fileLoad(driveName, '/', 'a/univacTag', 'UNIVAC');
+            var atkLoad = await _deps.fileLoad(driveName, '/', 'a/univacTag', 'UNIVAC');
             var atkSpec = (atkLoad.success && atkLoad.content) ? atkLoad.content.trim() : '';
             if (atkSpec.length === 2 && atkSpec !== '00') {
               var attackVal = getRegValue(atkSpec).toString().padStart(2, '0');
               var myTeamId = state.id;
 
-              var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + state.sector, null, sessionToken) : {success: false, listing: ''};
+              var listRes = typeof _deps.fileList === 'function'
+                ? await _deps.fileList(driveName, 'w/' + state.sector, null, sessionToken)
+                : { success: false, listing: '' };
               if (listRes.success && listRes.listing) {
                 var files = listRes.listing.trim().split(/\s+/);
                 var targetTeamId = null;
@@ -1599,7 +1612,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                   var tagPath = 'w/' + state.sector + '/Xt' + targetId;
                   var tagContent = state.playerid + attackVal;
                   var tsTag = _deps.futureTimestamp(1);
-                  _deps.fileSave(driveName, '/', tagPath, tagContent, sessionToken, sessionToken, 'X' + tsTag);
+                  await _deps.fileSave(driveName, '/', tagPath, tagContent, sessionToken, sessionToken, 'X' + tsTag);
                 }
               }
             }
@@ -1619,7 +1632,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             if (isNaN(targetZ)) targetZ = 0;
             var targetZStr = encodeZ(targetZ, zBase);
 
-            var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + targetSector, null, sessionToken) : {success: false, listing: ''};
+            var listRes = typeof _deps.fileList === 'function'
+              ? await _deps.fileList(driveName, 'w/' + targetSector, null, sessionToken)
+              : { success: false, listing: '' };
             var files = (listRes.success && listRes.listing) ? listRes.listing.trim().split(/\s+/) : [];
             var markerToDelete = null;
 
@@ -1631,15 +1646,15 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             }
 
             if (markerToDelete) {
-              _deps.fileDelete(driveName, '/', 'w/' + targetSector + '/' + markerToDelete, sessionToken);
+              await _deps.fileDelete(driveName, '/', 'w/' + targetSector + '/' + markerToDelete, sessionToken);
             }
 
             var markerFile = 'Xz' + targetZStr + tileCode;
             var tsMarker = _deps.futureTimestamp(1);
-            _deps.fileSave(driveName, '/', 'w/' + targetSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+            await _deps.fileSave(driveName, '/', 'w/' + targetSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
 
             var mPath = 'w/' + targetSector + '/m';
-            var mLoad = _deps.fileLoad(driveName, '/', mPath, 'UNIVAC');
+            var mLoad = await _deps.fileLoad(driveName, '/', mPath, 'UNIVAC');
             var mContent = (mLoad.success && mLoad.content) ? mLoad.content : '';
 
             var charIdx = targetZ * 2;
@@ -1648,7 +1663,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             }
 
             mContent = mContent.substring(0, charIdx) + tileCode + mContent.substring(charIdx + 2);
-            _deps.fileSave(driveName, '/', mPath, mContent, sessionToken, sessionToken);
+            await _deps.fileSave(driveName, '/', mPath, mContent, sessionToken, sessionToken);
             _mapCache[targetSector] = mContent;
           }
           break;
@@ -1686,7 +1701,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       var newFilename = newId + oZ + oData;
                       var newObjFile = 'w/' + oSector + '/' + newFilename;
 
-                      var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
+                      var listRes = typeof _deps.fileList === 'function'
+                        ? await _deps.fileList(driveName, 'w/' + oSector, null, sessionToken)
+                        : { success: false, listing: '' };
                       var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
                       var originalId = oId;
                       var markerToDelete = null;
@@ -1700,20 +1717,20 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       }
 
                       if (markerToDelete) {
-                        _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
+                        await _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
                       }
                       if (originalId !== newId) {
                         var markerFile = 'Vx' + originalId + newId;
                         var tsMarker = _deps.futureTimestamp(1);
-                        _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+                        await _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
                       }
 
                       if (typeof _deps.fileRename === 'function') {
-                        _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
+                        await _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
                       } else {
-                        _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
+                        await _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
                         var tsObj = _deps.futureTimestamp(1);
-                        _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
+                        await _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
                       }
                       activeObjFile = newObjFile;
                     }
@@ -1761,7 +1778,9 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       var newFilename = oId + targetZStr + oData;
                       var newObjFile = 'w/' + oSector + '/' + newFilename;
 
-                      var listRes = typeof _deps.fileList === 'function' ? _deps.fileList(driveName, 'w/' + oSector, null, sessionToken) : {success: false, listing: ''};
+                      var listRes = typeof _deps.fileList === 'function'
+                        ? await _deps.fileList(driveName, 'w/' + oSector, null, sessionToken)
+                        : { success: false, listing: '' };
                       var files = (listRes.success && listRes.listing) ? listRes.listing.split(' ') : [];
                       var originalId = oId;
                       var markerToDelete = null;
@@ -1781,19 +1800,19 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       }
 
                       if (markerToDelete) {
-                        _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
+                        await _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
                       }
 
                       var markerFile = 'Vy' + originalId + targetZStr;
                       var tsMarker = _deps.futureTimestamp(1);
-                      _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
+                      await _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
 
                       if (typeof _deps.fileRename === 'function') {
-                        _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
+                        await _deps.fileRename(driveName, '/', activeObjFile, newObjFile, sessionToken);
                       } else {
-                        _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
+                        await _deps.fileDelete(driveName, '/', activeObjFile, sessionToken);
                         var tsObj = 'X' + _deps.futureTimestamp(1);
-                        _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
+                        await _deps.fileSave(driveName, '/', newObjFile, activeTape, sessionToken, sessionToken, tsObj);
                       }
                       activeObjFile = newObjFile;
                     }
@@ -1862,7 +1881,7 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     }
   }
 
-  runTape(tape, objfile);
+  await runTape(tape, objfile);
 
   // ── 4. Save and Cleanup ───────────────────────────────────────────────────
 
@@ -1885,11 +1904,11 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   }
 
   if (univacRegDirty) {
-    saveconfig(driveName);
+    await saveconfig(driveName);
   }
 
   var newPath = 'w/' + state.sector + '/' + state.id + state.zStr + state.playerid + state.avatar;
-  var saveRes = _deps.fileSave(driveName, '/', newPath, state.content, sessionToken, sessionToken);
+  var saveRes = await _deps.fileSave(driveName, '/', newPath, state.content, sessionToken, sessionToken);
 
   if (!saveRes.success) {
     console.error('UNIVAC: Failed to save to path ' + newPath + ': ' + saveRes.error);
@@ -1899,15 +1918,15 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
   var pName = state.playerid ? state.playerid : state.id;
 
   if (oldPath && oldPath !== newPath) {
-    _deps.fileDelete(driveName, '/', oldPath, sessionToken);
+    await _deps.fileDelete(driveName, '/', oldPath, sessionToken);
 
     if (!originalPlayerId && state.playerid) {
-      _deps.fileDelete(driveName, '/', 'p/' + originalId, sessionToken);
+      await _deps.fileDelete(driveName, '/', 'p/' + originalId, sessionToken);
     }
 
-    _deps.fileSave(driveName, '/', 'p/' + pName, state.sector + state.zStr + state.avatar, sessionToken, sessionToken);
+    await _deps.fileSave(driveName, '/', 'p/' + pName, state.sector + state.zStr + state.avatar, sessionToken, sessionToken);
   } else if (!oldPath && pName) {
-    _deps.fileSave(driveName, '/', 'p/' + pName, state.sector + state.zStr + state.avatar, sessionToken, sessionToken);
+    await _deps.fileSave(driveName, '/', 'p/' + pName, state.sector + state.zStr + state.avatar, sessionToken, sessionToken);
   }
 
   return {
@@ -1920,31 +1939,31 @@ function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     item:     state.id,
     output:   output
   };
-
-   var outMemRegs = {};
-   for (var mr = 0; mr < MEMORY_REG_CHARS.length; mr++) {
-     var mrKey = REG_PREFIX + MEMORY_REG_CHARS.charAt(mr);
-     if (mrKey === '$^') continue;
-     if (Object.prototype.hasOwnProperty.call(register, mrKey) && register[mrKey] && register[mrKey] !== '00') {
-       outMemRegs[mrKey] = register[mrKey];
-     }
-   }
-
 }
 
-function getDriveRegisters(driveName) {
+var _registerLoads = Object.create(null);
+
+async function getDriveRegisters(driveName) {
   var _global = typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this);
   if (!_global.registers) _global.registers = {};
 
   if (!_global.registers[driveName]) {
-    _global.registers[driveName] = {};
-    loadconfig(driveName);
+    if (!_registerLoads[driveName]) {
+      _registerLoads[driveName] = loadconfig(driveName).finally(function () {
+        delete _registerLoads[driveName];
+      });
+    }
+    await _registerLoads[driveName];
   }
   return _global.registers[driveName];
 }
 
-function saveconfig(drive) {
-  const reg = getDriveRegisters(drive);
+async function saveconfig(drive) {
+  var _global = typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this);
+  if (!_global.registers) _global.registers = {};
+  if (!_global.registers[drive]) _global.registers[drive] = {};
+  const reg = _global.registers[drive];
+
   let newconfig = "";
   for (let i = 0; i < UNIVAC_REG_CHARS.length; i++) {
     const key = REG_PREFIX + UNIVAC_REG_CHARS.charAt(i);
@@ -1952,16 +1971,16 @@ function saveconfig(drive) {
       newconfig += key + reg[key];
     }
   }
-  _deps.fileSave(drive, '/', 'a/univacRegisters', newconfig, 'UNIVAC', 'UNIVAC');
+  await _deps.fileSave(drive, '/', 'a/univacRegisters', newconfig, 'UNIVAC', 'UNIVAC');
 }
 
-function loadconfig(drive) {
+async function loadconfig(drive) {
   var _global = typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this);
   if (!_global.registers) _global.registers = {};
   if (!_global.registers[drive]) _global.registers[drive] = {};
   const reg = _global.registers[drive];
 
-  const configfile = _deps.fileLoad(drive, '/', 'a/univacRegisters', 'UNIVAC');
+  const configfile = await _deps.fileLoad(drive, '/', 'a/univacRegisters', 'UNIVAC');
   if (!configfile || !configfile.success || typeof configfile.content !== 'string') return;
 
   for (let i = 0; i < UNIVAC_REG_CHARS.length; i++) {
@@ -1992,8 +2011,8 @@ function _incrementTwoCharCode(code) {
   return 'Aa';
 }
 
-function tickOdometer(driveName) {
-  var odoLoad = _deps.fileLoad(driveName, '/', 'a/gfxOdometer', 'UNIVAC');
+async function tickOdometer(driveName) {
+  var odoLoad = await _deps.fileLoad(driveName, '/', 'a/gfxOdometer', 'UNIVAC');
   var raw = (odoLoad && odoLoad.success && odoLoad.content) ? odoLoad.content.trim() : 'AaAa';
   if (raw.length < 4) raw = 'AaAa';
 
@@ -2006,7 +2025,7 @@ function tickOdometer(driveName) {
 
   var attempts = 0;
   var maxAttempts = 676 * 676;
-  while (_deps.fileLoad(driveName, '/', 'p/' + high + low, 'UNIVAC').success && attempts < maxAttempts) {
+  while ((await _deps.fileLoad(driveName, '/', 'p/' + high + low, 'UNIVAC')).success && attempts < maxAttempts) {
     if (low === 'Zz') {
       low = 'Aa';
       high = _incrementTwoCharCode(high);
@@ -2027,7 +2046,7 @@ function tickOdometer(driveName) {
   } else {
     nextLow = _incrementTwoCharCode(nextLow);
   }
-  _deps.fileSave(driveName, '/', 'a/gfxOdometer', nextHigh + nextLow, 'UNIVAC', 'UNIVAC');
+  await _deps.fileSave(driveName, '/', 'a/gfxOdometer', nextHigh + nextLow, 'UNIVAC', 'UNIVAC');
 
   return assignedId;
 }

@@ -3,15 +3,26 @@
 //
 // ──── Qandyland DOS – Storage & Mount Layer ──────────────────────────────────
 //
-// RAM and ROM mount table, clean drive names, quotas, read-only images,
-// JSON archive import/export, and synchronous file/dir operations for UNIVAC
-// and plugboard().
+// RAM, ROM, and Upstash mount table, clean drive names, quotas, read-only
+// images, JSON archive import/export, and async file/dir operations for
+// UNIVAC, plugboard(), and the server CLI.
 //
 
 var fs    = require('fs');
 var path  = require('path');
 var http  = require('http');
 var https = require('https');
+
+var _upstash = null;
+function getUpstashDriver() {
+  if (_upstash) return _upstash;
+  try {
+    _upstash = require('./qandyland-upstash.js');
+    return _upstash;
+  } catch (e) {
+    throw new Error('upstash driver (qandyland-upstash.js) is not available: ' + e.message);
+  }
+}
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -199,12 +210,7 @@ function isHidden(name) {
 }
 
 function resolveName(cwd, name) {
-  var base = (cwd || '/').replace(/^\//, '').replace(/\/$/, '');
-  var n = normName(name);
-  if (n.indexOf('/') >= 0) {
-    return n.replace(/^\//, '');
-  }
-  return base ? (base + '/' + n) : n;
+  return normalizePath(normName(name), cwd);
 }
 
 function normalizePath(p, base) {
@@ -251,7 +257,7 @@ function matchPattern(name, pattern) {
   }
 }
 
-// ── Expiration / Garbage Collection ───────────────────────────────────────────
+// ── Expiration / Garbage Collection (RAM/ROM) ─────────────────────────────────
 
 function isExpiredTimestamp(ts, now) {
   if (!ts || ts.charAt(0) !== 'X') return false;
@@ -260,7 +266,7 @@ function isExpiredTimestamp(ts, now) {
 
 function _expireEntry(driveName, canonical, existing) {
   var drive = drives[driveName];
-  if (!drive) return;
+  if (!drive || drive.type === 'upstash') return;
   _storageDelete(drive.storage, canonical);
   drive.manifestMap.delete(canonical);
   if (canonical.charAt(0) !== '<' && existing) {
@@ -276,7 +282,7 @@ function sweepExpired(driveName) {
   for (var i = 0; i < targetNames.length; i++) {
     var dn = targetNames[i];
     var drive = drives[dn];
-    if (!drive || !drive.manifestMap) continue;
+    if (!drive || drive.type === 'upstash' || !drive.manifestMap) continue;
     var expired = [];
     drive.manifestMap.forEach(function (e, key) {
       if (isExpiredTimestamp(e.timestamp, now)) {
@@ -326,7 +332,7 @@ function _debounceSaveManifestToStorage(driveName) {
 
 function _serializeManifestMapToStorage(driveName) {
   var drive = drives[driveName];
-  if (!drive || !drive.manifestMap) return;
+  if (!drive || drive.type === 'upstash' || !drive.manifestMap) return;
 
   var ts = timestamp();
   var lines = [];
@@ -364,7 +370,7 @@ function _readManifest(driveName) {
 
 function _saveManifest(driveName, entries) {
   var drive = drives[driveName];
-  if (!drive) return;
+  if (!drive || drive.type === 'upstash') return;
 
   drive.manifestMap.clear();
   var currentTotalSize = 0;
@@ -399,10 +405,19 @@ function _findEntry(manifest, userInput) {
   return null;
 }
 
-function findEntry(driveName, pathOrName) {
+async function findEntry(driveName, pathOrName) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return null;
+
+  if (drive.type === 'upstash') {
+    var ex = await fileExists(resolved, '/', pathOrName);
+    if (!ex.exists) return null;
+    var loaded = await fileLoad(resolved, '/', ex.path, 'system');
+    var sz = loaded.success ? utf8len(loaded.content) : 0;
+    return { name: ex.path, size: sz, timestamp: '', owner: 'upstash', session: 'upstash' };
+  }
+
   var entry = drive.manifestMap.get(pathOrName) || null;
   if (!entry) entry = _findEntry(_readManifest(resolved), pathOrName);
   if (entry && isExpiredTimestamp(entry.timestamp)) {
@@ -415,6 +430,9 @@ function findEntry(driveName, pathOrName) {
 // ── Drive Stats & Debug Info ──────────────────────────────────────────────────
 
 function calculateDriveStats(drive) {
+  if (drive.type === 'upstash') {
+    return { fileCount: drive.fileCount || 0, totalSize: drive.totalSize || 0 };
+  }
   if (typeof drive.fileCount === 'number' && typeof drive.totalSize === 'number') {
     return { fileCount: drive.fileCount, totalSize: drive.totalSize };
   }
@@ -430,10 +448,15 @@ function calculateDriveStats(drive) {
   return { fileCount: fileCount, totalSize: totalSize };
 }
 
-function getDriveDebugInfo(driveName) {
+async function getDriveDebugInfo(driveName) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return null;
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().getDebugInfo(drive, dosHelpers);
+  }
+
   var stats = calculateDriveStats(drive);
   var dirTokens = [];
   var fileEntries = [];
@@ -511,11 +534,12 @@ async function loadArchiveText(spec, options) {
 // ── Mount Table & Drive Lifecycle ─────────────────────────────────────────────
 
 var MOUNT_TYPES = {
-  ram: 'ram',
-  rom: 'rom',
-  idb: 'idb', indexdb: 'idb', indexeddb: 'idb',
-  ls: 'ls', localstorage: 'ls',
-  host: 'host'
+  ram:     'ram',
+  rom:     'rom',
+  upstash: 'upstash',
+  idb:     'idb', indexdb: 'idb', indexeddb: 'idb',
+  ls:      'ls', localstorage: 'ls',
+  host:    'host'
 };
 
 function mountType(text) {
@@ -534,23 +558,26 @@ function driveCreate(driveName, session, options) {
 
   var ts = timestamp();
   drives[name] = {
-    name:        name,
-    type:        options.type || 'ram',
-    source:      options.source || (options.type === 'ram' ? 'ram:' : name),
-    readOnly:    !!options.readOnly,
-    quota:       options.quota || DEFAULT_QUOTA,
-    mounted:     new Date().toISOString(),
-    storage:     new Map(),
-    manifestMap: new Map(),
-    owner:       session || 'console',
-    created:     ts,
-    fileCount:   0,
-    totalSize:   0
+    name:             name,
+    type:             options.type || 'ram',
+    upstashNamespace: options.upstashNamespace || null,
+    source:           options.source || (options.type === 'ram' ? 'ram:' : name),
+    readOnly:         !!options.readOnly,
+    quota:            options.quota || DEFAULT_QUOTA,
+    mounted:          new Date().toISOString(),
+    storage:          new Map(),
+    manifestMap:      new Map(),
+    owner:            session || 'console',
+    created:          ts,
+    fileCount:        0,
+    totalSize:        0
   };
 
   mountOrder.push(name);
   if (!currentName) currentName = name;
-  _saveManifest(name, []);
+  if (drives[name].type !== 'upstash') {
+    _saveManifest(name, []);
+  }
   return { success: true, result: 'drive created' };
 }
 
@@ -579,13 +606,13 @@ function driveDelete(driveName) {
 async function mount(source, name, options) {
   if (name && typeof name === 'object') { options = name; name = null; }
   options = options || {};
-  name = name ? String(name).trim() : '';
+  name = name ? String(name).trim().replace(/:$/, '') : '';
   source = String(source == null ? '' : source).trim();
   if (!source) throw new Error('mount source required');
 
   var kind = null;
   var rest = source;
-  var scheme = /^(ram|rom|idb|ls|host):([\s\S]*)$/i.exec(source);
+  var scheme = /^(ram|rom|upstash|idb|ls|host):([\s\S]*)$/i.exec(source);
   if (scheme) {
     kind = mountType(scheme[1]);
     rest = scheme[2].trim();
@@ -593,7 +620,7 @@ async function mount(source, name, options) {
 
   if (options.type != null && String(options.type).trim() !== '') {
     var wanted = mountType(options.type);
-    if (!wanted) throw new Error('unknown mount type: ' + options.type + ' (use ram or rom)');
+    if (!wanted) throw new Error('unknown mount type: ' + options.type + ' (use ram, rom, or upstash)');
     if (kind && kind !== wanted) {
       throw new Error('source says "' + kind + ':" but the mount type is "' + wanted + '"');
     }
@@ -605,12 +632,40 @@ async function mount(source, name, options) {
     if (sLower.endsWith('.gfx') || sLower.endsWith('.json') || rest.charAt(0) === '{' || /^https?:\/\//i.test(rest)) {
       kind = 'ram';
     } else {
-      throw new Error('mount type required: ram or rom (' + source + ')');
+      throw new Error('mount type required: ram, rom, or upstash (' + source + ')');
     }
   }
 
   if (kind === 'idb' || kind === 'ls' || kind === 'host') {
-    throw new Error('mount type "' + kind + '" is not supported on server (use ram or rom)');
+    throw new Error('mount type "' + kind + '" is not supported on server (use ram, rom, or upstash)');
+  }
+
+  if (kind === 'upstash') {
+    var upstash = getUpstashDriver();
+    if (!upstash.isConfigured()) {
+      throw new Error('Upstash is not configured (.env missing UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)');
+    }
+    var ns = rest.replace(/^\/+|\/+$/g, '').replace(/:$/, '') || name;
+    if (!ns || !DRIVE_RE.test(ns) || RESERVED_NAMES.indexOf(ns.toLowerCase()) >= 0) {
+      throw new Error('invalid upstash namespace: ' + (ns || '(empty)'));
+    }
+    var upDriveName = name || ns.replace(/\.(json|gfx)$/i, '');
+    if (!upDriveName || !DRIVE_RE.test(upDriveName) || RESERVED_NAMES.indexOf(upDriveName.toLowerCase()) >= 0) {
+      throw new Error('invalid drive name: ' + (upDriveName || '(empty)'));
+    }
+    if (drives[upDriveName]) {
+      throw new Error('drive name already in use: ' + upDriveName);
+    }
+
+    var upCreated = driveCreate(upDriveName, 'system', {
+      type: 'upstash',
+      upstashNamespace: ns,
+      source: 'upstash:' + ns,
+      readOnly: !!options.readOnly,
+      quota: options.quota || DEFAULT_QUOTA
+    });
+    if (!upCreated.success) throw new Error(upCreated.error);
+    return upDriveName;
   }
 
   var driveName = name || sourceName(rest) || (kind === 'ram' ? 'ram' : '');
@@ -643,7 +698,7 @@ async function mount(source, name, options) {
       if (rawText.trim().charAt(0) !== '{') {
         throw new Error('invalid archive format in ' + rest + ': JSON required');
       }
-      var impRes = importDriveData(driveName, rawText, 'system', { mode: 'replace' });
+      var impRes = await importDriveData(driveName, rawText, 'system', { mode: 'replace' });
       if (!impRes.success) throw new Error(impRes.error);
     } else if (kind === 'rom') {
       throw new Error('rom source required (URL, .gfx or .json file)');
@@ -683,13 +738,13 @@ function mounts() {
       cwd: getDriveCwd(d.name),
       used: stats.totalSize,
       count: stats.fileCount,
-      quota: d.quota || DEFAULT_QUOTA
+      quota: d.type === 'upstash' ? 0 : (d.quota || DEFAULT_QUOTA)
     });
   }
   return rows;
 }
 
-function formatDrive(name) {
+async function formatDrive(name) {
   var resolved = resolveDriveName(name);
   if (!resolved || !drives[resolved]) {
     throw new Error('drive not mounted: ' + name);
@@ -697,6 +752,10 @@ function formatDrive(name) {
   var drive = drives[resolved];
   if (drive.readOnly) {
     throw new Error('drive is read-only: ' + resolved);
+  }
+  if (drive.type === 'upstash') {
+    _driveCwds[resolved] = '/';
+    return await getUpstashDriver().formatDrive(drive);
   }
   var erased = drive.manifestMap.size;
   drive.storage.clear();
@@ -710,11 +769,16 @@ function formatDrive(name) {
 
 // ── File Operations ───────────────────────────────────────────────────────────
 
-function fileSave(driveName, cwd, name, content, session, owner, customTs) {
+async function fileSave(driveName, cwd, name, content, session, owner, customTs, options) {
+  options = options || {};
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted here' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileSave(drive, cwd, name, content, session, owner, customTs, dosHelpers, options);
+  }
 
   var fname = normName(name);
   if (!fname) return { success: false, error: 'invalid filename' };
@@ -722,7 +786,18 @@ function fileSave(driveName, cwd, name, content, session, owner, customTs) {
   if (!fv.ok) return { success: false, error: fv.reason };
 
   var canonical = resolveName(cwd, fname);
+  if (!canonical) return { success: false, error: 'invalid filename' };
   var existing = drive.manifestMap.get(canonical);
+
+
+  if (existing && isExpiredTimestamp(existing.timestamp)) {
+    _expireEntry(resolved, canonical, existing);
+    existing = null;
+  }
+
+  if (options.createOnly && existing) {
+    return { success: false, exists: true, error: 'file already exists' };
+  }
 
   if (existing && isWriteProtected(existing.name)) {
     return { success: false, error: 'file is write-protected' };
@@ -758,14 +833,19 @@ function fileSave(driveName, cwd, name, content, session, owner, customTs) {
   return { success: true, result: true };
 }
 
-function fileLoad(driveName, cwd, name, session) {
+async function fileLoad(driveName, cwd, name, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
 
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileLoad(drive, cwd, name, session, dosHelpers);
+  }
+
   var fname = normName(name);
   if (!fname) return { success: false, error: 'invalid filename' };
   var canonical = resolveName(cwd, fname);
+  if (!canonical) return { success: false, error: 'invalid filename' };
 
   var existing = drive.manifestMap.get(canonical);
   if (!existing) return { success: false, error: 'file not found' };
@@ -781,26 +861,31 @@ function fileLoad(driveName, cwd, name, session) {
   return { success: true, content: content };
 }
 
-function fileAppendJSON(driveName, cwd, name, element, session, owner) {
-  var existing = fileLoad(driveName, cwd, name, session);
+async function fileAppendJSON(driveName, cwd, name, element, session, owner) {
+  var existing = await fileLoad(driveName, cwd, name, session);
   var arr = [];
   if (existing.success) {
     try { arr = JSON.parse(existing.content); } catch (e) { arr = []; }
     if (!Array.isArray(arr)) arr = [];
   }
   arr.push(element);
-  return fileSave(driveName, cwd, name, JSON.stringify(arr), session, owner);
+  return await fileSave(driveName, cwd, name, JSON.stringify(arr), session, owner);
 }
 
-function fileDelete(driveName, cwd, name, session) {
+async function fileDelete(driveName, cwd, name, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileDelete(drive, cwd, name, session, dosHelpers);
+  }
+
   var fname = normName(name);
   if (!fname) return { success: false, error: 'invalid filename' };
   var canonical = resolveName(cwd, fname);
+  if (!canonical) return { success: false, error: 'invalid filename' };
 
   var existing = drive.manifestMap.get(canonical);
   if (!existing) return { success: false, error: 'file not found' };
@@ -818,11 +903,15 @@ function fileDelete(driveName, cwd, name, session) {
   return { success: true, result: 'deleted' };
 }
 
-function fileRename(driveName, cwd, name, dest, session) {
+async function fileRename(driveName, cwd, name, dest, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileRename(drive, cwd, name, dest, session, dosHelpers);
+  }
 
   var fname = normName(name);
   var dname = normName(dest);
@@ -943,15 +1032,20 @@ function fileRename(driveName, cwd, name, dest, session) {
   return { success: true, result: 'renamed' };
 }
 
-function fileExists(driveName, cwd, name) {
+async function fileExists(driveName, cwd, name) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: true, exists: false };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileExists(drive, cwd, name, dosHelpers);
+  }
 
   var fname = normName(name);
   if (!fname) return { success: true, exists: false };
 
   var canonical = resolveName(cwd, fname);
+  if (!canonical) return { success: false, error: 'invalid filename' };
   var existing = drive.manifestMap.get(canonical);
   if (!existing) return { success: true, exists: false, path: canonical };
 
@@ -963,10 +1057,14 @@ function fileExists(driveName, cwd, name) {
   return { success: true, exists: true, path: canonical };
 }
 
-function fileSearch(driveName, pattern) {
+async function fileSearch(driveName, pattern) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not found', results: [] };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileSearch(drive, pattern, dosHelpers);
+  }
 
   var results = [];
   var now = timestamp();
@@ -994,10 +1092,14 @@ function fileSearch(driveName, pattern) {
   return { success: true, results: results };
 }
 
-function fileList(driveName, cwd, pattern, session) {
+async function fileList(driveName, cwd, pattern, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().fileList(drive, cwd, pattern, session, dosHelpers);
+  }
 
   var dir = (cwd || '/').replace(/^\//, '').replace(/\/$/, '');
   var names = [];
@@ -1030,19 +1132,26 @@ function fileList(driveName, cwd, pattern, session) {
 
 // ── Directory Operations ──────────────────────────────────────────────────────
 
-function dirExists(driveName, dirPath) {
+async function dirExists(driveName, dirPath) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive || !dirPath) return false;
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().dirExists(drive, dirPath);
+  }
   var clean = String(dirPath).replace(/^\/+|\/+$/g, '');
   return drive.storage.has('<' + clean + '>');
 }
 
-function dirMake(driveName, cwd, name, session) {
+async function dirMake(driveName, cwd, name, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().dirMake(drive, cwd, name, session, dosHelpers);
+  }
 
   var dirName = normName(name);
   if (!dirName) return { success: false, error: 'invalid directory name' };
@@ -1077,10 +1186,14 @@ function dirMake(driveName, cwd, name, session) {
   return { success: true, result: 'done' };
 }
 
-function dirChange(driveName, cwd, name, session) {
+async function dirChange(driveName, cwd, name, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().dirChange(drive, cwd, name, session, dosHelpers);
+  }
 
   var dirName = normName(name);
 
@@ -1111,11 +1224,15 @@ function dirChange(driveName, cwd, name, session) {
   return { success: true, cwd: newCwdPath, result: resolved + ':' + newCwdPath };
 }
 
-function dirRemove(driveName, cwd, name, session) {
+async function dirRemove(driveName, cwd, name, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().dirRemove(drive, cwd, name, session, dosHelpers);
+  }
 
   var dirName = normName(name);
   if (!dirName) return { success: false, error: 'invalid directory name' };
@@ -1157,10 +1274,14 @@ function dirRemove(driveName, cwd, name, session) {
   return { success: true, result: 'done' };
 }
 
-function dirList(driveName, cwd, pattern, switches, session) {
+async function dirList(driveName, cwd, pattern, switches, session) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().dirList(drive, cwd, pattern, switches, session, dosHelpers);
+  }
 
   var showHidden = (switches || '').indexOf('a') >= 0;
   var dir = (cwd || '/').replace(/^\//, '').replace(/\/$/, '');
@@ -1219,10 +1340,14 @@ function dirList(driveName, cwd, pattern, switches, session) {
   return { success: true, listing: lines.join('') };
 }
 
-function getDirEntries(driveName, dirPath) {
+async function getDirEntries(driveName, dirPath, opts) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) throw new Error('drive not found: ' + driveName);
+
+  if (drive.type === 'upstash') {
+    return await getUpstashDriver().getDirEntries(drive, dirPath, dosHelpers, opts);
+  }
 
   if (dirPath) {
     if (drive.storage.has(dirPath) && !drive.storage.has('<' + dirPath + '>')) {
@@ -1269,7 +1394,19 @@ function getDirEntries(driveName, dirPath) {
   return { subdirs: subdirs, files: files };
 }
 
-function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, options) {
+async function _collectTree(driveName, dirPath, dirsOut, filesOut) {
+  var entries = await getDirEntries(driveName, dirPath, { includeSizes: false });
+  for (var i = 0; i < entries.files.length; i++) {
+    filesOut.push(entries.files[i]);
+  }
+  for (var j = 0; j < entries.subdirs.length; j++) {
+    var sub = dirPath ? (dirPath + '/' + entries.subdirs[j]) : entries.subdirs[j];
+    dirsOut.push(sub);
+    await _collectTree(driveName, sub, dirsOut, filesOut);
+  }
+}
+
+async function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, options) {
   options = options || {};
   var sResolved = resolveDriveName(srcDriveName);
   var dResolved = resolveDriveName(dstDriveName);
@@ -1283,23 +1420,23 @@ function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, option
   sweepExpired(sResolved);
   sweepExpired(dResolved);
 
-  var isDir = srcDrive.storage.has('<' + srcPath + '>');
-  var srcEntry = isDir ? null : srcDrive.manifestMap.get(srcPath);
-  if (!isDir && !srcEntry) throw new Error('file not found: ' + (srcLabel || srcPath));
+  var isDir = await dirExists(sResolved, srcPath);
+  var srcFileCheck = isDir ? { exists: false } : await fileExists(sResolved, '/', srcPath);
+  if (!isDir && !srcFileCheck.exists) throw new Error('file not found: ' + (srcLabel || srcPath));
 
   var to = dstPath;
   if (!to) {
     to = rawBaseName(srcPath);
-  } else if (dstDrive.storage.has('<' + to + '>')) {
+  } else if (await dirExists(dResolved, to)) {
     to = to + '/' + rawBaseName(srcPath);
-  } else if (dstDrive.manifestMap.has(to)) {
+  } else if ((await fileExists(dResolved, '/', to)).exists) {
     throw new Error('destination already exists: ' + to);
   }
 
   var parentSlash = to.lastIndexOf('/');
   if (parentSlash > 0) {
     var parentDir = to.substring(0, parentSlash);
-    if (!dstDrive.storage.has('<' + parentDir + '>')) {
+    if (!(await dirExists(dResolved, parentDir))) {
       throw new Error('parent directory not found: ' + parentDir);
     }
   }
@@ -1308,9 +1445,9 @@ function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, option
     if (sResolved === dResolved && to === srcPath) {
       throw new Error('cannot copy a file onto itself');
     }
-    var loaded = fileLoad(sResolved, '/', srcPath, 'console');
+    var loaded = await fileLoad(sResolved, '/', srcPath, 'console');
     if (!loaded.success) throw new Error(loaded.error);
-    var saved = fileSave(dResolved, '/', to, loaded.content, 'console', 'console');
+    var saved = await fileSave(dResolved, '/', to, loaded.content, 'console', 'console');
     if (!saved.success) throw new Error(saved.error);
     return dResolved + ':/' + to;
   }
@@ -1319,20 +1456,9 @@ function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, option
     throw new Error('cannot copy a directory into itself');
   }
 
-  var prefix = srcPath + '/';
   var copyDirs = [srcPath];
   var copyFiles = [];
-
-  srcDrive.storage.forEach(function (val, k) {
-    if (k.charAt(0) !== '<') return;
-    var inner = k.substring(1, k.length - 1);
-    if (inner.indexOf(prefix) === 0) copyDirs.push(inner);
-  });
-
-  srcDrive.manifestMap.forEach(function (e) {
-    if (!e || !e.name || e.name === MANIFEST_KEY || e.name.charAt(0) === '<') return;
-    if (e.name.indexOf(prefix) === 0) copyFiles.push(e);
-  });
+  await _collectTree(sResolved, srcPath, copyDirs, copyFiles);
 
   copyDirs.sort(function (a, b) {
     var da = a.split('/').length, db = b.split('/').length;
@@ -1341,27 +1467,27 @@ function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, option
 
   for (var di = 0; di < copyDirs.length; di++) {
     var targetDir = to + copyDirs[di].substring(srcPath.length);
-    if (dstDrive.storage.has('<' + targetDir + '>') || dstDrive.manifestMap.has(targetDir)) {
+    if ((await dirExists(dResolved, targetDir)) || (await fileExists(dResolved, '/', targetDir)).exists) {
       throw new Error('destination already exists: ' + targetDir);
     }
   }
   for (var fi = 0; fi < copyFiles.length; fi++) {
     var targetFile = to + copyFiles[fi].name.substring(srcPath.length);
-    if (dstDrive.manifestMap.has(targetFile) || dstDrive.storage.has('<' + targetFile + '>')) {
+    if ((await fileExists(dResolved, '/', targetFile)).exists || (await dirExists(dResolved, targetFile))) {
       throw new Error('destination already exists: ' + targetFile);
     }
   }
 
   for (var dj = 0; dj < copyDirs.length; dj++) {
-    var mk = dirMake(dResolved, '/', to + copyDirs[dj].substring(srcPath.length), 'console');
+    var mk = await dirMake(dResolved, '/', to + copyDirs[dj].substring(srcPath.length), 'console');
     if (!mk.success) throw new Error(mk.error);
   }
   for (var fj = 0; fj < copyFiles.length; fj++) {
     var srcF = copyFiles[fj];
-    var fLoad = fileLoad(sResolved, '/', srcF.name, 'console');
+    var fLoad = await fileLoad(sResolved, '/', srcF.name, 'console');
     if (!fLoad.success) throw new Error(fLoad.error);
     var destName = to + srcF.name.substring(srcPath.length);
-    var fSave = fileSave(dResolved, '/', destName, fLoad.content, 'console', 'console');
+    var fSave = await fileSave(dResolved, '/', destName, fLoad.content, 'console', 'console');
     if (!fSave.success) throw new Error(fSave.error);
   }
 
@@ -1370,42 +1496,49 @@ function copyPath(srcDriveName, srcPath, dstDriveName, dstPath, srcLabel, option
 
 // ── JSON Archive Export / Import ──────────────────────────────────────────────
 
-function exportDrive(driveName, outputFile) {
+async function exportDrive(driveName, outputFile) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not found' };
 
-  var entries = [];
-  drive.manifestMap.forEach(function (e, key) {
-    if (key === MANIFEST_KEY) return;
+  var json;
+  if (drive.type === 'upstash') {
+    var upExp = await getUpstashDriver().exportDrive(drive, dosHelpers);
+    if (!upExp.success) return upExp;
+    json = upExp.json;
+  } else {
+    var entries = [];
+    drive.manifestMap.forEach(function (e, key) {
+      if (key === MANIFEST_KEY) return;
 
-    var isDir = key.charAt(0) === '<';
-    var pathName = isDir ? key.substring(1, key.length - 1) : key;
-    var content = isDir ? '' : (_storageGet(drive.storage, key) || '');
+      var isDir = key.charAt(0) === '<';
+      var pathName = isDir ? key.substring(1, key.length - 1) : key;
+      var content = isDir ? '' : (_storageGet(drive.storage, key) || '');
 
-    entries.push({
-      name: pathName,
-      type: isDir ? 'directory' : 'file',
-      content: content,
-      size: e.size,
-      timestamp: e.timestamp,
-      owner: e.owner,
-      session: e.session,
-      readOnly: pathName.endsWith('!')
+      entries.push({
+        name: pathName,
+        type: isDir ? 'directory' : 'file',
+        content: content,
+        size: e.size,
+        timestamp: e.timestamp,
+        owner: e.owner,
+        session: e.session,
+        readOnly: pathName.endsWith('!')
+      });
     });
-  });
 
-  entries.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    entries.sort(function (a, b) { return a.name < b.name ? -1 : 1; });
 
-  var archive = {
-    format: ARCHIVE_FORMAT,
-    version: ARCHIVE_VERSION,
-    drive: resolved,
-    created: new Date().toISOString(),
-    entries: entries
-  };
+    var archive = {
+      format: ARCHIVE_FORMAT,
+      version: ARCHIVE_VERSION,
+      drive: resolved,
+      created: new Date().toISOString(),
+      entries: entries
+    };
 
-  var json = JSON.stringify(archive, null, 2);
+    json = JSON.stringify(archive, null, 2);
+  }
 
   if (outputFile) {
     try {
@@ -1419,7 +1552,7 @@ function exportDrive(driveName, outputFile) {
   return { success: true, json: json };
 }
 
-function importDriveData(driveName, rawText, session, options) {
+async function importDriveData(driveName, rawText, session, options) {
   options = options || {};
   var replace = options.mode !== 'merge';
 
@@ -1498,6 +1631,17 @@ function importDriveData(driveName, rawText, session, options) {
     return da !== db ? da - db : (a < b ? -1 : 1);
   });
 
+  if (drive.type === 'upstash') {
+    var upImp = await getUpstashDriver().importDriveData(drive, dirs, files, session, replace, dosHelpers);
+    if (replace && upImp.success) {
+      var upCwd = getDriveCwd(resolved).replace(/^\/+|\/+$/g, '');
+      if (upCwd && !(await dirExists(resolved, upCwd))) {
+        setDriveCwd(resolved, '/');
+      }
+    }
+    return upImp;
+  }
+
   if (replace) {
     drive.storage.clear();
     drive.manifestMap.clear();
@@ -1510,7 +1654,7 @@ function importDriveData(driveName, rawText, session, options) {
   var errors = 0;
 
   for (var di = 0; di < dirs.length; di++) {
-    var dRes = dirMake(resolved, '/', dirs[di], session || 'console');
+    var dRes = await dirMake(resolved, '/', dirs[di], session || 'console');
     if (!dRes.success && dRes.error !== 'directory already exists') {
       console.warn('  Import warning for <' + dirs[di] + '>: ' + dRes.error);
       errors++;
@@ -1521,7 +1665,7 @@ function importDriveData(driveName, rawText, session, options) {
 
   for (var fi = 0; fi < files.length; fi++) {
     var f = files[fi];
-    var res = fileSave(resolved, '/', f.name, f.content, f.session, f.owner, f.timestamp);
+    var res = await fileSave(resolved, '/', f.name, f.content, f.session, f.owner, f.timestamp);
     if (!res.success) {
       console.warn('  Import warning for ' + f.name + ': ' + res.error);
       errors++;
@@ -1544,7 +1688,7 @@ function importDriveData(driveName, rawText, session, options) {
   };
 }
 
-function importDrive(driveName, inputFileOrText, session, options) {
+async function importDrive(driveName, inputFileOrText, session, options) {
   var raw = String(inputFileOrText == null ? '' : inputFileOrText).trim();
   if (raw.charAt(0) !== '{') {
     try {
@@ -1553,8 +1697,24 @@ function importDrive(driveName, inputFileOrText, session, options) {
       return { success: false, error: 'Cannot read file: ' + err.message };
     }
   }
-  return importDriveData(driveName, raw, session, options);
+  return await importDriveData(driveName, raw, session, options);
 }
+
+var dosHelpers = {
+  timestamp: timestamp,
+  utf8len: utf8len,
+  formatBytes: formatBytes,
+  normName: normName,
+  rawBaseName: rawBaseName,
+  baseName: baseName,
+  validateName: validateName,
+  isWriteProtected: isWriteProtected,
+  isHidden: isHidden,
+  resolveName: resolveName,
+  matchPattern: matchPattern,
+  getDriveCwd: getDriveCwd,
+  setDriveCwd: setDriveCwd
+};
 
 // ── Exports ───────────────────────────────────────────────────────────────────
 
