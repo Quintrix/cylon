@@ -939,11 +939,18 @@ async function showDriveMenu() {
     if (!dos || !window.parent || !window.parent.CylonPopManager) return;
 
     const mounts = await dos.mounts();
-    const gfxDrives = mounts.filter(m => {
+    const gfxDrives = [];
+    for (const m of mounts) {
         const src = (m.source || '').toLowerCase();
         const name = (m.name || '').toLowerCase();
-        return src.endsWith('.gfx') || name.endsWith('.gfx') || name === 'desktop';
-    });
+        if (m.type === 'idb' || name === 'cylon') continue;
+
+        let isGfx = src.endsWith('.gfx') || name.endsWith('.gfx') || name === 'desktop';
+        if (!isGfx) {
+            try { isGfx = await dos.exists(m.name + ':/w'); } catch (e) {}
+        }
+        if (isGfx) gfxDrives.push(m);
+    }
 
     const items = [];
     if (gfxDrives.length === 0) {

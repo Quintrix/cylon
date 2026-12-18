@@ -183,6 +183,16 @@ function decodeMathValue(str) {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
+async function isPersistentLoginDrive(drive) {
+  if (!drive) return false;
+  var tickLoad = await DOS.fileLoad(drive, '/', 'a/gfxTickRate', 'system');
+  if (!tickLoad.success || tickLoad.content == null) return true; // missing
+  var raw = String(tickLoad.content).trim().toLowerCase();
+  if (!raw || raw === '0' || raw === 'false' || raw === 'off' || raw === 'no') return true;
+  var ms = parseInt(raw, 10);
+  return isNaN(ms) || ms <= 0;
+}
+
 function _parseItemPath(itemfile, zBase) {
   if (!itemfile) return null;
 

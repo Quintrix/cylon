@@ -22,6 +22,42 @@
     <meta name="theme-color" content="#000000">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <script>
+        window._qandyBootErrors = [];
+        window._qandyTerminalReady = false;
+
+        window._reportQandyError = function(msg) {
+            if (window._qandyTerminalReady && typeof printDOS === 'function') {
+                printDOS('[.3]' + msg + '[.]\n');
+            } else {
+                window._qandyBootErrors.push(msg);
+            }
+        };
+
+        window.addEventListener('error', function(e) {
+            if (e && e.target && e.target.tagName === 'SCRIPT') {
+                var src = (e.target.getAttribute('src') || e.target.src || 'unknown script');
+                window._reportQandyError('Script Load Error: failed to load ' + src);
+                return;
+            }
+            var loc = (e && e.filename) ? (' (' + e.filename.split('/').pop() + ':' + e.lineno + ')') : '';
+            window._reportQandyError('JS Error: ' + ((e && e.message) || 'Unknown script error') + loc);
+        }, true);
+
+        window.addEventListener('unhandledrejection', function(e) {
+            var reason = e ? e.reason : null;
+            var msg = (reason && reason.message) ? reason.message : String(reason || 'Unhandled promise rejection');
+            window._reportQandyError('Async Error: ' + msg);
+        });
+
+        window.flushBootErrors = function() {
+            window._qandyTerminalReady = true;
+            if (!window._qandyBootErrors.length || typeof printDOS !== 'function') return;
+            while (window._qandyBootErrors.length) {
+                printDOS('[.3]' + window._qandyBootErrors.shift() + '[.]\n');
+            }
+        };
+    </script>
     <script src='cylon-sound.js'></script>
     <script src='cylon-keyboard.js'></script>
     <script src="cylon-gfx-itemid.js"></script>
@@ -175,7 +211,9 @@ const PAGES = Object.freeze(new Set([
     'cylon-queville.gfx',
     'cylon-queville.htm',
     'cylon-queville.b64',
-    'gfx-tileset.htm'
+    'gfx-tileset.htm',
+    'cylon-forums.htm',
+    'cylon-forums.gfx'
 ]));
 
 // ============================================================================
@@ -871,17 +909,18 @@ async function bootMount() {
     }
 
     // 2. Not installed (or ?boot=ram): attempt to boot from the cylon.json image into RAM
-    // printDOS("[.2]It can take up to 1 minute to mount the cylon.json drive...[.]\n");
-    if (await run('mount cylon.json ram cylon')) {
-        await run('cylon:');
+    if (await run('mount cylon.json ram cylon') && await run('cylon:')) {
         printDOS("[.2]System booted to RAM drive, run 'install' to setup indexDB[.]\n");
     } else {
         // 3. No image available: blank RAM drive
-        await run('mount ram:');
-        await run('ram:');
-        printDOS("[.2]Booted to RAM drive (cylon.json not found).\nInput 'export cylon.json' to download your work later[.]\n");
+        if (await run('mount ram:') && await run('ram:')) {
+            printDOS("[.2]Booted to RAM drive (cylon.json not found).\nInput 'export cylon.json' to download your work later[.]\n");
+        } else {
+            printDOS("[.3]Boot failed: could not mount any drive.[.]\n");
+        }
     }
 }
+
 // ============================================================================
 // SYSTEM BOOT - load cylon.cfg
 // ============================================================================
@@ -924,6 +963,15 @@ window.fitScreenToGrid = function() {
 
 // Hot-reloads the global CSS variables by reading directly from /a/ theme variables
 window.applyThemeFromAlpha = async function() {
+    try {
+        if (dos.pwd() !== '(no drive)' && await dos.exists('/a')) {
+            for (let v of Object.keys(vars)) {
+                if (await dos.exists('/a/' + v)) {
+                    vars[v] = (await dos.load('/a/' + v)).trim();
+                }
+            }
+        }
+    } catch(e) { console.warn("Could not load /a/ theme vars", e); }
     let dos = window.CylonDOS;
     let vars = {
         "themeFont": "monospace", "themeBackground": "#000", "themeForeground": "#0f0",
@@ -998,6 +1046,7 @@ window.applyThemeFromAlpha = async function() {
 
 window.desktopInit = async function() {
     let dos = window.CylonDOS;
+    if (!dos || dos.pwd() === '(no drive)') { await window.applyThemeFromAlpha(); return; }
 
     let basePath = "";
 
@@ -1079,14 +1128,21 @@ window.desktopInit = async function() {
 function initializeDos() {
     if (dosInitialized) return Promise.resolve();
     if (dosInitializing) return dosInitializing;
-    if (!window.CylonDOS) return Promise.reject(new Error('<font color=yellow>CylonDOS is not loaded!</font>'));
+
+    var missing = [];
+    if (!window.CylonDOS) missing.push('cylon-dos.js (CylonDOS)');
+    if (!window.handleCylonCommand) missing.push('cylon-command.js (handleCylonCommand)');
+    if (!window.CylonPopManager) missing.push('cylon-command.js (CylonPopManager)');
+    if (missing.length) {
+        return Promise.reject(new Error('Missing core module(s): ' + missing.join(', ')));
+    }
 
     dosInitializing = window.CylonDOS.ready().then(bootMount).then(function () {
         dosInitialized = true;
         updatePrompt();
-        if (typeof window.desktopInit === 'function') window.desktopInit();
+        if (typeof window.desktopInit === 'function') return window.desktopInit();
     });
-    
+
     dosInitializing.catch(function () { dosInitializing = null; });
     return dosInitializing;
 }
@@ -1278,6 +1334,8 @@ function loadNext() {
 
     printDOS("\n[.1]2029 Qandy Pocket Computer v.3q - Quintrix and Crew Software[.]\n");
     printDOS("[.2]Alpha Testing Prototype Release - Free Public Domain Software[.]\n");
+
+    if (typeof window.flushBootErrors === 'function') { window.flushBootErrors(); }
 
     document.getElementById('video-layer').addEventListener('click', function() {
         if (typeof hideFullKeyboard === 'function') hideFullKeyboard();

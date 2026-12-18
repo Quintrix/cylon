@@ -50,6 +50,7 @@ window.CylonGFX = {
     gfxRoundWorld: false,
     gfxLowerBound: 'Hh',
     gfxAirLock: false,
+    gfxScroll: true,
     gfxCommandLog: false,
     fillTileCode: null,
     gfxZBase: 10,
@@ -181,6 +182,7 @@ window.CylonGFX = {
         let rWorld = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxRoundWorld`);
         let lBound = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxLowerBound`);
         let aLock = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxAirLock`);
+        let gScroll = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxScroll`);
         let cLog = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxCommandLog`);
         let tickRate = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxTickRate`);
         let cycleStr = await this.qdosLoadSafe(dosObj, `${drive}:/a/gfxCycle`);
@@ -205,6 +207,7 @@ window.CylonGFX = {
         if (rWorld) this.gfxRoundWorld = (rWorld.trim().toLowerCase() === 'true');
         if (lBound) this.gfxLowerBound = lBound.trim();
         if (aLock) this.gfxAirLock = (aLock.trim().toLowerCase() === 'true');
+        this.gfxScroll = gScroll ? (gScroll.trim().toLowerCase() !== 'false') : true;
         if (cLog) this.gfxCommandLog = (cLog.trim().toLowerCase() === 'true');
 
         if (tickRate !== null && tickRate !== undefined && tickRate.trim() !== '') {
@@ -2987,6 +2990,21 @@ window.CylonGFX = {
             let nx = x + dx;
             let ny = y + dy;
 
+            if (!this.gfxScroll) {
+                nx = Math.max(0, Math.min(this.gridWide - 1, nx));
+                ny = Math.max(0, Math.min(this.gridTall - 1, ny));
+                let targetZ = ny * this.gridWide + nx;
+                if (typeof window.gfxCollisionHook === 'function' && !window.gfxCollisionHook(targetZ, window.playerItem)) {
+                    window.playerWalk = -1;
+                    return;
+                }
+                this.setCursorZ(targetZ);
+                if (this.fillTileCode && typeof this.setTileAtCursor === 'function') {
+                    this.setTileAtCursor(this.fillTileCode);
+                }
+                return;
+            }
+
             if (nx >= 0 && nx < this.gridWide && ny >= 0 && ny < this.gridTall) {
                 let targetZ = ny * this.gridWide + nx;
                 if (typeof window.gfxCollisionHook === 'function' && !window.gfxCollisionHook(targetZ, window.playerItem)) {
@@ -3262,7 +3280,7 @@ window.CylonGFX = {
             }
         };
 
-        if (!this.fillTileCode) {
+        if (this.gfxScroll && !this.fillTileCode) {
             if (y === 0) addScroll('N', 'Scroll North', 0, -1);
             if (y === this.gridTall - 1) addScroll('S', 'Scroll South', 0, 1);
             if (x === this.gridWide - 1) addScroll('E', 'Scroll East', 1, 0);

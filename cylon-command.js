@@ -674,12 +674,38 @@ async function handleCylonCommand(line) {
               installcmds.push('reboot');
 
               if (!cylonPart && !dtPart && !flags.yes) {
-                  // ... (skip size calculation code) ...
+                var totalBytes = 0;
+                var allKnown = true;
+                var filesToFetch = ['cylon.json', sourceGfx];
+
+                for (var fi = 0; fi < filesToFetch.length; fi++) {
+                  var fName = filesToFetch[fi];
+                  var isLocal = false;
+                  try { isLocal = await dos.exists(fName); } catch (e) {}
+                  if (isLocal) continue;
+
+                  try {
+                    var headRes = await fetch(fName, { method: 'HEAD', cache: 'no-store' });
+                    var len = headRes.ok ? headRes.headers.get('Content-Length') : null;
+                    if (len !== null && /^\d+$/.test(len)) {
+                      totalBytes += parseInt(len, 10);
+                    } else {
+                      allKnown = false;
+                    }
+                  } catch (e) {
+                    allKnown = false;
+                  }
+                }
+
+                var payloadStr = allKnown
+                  ? dos.formatSize(totalBytes)
+                  : (totalBytes > 0 ? ('~' + dos.formatSize(totalBytes) + '+') : 'Unknown');
+
                 var inLines = [
                   '',
                   'This installs Cylon OS to your browser\'s IndexedDB.',
                   'Desktop profile selected: ' + (args[0] || 'default (' + sourceGfx + ')'),
-                  'Estimated download size:  ' + (typeof payloadStr !== 'undefined' ? payloadStr : 'Unknown'),
+                  'Estimated download size:  ' + payloadStr,
                   'Storage quota required: ' + dos.formatSize(dos.constants.DEFAULT_QUOTA * 2) + ' (IndexedDB + LocalStorage)',
                   '',
                   'To proceed, run: install ' + profileStr + '-y',
@@ -731,20 +757,6 @@ async function handleCylonCommand(line) {
 
             var activeFrame = document.querySelector('.page-frame.active');
             var targetWindow = activeFrame ? activeFrame.contentWindow : window;
-
-            var activeFrame = document.querySelector('.page-frame.active');
-            var targetWindow = activeFrame ? activeFrame.contentWindow : window;
-
-            if ((gfxCmd === 'id' || gfxCmd === 'mod') && (gfxDriveArg || !targetWindow || !targetWindow.remoteQandylandUrl)) {
-                var targetGfx = (targetWindow && targetWindow.CylonGFX && typeof targetWindow.CylonGFX.handleGfxId === 'function')
-                    ? targetWindow.CylonGFX
-                    : (global.CylonGFX && typeof global.CylonGFX.handleGfxId === 'function' ? global.CylonGFX : null);
-                if (!targetGfx) {
-                    return { handled: true, ok: false, output: 'Error: [.4]CylonGFX engine is not available.[.]' };
-                }
-                var idRes = await targetGfx.handleGfxId(gfxData, gfxDriveArg);
-                return { handled: true, ok: idRes.ok, output: idRes.output };
-            }
 
             if (gfxCmd === 'id' || gfxCmd === 'mod') {
                 var targetGfx = (targetWindow && targetWindow.CylonGFX && typeof targetWindow.CylonGFX.handleGfxId === 'function')

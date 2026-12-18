@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/i/Zf.png">
+<title>Forums</title>
+<script src="cylon-sdk.js"></script>
+<script src="cylon-gfx-itemid.js"></script>
+<script src="cylon-gfx.js"></script>
+<style>
+body, html {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background-color: var(--bg-color, #000);
+    color: var(--fg-color, #0f0);
+    font-family: var(--font-face, monospace);
+    display: flex; align-items: flex-start; justify-content: center;
+    overflow: hidden; user-select: none; -webkit-user-select: none;
+}
+#desktop-wrapper {
+    position: relative;
+    background-color: var(--bg-color, #000);
+    border: 2px solid var(--sel-bg, #333);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    overflow: hidden; box-sizing: border-box;
+}
+#tiles-layer, #icons-layer {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+}
+#tiles-layer { z-index: 5; }
+#icons-layer { z-index: 10; }
+.icon-wrap {
+    position: absolute; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 4px; transition: background-color 0.1s;
+    overflow: visible;
+}
+.icon-wrap:hover { background-color: rgba(255,255,255,0.12); z-index: 20; }
+.icon-wrap:active { transform: scale(0.95); background-color: rgba(255,255,255,0.22); }
+.icon-wrap.is-text-only {
+    pointer-events: none;
+    cursor: default;
+}
+.icon-wrap.is-text-only:hover,
+.icon-wrap.is-text-only:active {
+    background-color: transparent;
+    transform: none;
+}
+.icon-wrap.is-text-only .icon-img {
+    display: none;
+}
+.icon-label {
+    position: absolute;
+    left: 102%;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: clamp(9px, 1.55vw, 15px);
+    font-weight: bold;
+    color: var(--fg-color, #0f0);
+    font-family: var(--font-face, monospace);
+    text-shadow: 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000;
+    text-align: left;
+    line-height: 1.15;
+    width: max-content;
+    white-space: pre;
+    padding: 2px 5px;
+    pointer-events: auto;
+    cursor: pointer;
+}
+.icon-wrap:hover .icon-label {
+    color: var(--sel-fg, #fff);
+    text-decoration: underline;
+}
+.icon-wrap.is-text-only .icon-label {
+    left: 10%;
+    pointer-events: none;
+    cursor: default;
+    text-decoration: none;
+}
+.icon-wrap.is-text-only.is-desc .icon-label {
+    font-size: clamp(8px, 1.35vw, 13px);
+    font-weight: normal;
+    color: var(--menu-fg, #ccc);
+}
+.icon-wrap.is-text-only.is-header .icon-label {
+    font-size: clamp(10px, 1.8vw, 17px);
+    letter-spacing: 1px;
+    color: var(--sel-fg, var(--fg-color, #0f0));
+}
+#bg-canvas {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    z-index: 1; image-rendering: pixelated;
+}
+</style>
+</head>
+<body>
+<div id="desktop-wrapper">
+    <canvas id="bg-canvas"></canvas>
+    <div id="tiles-layer"></div>
+    <div id="icons-layer"></div>
+</div>
+<script>
+(function() {
+    'use strict';
+
+    const STATE = {
+        authOpen: false,
+        authMode: 'login',
+        username: '',
+        isGuest: true
+    };
+
+    const vhLabelCache = Object.create(null);
+
+    const AUTH_ERRORS = {
+        '03': 'Username must be letters and numbers only.',
+        '04': 'Username must be at least 3 characters.',
+        '05': 'Username must be under 16 characters.',
+        '07': 'Invalid characters in password.',
+        '08': 'Password must be at least 4 characters.',
+        '09': 'Invalid username or password.',
+        '10': 'That username is already taken.',
+        '16': 'Username must start with a capital letter.',
+        '17': 'Username cannot start with "guest".',
+        '20': 'Account is already logged in.',
+        '21': 'Already logged in.',
+        '22': 'This account has been banned.',
+        '23': 'Account is active on another server.',
+        '24': 'Disconnected due to inactivity.'
+    };
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        }[c]));
+    }
+
+    function formatVh(raw) {
+        return String(raw || '').replace(/_/g, ' ').replace(/;/g, '\n');
+    }
+
+    async function loadFileVhLabel(fullPath) {
+        if (!fullPath) return null;
+        if (Object.prototype.hasOwnProperty.call(vhLabelCache, fullPath)) {
+            return vhLabelCache[fullPath];
+        }
+        const dos = window.CylonGFX.getDOS();
+        if (!dos) return null;
+        let text = null;
+        try {
+            const raw = await dos.load(fullPath);
+            if (typeof raw === 'string' && raw) {
+                // Prefer Vh...-- placed after Xx (display label), else first Vh...--
+                const afterXx = raw.match(/Xx[\s\S]*?Vh([\s\S]*?)--/);
+                const firstVh = raw.match(/Vh([\s\S]*?)--/);
+                const m = afterXx || firstVh;
+                if (m) text = formatVh(m[1]);
+            }
+        } catch (e) {}
+        vhLabelCache[fullPath] = text;
+        return text;
+    }
+
+    // Decorate CylonGFX static object rendering so every object reads its Vh-- tag
+    // from the mounted .gfx file and positions it to the right (or inline for Za)
+    const origBuildStaticObj = window.CylonGFX._buildStaticObj;
+    window.CylonGFX._buildStaticObj = function(sector, fname) {
+        const wrap = origBuildStaticObj.call(this, sector, fname);
+        if (!wrap) return wrap;
+
+        const iconId = fname.substring(0, 2);
+        const z = parseInt(wrap.getAttribute('data-z'), 10);
+        const fullPath = wrap.getAttribute('data-path');
+        const lbl = wrap.querySelector('.icon-label');
+
+        if (iconId === 'Za') {
+            wrap.classList.add('is-text-only');
+            const y = Math.floor(z / (this.gridWide || 14));
+            const x = z % (this.gridWide || 14);
+            if (y === 0) wrap.classList.add('is-header');
+            else if (y >= 2 && y <= 7 && x >= 4) wrap.classList.add('is-desc');
+            if (lbl) lbl.textContent = '';
+        } else if (lbl) {
+            lbl.addEventListener('pointerup', (ev) => {
+                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                ev.stopPropagation();
+                window.zdown(z, ev.clientX, ev.clientY, ev);
+            });
+        }
+
+        loadFileVhLabel(fullPath).then((vhText) => {
+            if (!wrap.isConnected || !lbl) return;
+            if (vhText !== null) {
+                lbl.textContent = vhText;
+                wrap.setAttribute('data-label', vhText);
+            } else if (iconId === 'Za') {
+                lbl.textContent = '';
+            }
+        });
+
+        return wrap;
+    };
+
+    function openAuthModal(mode, errMsg) {
+        STATE.authOpen = true;
+        STATE.authMode = mode || 'login';
+        const isCreate = STATE.authMode === 'new';
+
+        popInput({
+            title: isCreate ? 'Create Qandy Account' : 'Qandy BBS Login',
+            subtitle: isCreate
+                ? 'Username starts with a capital letter (A-Z)'
+                : 'Sign in with your /u/ account or browse as Guest',
+            message: errMsg || '',
+            force: true,
+            topLinks: [
+                {
+                    label: isCreate ? '[Have an account? Login]' : '[Create New Account]',
+                    action: 'switch'
+                }
+            ],
+            fields: [
+                { name: 'user', type: 'text', label: 'Username', autoFocus: true },
+                { name: 'pass', type: 'password', label: 'Password', submitAction: 'submit' }
+            ],
+            actions: [
+                { label: isCreate ? 'Create' : 'Login', action: 'submit', primary: true },
+                { label: 'Guest', action: 'guest', kind: 'link' }
+            ],
+            onClose: () => { STATE.authOpen = false; }
+        }, async (act, vals) => {
+            if (act === 'switch') {
+                return openAuthModal(isCreate ? 'login' : 'new');
+            }
+            if (act === 'guest') {
+                STATE.authOpen = false;
+                hpopInput();
+                if (!window.playerItem || window.playerItem.startsWith('Za')) {
+                    await window.CylonGFX.handleGfxCommand('guest', '');
+                }
+                return;
+            }
+            if (act === 'submit') {
+                const u = String(vals.user || '').trim();
+                const p = String(vals.pass || '');
+                if (!u || !p) {
+                    return updatePopInput({ message: 'Enter username and password.' });
+                }
+                await window.CylonGFX.handleGfxCommand(isCreate ? 'new' : 'login', { user: u, pass: p });
+            }
+        });
+    }
+
+    function sendPlug(plugStr) {
+        if (!plugStr) return;
+        if (window.gfxDo === 'RF') window.gfxDo = '';
+        window.gfxDo += plugStr;
+        if (!window.CylonGFX.isSyncing) {
+            window.CylonGFX.networkTick();
+        }
+    }
+
+    function handleClickableObject(iconId, z) {
+        const zStr = window.CylonGFX.encodeZ(z, window.CylonGFX.gfxZBase || 52);
+
+        if (iconId === 'Aq') {
+            window.CylonGFX.handleGfxCommand('logout', '').finally(() => {
+                dosExit();
+            });
+            return;
+        }
+        if (iconId === 'Ca') {
+            window.CylonGFX.handleGfxCommand('who', '');
+            return;
+        }
+        sendPlug('OD' + iconId + zStr);
+    }
+
+    window.zdown = function(z) {
+        const gfx = window.CylonGFX;
+        if (!gfx) return;
+
+        const wraps = Array.from(document.querySelectorAll('.icon-wrap[data-z="' + z + '"]:not(.is-text-only)'));
+        if (wraps.length === 0) {
+            gfx.walkToZ(z);
+            return;
+        }
+
+        const firstPath = wraps[0].getAttribute('data-path') || '';
+        const fname = firstPath.substring(firstPath.lastIndexOf('/') + 1);
+        const iconId = fname.substring(0, 2);
+
+        gfx.walkToZ(z, () => handleClickableObject(iconId, z));
+    };
+
+    window.serverdown = function(plugs) {
+        if (!plugs) return;
+        let col = 0;
+
+        while (col < plugs.length) {
+            const cmd = plugs.slice(col, col + 2);
+            col += 2;
+
+            if (cmd === 'Vg') {
+                openAuthModal('login');
+            } else if (cmd === 'LI') {
+                const end = plugs.indexOf('--', col);
+                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
+                col = end !== -1 ? end + 2 : plugs.length;
+                STATE.username = name;
+                STATE.isGuest = false;
+                if (STATE.authOpen) {
+                    STATE.authOpen = false;
+                    hpopInput();
+                }
+            } else if (cmd === 'LG') {
+                const end = plugs.indexOf('--', col);
+                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
+                col = end !== -1 ? end + 2 : plugs.length;
+                STATE.username = name;
+                STATE.isGuest = true;
+            } else if (cmd === 'LC') {
+                const end = plugs.indexOf('--', col);
+                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
+                col = end !== -1 ? end + 2 : plugs.length;
+                if (STATE.authOpen) {
+                    openAuthModal('login', 'Account "' + name + '" created! Please log in.');
+                }
+            } else if (cmd === 'LO') {
+                const end = plugs.indexOf('--', col);
+                if (end !== -1) col = end + 2;
+                STATE.username = '';
+                STATE.isGuest = true;
+            } else if (cmd === 'LE') {
+                const code = plugs.slice(col, col + 2);
+                col += 2;
+                const msg = AUTH_ERRORS[code] || ('Login error (' + code + ')');
+                if (STATE.authOpen) {
+                    updatePopInput({ message: msg });
+                } else {
+                    pop('<div style="padding:10px;color:#f55;">' + esc(msg) + '</div>', 'center');
+                }
+            } else if (cmd === 'Vh') {
+                const end = plugs.indexOf('--', col);
+                const raw = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
+                col = end !== -1 ? end + 2 : plugs.length;
+                const formatted = esc(raw.replace(/_/g, ' ')).replace(/;/g, '<br>');
+                pop('<div style="padding:12px;text-align:center;line-height:1.45;">' + formatted + '</div>', 'center');
+            } else if (cmd === 'WH') {
+                const end = plugs.indexOf('--', col);
+                const raw = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
+                col = end !== -1 ? end + 2 : plugs.length;
+                const rows = raw ? raw.split('~').filter(Boolean) : [];
+                const body = rows.length
+                    ? rows.map(r => {
+                        const parts = r.split('|');
+                        return '<div>' + esc(parts[0]) + (parts[1] ? ' <span style="opacity:0.6;">(' + esc(parts[1]) + ')</span>' : '') + '</div>';
+                    }).join('')
+                    : '<div>(No users online)</div>';
+                pop('<div style="padding:10px 14px;min-width:180px;"><b>Who\'s Online</b><hr style="border-color:#444;">' + body + '</div>', 'center');
+            } else if (cmd === 'Vi') {
+                const end = plugs.indexOf('--', col);
+                col = end !== -1 ? end + 2 : plugs.length;
+            }
+        }
+    };
+
+    window.keydown = function(key, e) {
+        const gfx = window.CylonGFX;
+        if (!gfx) return;
+        if (window.parent && window.parent.CylonPopManager && window.parent.CylonPopManager.isMenuOpen) {
+            if (window.parent.CylonPopManager.handleMenuKey(key)) {
+                if (e) e.preventDefault();
+                return;
+            }
+        }
+        if (key === 'ArrowUp') gfx.moveCursor(0, -1);
+        else if (key === 'ArrowDown') gfx.moveCursor(0, 1);
+        else if (key === 'ArrowLeft') gfx.moveCursor(-1, 0);
+        else if (key === 'ArrowRight') gfx.moveCursor(1, 0);
+        else if (key === 'Enter') window.zdown(window.playerZ);
+        else return;
+        if (e) e.preventDefault();
+    };
+
+    function fitToScreen() {
+        const wrapper = document.getElementById('desktop-wrapper');
+        const cols = window.CylonGFX.gridWide || 14;
+        const rows = window.CylonGFX.gridTall || 10;
+        const sw = window.innerWidth, sh = window.innerHeight;
+        if (!sw || !sh) return;
+        const aspect = cols / rows;
+        let w = sw, h = sw / aspect;
+        if (h > sh) { h = sh; w = sh * aspect; }
+        wrapper.style.width = Math.floor(w * 0.98) + 'px';
+        wrapper.style.height = Math.floor(h * 0.98) + 'px';
+    }
+
+    window.onload = async function() {
+        try {
+            if (window.CylonSDK && window.CylonSDK.applyColors) {
+                window.CylonSDK.applyColors(window.parent.CylonColors);
+            }
+
+            const jdos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+            if (!jdos) throw new Error('CylonDOS not available.');
+
+            let hostOrigin = 'https://cylon.onrender.com';
+            try {
+                const saved = await jdos.load('cylon:/a/cylonHostOrigin');
+                if (saved && saved.trim()) hostOrigin = saved.trim();
+            } catch (e) {}
+
+            const baseUrl = hostOrigin.replace(/\/+$/, '');
+            const serverUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(baseUrl)
+                ? baseUrl + '/qandyland.js'
+                : (/qandy\.onrender\.com/i.test(baseUrl) ? 'https://cylon.onrender.com/qandyland.js' : baseUrl + '/qandyland.js');
+
+            // Mount cylon-forums.gfx into RAM drive "forums" if not already mounted
+            const mounts = await jdos.mounts();
+            if (!mounts.some(m => m.name === 'forums')) {
+                let mounted = false;
+                try {
+                    if (await jdos.exists('cylon:/cylon-forums.gfx')) {
+                        mounted = await CylonCommand('import cylon:/cylon-forums.gfx ram forums');
+                    }
+                } catch (e) {}
+                if (!mounted) {
+                    try {
+                        if (await jdos.exists('cylon-forums.gfx')) {
+                            mounted = await CylonCommand('import cylon-forums.gfx ram forums');
+                        }
+                    } catch (e) {}
+                }
+                if (!mounted) {
+                    mounted = await CylonCommand('mount ' + baseUrl + '/cylon-forums.gfx ram forums');
+                }
+                if (!mounted) {
+                    throw new Error('Failed to mount cylon-forums.gfx');
+                }
+            }
+
+            // Pick start sector from a/gfxSpawn -> a/gfxSector -> fallback
+            let startSector = 'Aa';
+            for (const p of ['forums:/a/gfxSpawn', 'forums:/a/gfxSector']) {
+                try {
+                    const val = await jdos.load(p);
+                    if (val && val.trim().length === 2) { startSector = val.trim(); break; }
+                } catch (e) {}
+            }
+
+            window.addEventListener('resize', fitToScreen);
+            if (window.ResizeObserver) new ResizeObserver(fitToScreen).observe(document.body);
+
+            // Initialize local sector & fix asset directories before network connect
+            window.remoteQandylandUrl = serverUrl;
+            window.desktopDrive = 'forums';
+            window.gfxDrive = await window.CylonGFX.resolveServerDrive(serverUrl, 'cylon-forums.gfx');
+
+            await window.CylonGFX.init(`forums:/w/${startSector}`);
+            for (const prop of ['gfxTileDir', 'gfxIconDir', 'gfxCharDir', 'gfxMapsDir']) {
+                const val = window.CylonGFX[prop] || '';
+                if (!/^https?:\/\//i.test(val) && !val.startsWith('data:')) {
+                    window.CylonGFX[prop] = baseUrl + '/' + val.replace(/^\/+/, '');
+                }
+            }
+
+            window.CylonGFX._loadedSector = startSector;
+            await window.CylonGFX.ensureSectorCached(startSector);
+            window.CylonGFX.renderSectorTiles(startSector);
+            window.CylonGFX.renderSectorStaticObjects(startSector);
+            fitToScreen();
+
+            // Connect to qandyland.js and start polling
+            const stPong = await window.CylonGFX.gfxPing('ST');
+            await window.CylonGFX.processPong(stPong);
+            window.gfxDo = 'RF';
+            window.CylonGFX.startNetworkTick();
+
+            // Auto-enter as guest so user can walk around & browse boards immediately
+            if (!window.playerItem || window.playerItem.startsWith('Za')) {
+                await window.CylonGFX.handleGfxCommand('guest', '');
+            }
+        } catch (err) {
+            const msg = err && err.message ? err.message : String(err);
+            console.error('Forums boot error:', err);
+            if (typeof print === 'function') print('[.4]Forums error: ' + msg + '[.]\n');
+            if (typeof pop === 'function') pop('<div style="padding:12px;color:#f55;">' + esc(msg) + '</div>', 'center');
+        }
+    };
+})();
+</script>
+</body>
+</html>

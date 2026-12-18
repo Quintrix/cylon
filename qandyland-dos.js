@@ -34,7 +34,7 @@ var DEFAULT_QUOTA        = 32 * 1024 * 1024; // 32 MB per drive
 var MAX_TOTAL_DRIVE_SIZE = DEFAULT_QUOTA;
 var MIN_QUOTA            = 16 * 1024;
 var MAX_QUOTA            = 2 * 1024 * 1024 * 1024 * 1024;
-var MAX_FILE_BYTES       = 512 * 1024;       // 512 KB per file
+var MAX_FILE_BYTES       = 4 * 1024 * 1024; // 4mb per file
 var MAX_DRIVE_FILES      = 20000;
 var MAX_ROM_BYTES        = 64 * 1024 * 1024;
 var VALID_NAME_RE        = /^(?!\.)(?!.*[\\/])[A-Za-z0-9 \-_.()+=!%,:;\[\]\^_{}@]+$/;
@@ -719,6 +719,25 @@ function umount(name) {
   }
   driveDelete(resolved);
   return true;
+}
+
+function enableUpstashFileSync(driveName, namespace) {
+  var resolved = resolveDriveName(driveName);
+  if (!resolved || !drives[resolved]) {
+    throw new Error('drive not mounted: ' + driveName);
+  }
+  var ns = String(namespace || resolved).trim().replace(/:$/, '');
+  if (!ns) throw new Error('upstash namespace required');
+  drives[resolved].upstashSyncNs = ns;
+  return ns;
+}
+
+function _syncDriveRef(drive) {
+  return {
+    name: drive.name,
+    upstashNamespace: drive.upstashSyncNs,
+    readOnly: false
+  };
 }
 
 function mounts() {
