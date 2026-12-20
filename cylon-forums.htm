@@ -399,7 +399,7 @@
   .post-author:hover { color: var(--html-hover, #cc0000); }
 
   .post-snippet {
-    white-space: pre-wrap;
+    white-space: normal;
     word-break: break-word;
     line-height: 1.4;
     color: var(--menu-fg, #000080);
@@ -412,6 +412,93 @@
     gap: 6px;
     flex-wrap: wrap;
     margin-top: 4px;
+  }
+
+  /* Full Single-Message View */
+  .message-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 45%, transparent);
+  }
+  .message-subject {
+    font-size: 16px;
+    font-weight: bold;
+    color: var(--menu-fg, #000080);
+    word-break: break-word;
+  }
+  .message-body {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.45;
+    color: var(--menu-fg, #000080);
+  }
+  .message-sig {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+    font-size: 12px;
+    opacity: 0.88;
+    word-break: break-word;
+  }
+
+  /* BBCode Formatting */
+  .bb-headline {
+    font-size: 17px;
+    font-weight: bold;
+    margin: 4px 0;
+    color: var(--menu-fg, #000080);
+  }
+  .bb-pre {
+    margin: 4px 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+    overflow-x: auto;
+  }
+  .bb-code {
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
+    padding: 6px 8px;
+    margin: 6px 0;
+    overflow-x: auto;
+  }
+  .bb-code pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+  }
+  .bb-quote {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #000000 22%);
+    border-left: 3px solid var(--sel-bg, #004400);
+    padding: 6px 10px;
+    margin: 6px 0;
+    border-radius: 3px;
+  }
+  .bb-img {
+    max-width: 100%;
+    max-height: 460px;
+    height: auto;
+    border-radius: 3px;
+    vertical-align: middle;
+  }
+  .post-snippet .bb-img {
+    max-height: 4.5em;
+  }
+  .bb-youtube {
+    width: 100%;
+    max-width: 480px;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: 4px;
+    margin: 6px 0;
+    display: block;
   }
 
   .pager {
@@ -517,7 +604,7 @@
   'use strict';
 
   const STATE = {
-    view: 'index', // 'index' | 'board' | 'thread'
+    view: 'index', // 'index' | 'board' | 'thread' | 'message'
     session: null,
     user: null,
     userAvatar: '',
@@ -532,6 +619,7 @@
     threadPage: 1,
     threadTotalPages: 1,
     posts: [],
+    curPostIdx: null,
     composerMode: null, // 'post' | 'reply' | 'edit'
     editIdx: 0,
     submitting: false,
@@ -581,6 +669,130 @@
   function clearPopupForceAndHide() {
     if (typeof window.setPopForce === 'function') window.setPopForce('hidden');
     if (typeof window.hpop === 'function') window.hpop();
+  }
+
+  // ── BBCode Formatter ───────────────────────────────────────────────────────
+
+  function parseBBCode(input, options = {}) {
+    if (!input) return '';
+
+    const {
+      // recips = [],          // Legacy option (unused)
+      // renderAvatar = null,     // TODO: enable when backend supports [avatar]
+      // renderPollOption = null, // TODO: enable when backend supports [poll] / [a1]..[a8]
+      linkProxy = '',
+      inPopup = false,
+      inSnippet = false
+    } = options;
+
+    // 1. Escape raw HTML first
+    let html = String(input)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/\r?\n/g, '<br>');
+
+    // 2. Escaped brackets
+    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
+
+    // 3. Simple formatting tags (inline styles when inside popHtm sandbox)
+    const preOpen   = inPopup ? '<pre style="margin:4px 0;white-space:pre-wrap;overflow-x:auto;">' : '<pre class="bb-pre">';
+    const h1Open    = inPopup ? '<div style="font-size:17px;font-weight:bold;margin:4px 0;">' : '<div class="bb-headline">';
+    const codeOpen  = inPopup
+      ? '<div style="border:1px solid currentColor;background:rgba(0,0,0,0.12);padding:6px 8px;margin:6px 0;border-radius:3px;"><pre style="margin:0;white-space:pre-wrap;overflow-x:auto;font-family:inherit;">'
+      : '<div class="bb-code"><pre>';
+    const quoteOpen = inPopup
+      ? '<blockquote style="margin:6px 0;padding:6px 10px;border-left:3px solid currentColor;background:rgba(0,0,0,0.08);">'
+      : '<blockquote class="bb-quote">';
+
+    html = html
+      .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, `${preOpen}$1</pre>`)
+      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
+      .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
+      .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
+      .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, `${h1Open}$1</div>`)
+      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
+      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
+      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
+      .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, `${codeOpen}$1</pre></div>`);
+
+    // 4. Color (restrict to safe color names or hex codes)
+    html = html.replace(
+      /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
+      '<font color="$1">$2</font>'
+    );
+
+    // 5. URLs & Images (block javascript:/data:/control chars)
+    const decodeBasicEntities = (s) =>
+      s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+       .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+    const extractSafeUrl = (u) => {
+      if (/<br>/i.test(String(u || ''))) return null;
+      const raw = decodeBasicEntities(String(u || '').trim());
+      if (!/^https?:\/\/[^\s"'<>]+$/i.test(raw)) return null;
+      return raw;
+    };
+
+    const makeLink = (rawEscapedUrl, labelHtml) => {
+      const rawUrl = extractSafeUrl(rawEscapedUrl);
+      if (!rawUrl) return labelHtml;
+      const finalUrl = linkProxy ? (linkProxy + encodeURIComponent(rawUrl)) : rawUrl;
+      if (inPopup) {
+        return `<a href="gfx:url:${encodeURIComponent(finalUrl)}" style="color:inherit;text-decoration:underline;">${labelHtml}</a>`;
+      }
+      return `<a href="${esc(finalUrl)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`;
+    };
+
+    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, (_, url) => makeLink(url, url));
+    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, url, text) => makeLink(url, text));
+
+    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, (_, url) => {
+      const rawUrl = extractSafeUrl(url);
+      if (!rawUrl) return '';
+      const imgStyle = inPopup
+        ? 'max-width:100%;max-height:400px;height:auto;vertical-align:middle;'
+        : '';
+      return `<img class="bb-img" src="${esc(rawUrl)}"${imgStyle ? ` style="${imgStyle}"` : ''} alt="" />`;
+    });
+
+    // 6. YouTube (allow only valid video ID characters)
+    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, (_, id) => {
+      const watchUrl = `https://www.youtube.com/watch?v=${id}`;
+      if (inSnippet) {
+        return `<a href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer">[YouTube Video]</a>`;
+      }
+      if (inPopup) {
+        return `<a href="gfx:url:${encodeURIComponent(watchUrl)}" style="color:inherit;text-decoration:underline;">[Watch on YouTube]</a>`;
+      }
+      return `<iframe class="bb-youtube" src="https://www.youtube.com/embed/${id}" allowfullscreen></iframe>`;
+    });
+
+    // 7. Nested [quote]...[/quote] (innermost-out, safe up to 99 levels)
+    for (let i = 0; i < 99; i++) {
+      const next = html.replace(
+        /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
+        `${quoteOpen}$1</blockquote>`
+      );
+      if (next === html) break;
+      html = next;
+    }
+
+    // 8. [avatar=...] (disabled until backend support is ready)
+    // if (typeof renderAvatar === 'function') {
+    //   html = html.replace(/\[avatar=([^\]]+)\]/gi, (_, data) => renderAvatar(data));
+    // }
+
+    // 9. Poll choices [a1]...[/a1] through [a8]...[/a8] (disabled until backend support is ready)
+    // if (typeof renderPollOption === 'function') {
+    //   html = html.replace(/\[a([1-8])\]([\s\S]*?)\[\/a\1\]/gi, (_, num, label) => {
+    //     return renderPollOption(Number(num), label.trim());
+    //   });
+    // }
+
+    return html;
   }
 
   // ── Queville Character Sprite Compositing (mirrors cylon-gfx.js) ───────────
@@ -818,6 +1030,7 @@
       STATE.view = 'index';
       STATE.curBoard = null;
       STATE.curThread = null;
+      STATE.curPostIdx = null;
       closeComposer();
       renderAll();
       scrollPageTop();
@@ -838,6 +1051,7 @@
       STATE.threads = data.threads || [];
       STATE.view = 'board';
       STATE.curThread = null;
+      STATE.curPostIdx = null;
       closeComposer();
       renderAll();
       scrollPageTop();
@@ -857,12 +1071,36 @@
       STATE.threadTotalPages = data.totalPages;
       STATE.posts = data.posts || [];
       STATE.view = 'thread';
+      STATE.curPostIdx = null;
       closeComposer();
       renderAll();
       scrollPageTop();
     } catch (err) {
       showStatus(err.message);
     }
+  }
+
+  function openMessagePage(idx) {
+    const post = STATE.posts.find(p => p.idx === idx);
+    if (!post) return;
+    STATE.curPostIdx = idx;
+    STATE.view = 'message';
+    closeComposer();
+    renderAll();
+    scrollPageTop();
+  }
+
+  function backToThread() {
+    if (!STATE.curThread) {
+      if (STATE.curBoard) loadBoard(STATE.curBoard.code, STATE.boardPage);
+      else loadIndex();
+      return;
+    }
+    STATE.view = 'thread';
+    STATE.curPostIdx = null;
+    closeComposer();
+    renderAll();
+    scrollPageTop();
   }
 
   async function refreshCurrentView() {
@@ -875,6 +1113,24 @@
       }
       if (STATE.view === 'board' && STATE.curBoard) {
         await loadBoard(STATE.curBoard.code, STATE.boardPage);
+      } else if (STATE.view === 'message' && STATE.curBoard && STATE.curThread) {
+        const keepIdx = STATE.curPostIdx;
+        const data = await forumCall({ action: 'thread', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, page: STATE.threadPage });
+        if (!data.ok) { showStatus(data.error); return; }
+        showStatus('');
+        STATE.curBoard = data.board;
+        STATE.curThread = data.thread;
+        STATE.threadPage = data.page;
+        STATE.threadTotalPages = data.totalPages;
+        STATE.posts = data.posts || [];
+        if (STATE.posts.some(p => p.idx === keepIdx)) {
+          STATE.view = 'message';
+          STATE.curPostIdx = keepIdx;
+        } else {
+          STATE.view = 'thread';
+          STATE.curPostIdx = null;
+        }
+        renderAll();
       } else if (STATE.view === 'thread' && STATE.curBoard && STATE.curThread) {
         await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
       } else {
@@ -980,62 +1236,7 @@
     return true;
   }
 
-  // ── Popups (popHtm + popInput) ─────────────────────────────────────────────
-
-  function openMessagePopup(idx) {
-    const post = STATE.posts.find(p => p.idx === idx);
-    if (!post) return;
-
-    const u = STATE.user;
-    const isStaff = u && u.isStaff;
-    const isAuthor = u && u.username.toLowerCase() === post.author.toLowerCase();
-    const canReply = canUserReply();
-    const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
-
-    const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
-    const links = [];
-    if (canReply) {
-      links.push(`<a href="gfx:reply:${post.idx}" style="${linkCss}margin-right:10px;">[Reply]</a>`);
-      links.push(`<a href="gfx:quote:${post.idx}" style="${linkCss}margin-right:10px;">[Quote]</a>`);
-    }
-    if (canEdit) {
-      links.push(`<a href="gfx:edit:${post.idx}" style="${linkCss}margin-right:10px;">[Edit]</a>`);
-    }
-    if (isStaff && post.idx > 0) {
-      links.push(`<a href="gfx:delreply:${post.idx}" style="${linkCss}margin-right:10px;">[Delete]</a>`);
-    }
-    links.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
-
-    const sigHtml = post.signature
-      ? `<hr style="border:0;border-top:1px solid currentColor;opacity:0.4;margin:10px 0;"><div style="font-size:12px;opacity:0.85;white-space:pre-wrap;">${esc(post.signature)}</div>`
-      : '';
-
-    const html = `
-      <div style="width:620px;max-width:86vw;box-sizing:border-box;padding:8px;color:var(--menu-fg);">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid currentColor;padding-bottom:6px;margin-bottom:8px;">
-          <div>
-            <strong style="font-size:15px;">${esc(post.title || STATE.curThread.topic)}</strong><br>
-            <span style="font-size:12px;">By <a href="gfx:profile:${encodeURIComponent(post.author)}" style="${linkCss}">${esc(post.author)}</a> (${esc(post.rank)}) &middot; ${esc(fmtDate(post.date))}</span>
-          </div>
-          <a href="gfx:hpop" style="${linkCss}font-size:14px;">[X]</a>
-        </div>
-        <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-bottom:8px;">
-          <tr>
-            <td style="width:78px;vertical-align:top;padding-right:10px;">
-              <a href="gfx:profile:${encodeURIComponent(post.author)}">${popupAvatarHtml(72, post.avatar)}</a>
-            </td>
-            <td style="vertical-align:top;white-space:pre-wrap;word-break:break-word;line-height:1.45;font-size:14px;">${esc(post.body)}</td>
-          </tr>
-        </table>
-        ${sigHtml}
-        <div style="border-top:1px solid currentColor;padding-top:8px;margin-top:8px;text-align:right;font-size:13px;">
-          ${links.join('')}
-        </div>
-      </div>`;
-
-    if (typeof window.setPopForce === 'function') window.setPopForce('visible');
-    window.popHtm(html, 'center');
-  }
+  // ── Popups (Profile, Confirm, Staff Admin) ─────────────────────────────────
 
   async function openProfilePopup(username) {
     try {
@@ -1069,6 +1270,10 @@
       }
       actions.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
 
+      const sigHtml = p.signature
+        ? `<div style="margin-top:8px;padding:6px;border:1px solid currentColor;font-size:12px;word-break:break-word;">${parseBBCode(p.signature, { inPopup: true })}</div>`
+        : '';
+
       const html = `
         <div style="width:360px;max-width:100%;box-sizing:border-box;padding:10px;text-align:center;color:var(--menu-fg);">
           <div style="font-size:16px;font-weight:bold;margin-bottom:8px;">${esc(p.username)}</div>
@@ -1078,7 +1283,7 @@
             <div><strong>Status:</strong> ${esc(p.status)}</div>
             ${p.lastLogin ? `<div><strong>Last Login:</strong> ${esc(fmtDate(p.lastLogin))}</div>` : ''}
           </div>
-          ${p.signature ? `<div style="margin-top:8px;padding:6px;border:1px solid currentColor;font-size:12px;white-space:pre-wrap;">${esc(p.signature)}</div>` : ''}
+          ${sigHtml}
           <div style="margin-top:12px;font-size:13px;">${actions.join('')}</div>
         </div>`;
 
@@ -1325,7 +1530,11 @@
       locHtml += ` &rsaquo; <span class="panel-link" data-nav="board">${esc(STATE.curBoard.name)}</span>`;
     }
     if (STATE.curThread) {
-      locHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
+      if (STATE.view === 'message' && STATE.curPostIdx !== null) {
+        locHtml += ` &rsaquo; <span class="panel-link" data-nav="thread">${esc(STATE.curThread.topic)}</span> &rsaquo; <span>#${STATE.curPostIdx + 1}</span>`;
+      } else {
+        locHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
+      }
     }
     locEl.innerHTML = locHtml;
 
@@ -1339,7 +1548,7 @@
         nHtml += `<button type="button" class="primary" id="btn-new-topic">+ New Topic</button>`;
       }
     }
-    if (STATE.view === 'thread' && canUserReply()) {
+    if ((STATE.view === 'thread' || STATE.view === 'message') && canUserReply()) {
       nHtml += `<button type="button" class="primary" id="btn-reply-top">+ Reply</button>`;
     }
     if (STATE.view === 'index' && STATE.user && STATE.user.isAdmin) {
@@ -1348,7 +1557,7 @@
     navBtns.innerHTML = nHtml;
 
     let mHtml = '';
-    if (STATE.view === 'thread' && STATE.user && STATE.user.isStaff) {
+    if ((STATE.view === 'thread' || STATE.view === 'message') && STATE.user && STATE.user.isStaff) {
       mHtml += `
         <button type="button" id="btn-stick">${STATE.curThread.stick ? 'Unpin' : 'Pin'}</button>
         <button type="button" id="btn-lock">${STATE.curThread.lock ? 'Unlock' : 'Lock'}</button>
@@ -1359,7 +1568,8 @@
 
     if (document.getElementById('btn-back')) {
       document.getElementById('btn-back').onclick = () => {
-        if (STATE.view === 'thread') loadBoard(STATE.curBoard.code, STATE.boardPage);
+        if (STATE.view === 'message') backToThread();
+        else if (STATE.view === 'thread') loadBoard(STATE.curBoard.code, STATE.boardPage);
         else loadIndex();
       };
     }
@@ -1372,13 +1582,13 @@
       document.getElementById('btn-stick').onclick = async () => {
         try {
           await forumCall({ action: 'stick', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
-          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+          await refreshCurrentView();
         } catch (err) { showStatus(err.message); }
       };
       document.getElementById('btn-lock').onclick = async () => {
         try {
           await forumCall({ action: 'lock', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
-          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+          await refreshCurrentView();
         } catch (err) { showStatus(err.message); }
       };
       document.getElementById('btn-move').onclick = openMoveThreadPopup;
@@ -1491,7 +1701,7 @@
                   </span>
                   <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
                 </div>
-                <div class="post-snippet" data-read-post="${p.idx}">${esc(p.body)}</div>
+                <div class="post-snippet" data-read-post="${p.idx}">${parseBBCode(p.body, { inSnippet: true })}</div>
                 <div class="post-actions">${acts}</div>
               </div>
             </div>
@@ -1506,6 +1716,61 @@
         </div>`;
       }
       out.innerHTML = html;
+      return;
+    }
+
+    if (STATE.view === 'message') {
+      const p = STATE.posts.find(x => x.idx === STATE.curPostIdx);
+      if (!p) {
+        backToThread();
+        return;
+      }
+
+      const u = STATE.user;
+      const isStaff = u && u.isStaff;
+      const isAuthor = u && u.username.toLowerCase() === p.author.toLowerCase();
+      const canReply = canUserReply();
+      const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
+
+      let acts = `<button type="button" class="primary" data-back-thread="1">Back to Messages</button>`;
+      if (canReply) {
+        acts += `<button type="button" data-reply-post="1">Reply</button>`;
+        acts += `<button type="button" data-quote-post="${p.idx}">Quote</button>`;
+      }
+      if (canEdit) {
+        acts += `<button type="button" data-edit-post="${p.idx}">Edit</button>`;
+      }
+      if (isStaff && p.idx > 0) {
+        acts += `<button type="button" class="danger" data-del-reply="${p.idx}">Del</button>`;
+      }
+
+      const sigHtml = p.signature
+        ? `<div class="message-sig">${parseBBCode(p.signature)}</div>`
+        : '';
+
+      out.innerHTML = `
+        <div class="card">
+          <div class="message-header">
+            <div>
+              <div class="message-subject">${esc(p.title || STATE.curThread.topic)}</div>
+              <div class="card-meta">
+                <span>
+                  By <span class="post-author" data-profile-user="${esc(p.author)}">${esc(p.author)}</span>
+                  <span class="badge">${esc(p.rank)}</span>
+                </span>
+                <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
+              </div>
+            </div>
+          </div>
+          <div class="post-row">
+            ${avatarHtml(64, p.author, p.avatar)}
+            <div class="post-main">
+              <div class="message-body">${parseBBCode(p.body)}</div>
+              ${sigHtml}
+            </div>
+          </div>
+          <div class="post-actions">${acts}</div>
+        </div>`;
     }
   }
 
@@ -1523,6 +1788,7 @@
     const nav = link.getAttribute('data-nav');
     if (nav === 'index') loadIndex();
     else if (nav === 'board' && STATE.curBoard) loadBoard(STATE.curBoard.code, 1);
+    else if (nav === 'thread' && STATE.curThread) backToThread();
   });
 
   document.getElementById('content').addEventListener('click', async (e) => {
@@ -1557,13 +1823,22 @@
     const profEl = e.target.closest('[data-profile-user]');
     if (profEl) { openProfilePopup(profEl.getAttribute('data-profile-user')); return; }
 
+    const backThreadEl = e.target.closest('[data-back-thread]');
+    if (backThreadEl) { backToThread(); return; }
+
+    const replyPostEl = e.target.closest('[data-reply-post]');
+    if (replyPostEl) { openComposer('reply'); return; }
+
+    // Allow clicking links inside post snippets without jumping into the message page
+    if (e.target.closest('a')) return;
+
     const readEl = e.target.closest('[data-read-post]');
-    if (readEl) { openMessagePopup(parseInt(readEl.getAttribute('data-read-post'), 10)); return; }
+    if (readEl) { openMessagePage(parseInt(readEl.getAttribute('data-read-post'), 10)); return; }
 
     const quoteEl = e.target.closest('[data-quote-post]');
     if (quoteEl) {
       const p = STATE.posts.find(x => x.idx === parseInt(quoteEl.getAttribute('data-quote-post'), 10));
-      if (p) openComposer('reply', { prefill: `${p.author} wrote:\n> ${p.body.replace(/\n/g, '\n> ')}\n\n` });
+      if (p) openComposer('reply', { prefill: `[quote]${p.author} wrote:\n${p.body}[/quote]\n\n` });
       return;
     }
 
@@ -1599,27 +1874,15 @@
     const cmd = String(e.data.cmd || '').trim();
     clearPopupForceAndHide();
 
-    if (cmd.startsWith('profile:')) {
+    if (cmd.startsWith('url:')) {
+      const targetUrl = decodeURIComponent(cmd.slice(4));
+      if (/^https?:\/\//i.test(targetUrl)) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      }
+    } else if (cmd.startsWith('profile:')) {
       openProfilePopup(decodeURIComponent(cmd.slice(8)));
     } else if (cmd === 'logout') {
       doLogout();
-    } else if (cmd.startsWith('reply:')) {
-      openComposer('reply');
-    } else if (cmd.startsWith('quote:')) {
-      const idx = parseInt(cmd.slice(6), 10);
-      const p = STATE.posts.find(x => x.idx === idx);
-      if (p) openComposer('reply', { prefill: `${p.author} wrote:\n> ${p.body.replace(/\n/g, '\n> ')}\n\n` });
-    } else if (cmd.startsWith('edit:')) {
-      const idx = parseInt(cmd.slice(5), 10);
-      const p = STATE.posts.find(x => x.idx === idx);
-      if (p) openComposer('edit', { idx: p.idx, title: STATE.curThread.topic, body: p.body });
-    } else if (cmd.startsWith('delreply:')) {
-      const rIdx = parseInt(cmd.slice(9), 10);
-      openConfirmPopup('Delete Reply?', 'Delete reply #' + (rIdx + 1) + '?', 'Yes, Delete', async () => {
-        const res = await forumCall({ action: 'delreply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: rIdx });
-        if (!res.ok) showStatus(res.error);
-        else await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
-      });
     } else if (cmd === 'editsig') {
       openSignaturePopup();
     } else if (cmd.startsWith('modstatus:')) {
@@ -1631,8 +1894,9 @@
   });
 
   window.keydown = function(key) {
-    if (key === 'Escape' && STATE.composerMode) {
-      closeComposer();
+    if (key === 'Escape') {
+      if (STATE.composerMode) closeComposer();
+      else if (STATE.view === 'message') backToThread();
     }
   };
 
