@@ -41,16 +41,17 @@
         .input-wrap { display: flex; align-items: center; gap: 6px; }
 
         .swatch {
-            width: 22px; height: 22px; border: 1px solid var(--menu-fg);
+            width: 22px; height: 22px; border: 1px solid var(--fg-color);
             cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5);
             transition: transform 0.1s;
         }
         .swatch:active { transform: scale(0.9); }
 
         input[type="text"] {
-            background-color: var(--menu-bg); color: var(--menu-fg);
+            background-color: var(--input-bg, var(--menu-bg));
+            color: var(--input-fg, var(--menu-fg));
             font-family: inherit; font-size: inherit; font-weight: bold;
-            border: none; outline: none; padding: 2px 6px; width: 120px; cursor: pointer;
+            border: 1px solid var(--fg-color); outline: none; padding: 2px 6px; width: 120px; cursor: pointer;
         }
 
         .spacer { height: 12px; grid-column: 1 / -1; }
@@ -62,6 +63,7 @@
 
         .btn-action {
             background-color: var(--sel-bg); color: var(--sel-fg); text-align: center;
+            border: 1px solid var(--sel-fg);
             padding: 2px 16px; cursor: pointer; user-select: none; display: inline-block;
             transition: transform 0.05s;
         }
@@ -196,8 +198,8 @@
         <div class="spacer"></div>
 
         <!-- Terminal Palette Divider -->
-        <div class="spacer" style="border-bottom: 2px solid var(--menu-bg); margin: 15px 0 5px 0;"></div>
-        <div style="grid-column: 1 / -1; text-align: center; color: var(--menu-bg);">Terminal Palette (Foreground / Background)</div>
+        <div class="spacer" style="border-bottom: 2px solid var(--fg-color); margin: 15px 0 5px 0;"></div>
+        <div style="grid-column: 1 / -1; text-align: center; color: var(--fg-color);">Terminal Palette (Foreground / Background)</div>
         <div class="spacer"></div>
 
         <!-- Palette Fg1 / Bg6 -->
@@ -249,8 +251,8 @@
         </div>
 
         <!-- HTML Link Palette Divider -->
-        <div class="spacer" style="border-bottom: 2px solid var(--menu-bg); margin: 15px 0 5px 0;"></div>
-        <div style="grid-column: 1 / -1; text-align: center; color: var(--menu-bg);">HTML Link Colors</div>
+        <div class="spacer" style="border-bottom: 2px solid var(--fg-color); margin: 15px 0 5px 0;"></div>
+        <div style="grid-column: 1 / -1; text-align: center; color: var(--fg-color);">HTML Link Colors</div>
         <div class="spacer"></div>
 
         <!-- HTML Links Row 1 -->
@@ -546,11 +548,11 @@ function showPicker(e, inputId) {
         async function initThemes(dos) {
             if (!(await dos.exists(THEME_DIR))) {
                 await dos.mkdir(THEME_DIR);
-                await dos.save(`${THEME_DIR}/dos.cfg`, "themeName=dos\nthemeFont=Courier\nthemeBackground=#000000\nthemeForeground=#aaaaaa\nthemeMenuBG=#cccccc\nthemeMenuFG=#000000\nthemeSelectBG=#0000cc\nthemeSelectFG=#cccccc\nthemeInputFG=#eeeeee\nthemeInputBG=#000000\nthemeCaseBG=#080808\nthemeCaseFG=#aaaaaa\nthemeKeyUpBG=#222222\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#555555\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#aaaaaa\nthemeTextFg2=#aaaaaa\nthemeTextFg3=#aaaaaa\nthemeTextFg4=#aaaaaa\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\n");
-                await dos.save(`${THEME_DIR}/ansi.cfg`, "themeName=ansi\nthemeFont=Courier\nthemeBackground=#111111\nthemeForeground=#cccccc\nthemeMenuBG=#cccccc\nthemeMenuFG=#000000\nthemeSelectBG=#000080\nthemeSelectFG=#ffffff\nthemeInputFG=#ffccff\nthemeInputBG=#100010\nthemeCaseBG=#150015\nthemeCaseFG=#800080\nthemeKeyUpBG=#300030\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#800080\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffff00\nthemeTextFg2=#00ff00\nthemeTextFg3=#0000ff\nthemeTextFg4=#ff0000\nthemeTextBg5=#000000\nthemeTextBg6=#ff0000\nthemeTextBg7=#00ff00\nthemeTextBg8=#0000ff\nthemeTextBg9=#ffff00\n");
-                await dos.save(`${THEME_DIR}/green.cfg`, "themeName=green\nthemeFont=Courier\nthemeBackground=#002200\nthemeForeground=#66ff66\nthemeMenuBG=#cccccc\nthemeMenuFG=#003300\nthemeSelectBG=#008000\nthemeSelectFG=#ffff00\nthemeInputFG=#ccffcc\nthemeInputBG=#000000\nthemeCaseBG=#080808\nthemeCaseFG=#555555\nthemeKeyUpBG=#222222\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#666666\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffff00\nthemeTextFg2=#00cc00\nthemeTextFg3=#6666ff\nthemeTextFg4=#ff6666\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\n");
-                await dos.save(`${THEME_DIR}/purple.cfg`, "themeName=purple\nthemeFont=Courier\nthemeBackground=#200020\nthemeForeground=#ffd0ff\nthemeMenuBG=#333333\nthemeMenuFG=#ffd0ff\nthemeSelectBG=#200020\nthemeSelectFG=#ffffff\nthemeInputFG=#ffccff\nthemeInputBG=#100010\nthemeCaseBG=#150015\nthemeCaseFG=#800080\nthemeKeyUpBG=#300030\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#800080\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#000000\nthemeTextFg2=#ffff00\nthemeTextFg3=#ff0000\nthemeTextFg4=#00ff00\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\nhtmlLink=#0000cc\nhtmlVisited=#800080\nhtmlHover=#00aaff\nhtmlActive=#ff0000\n");
-                await dos.save(`${THEME_DIR}/win.cfg`, "themeName=win\nthemeFont=sans-serif\nthemeBackground=#008080\nthemeForeground=#ffffff\nthemeMenuBG=#c0c0c0\nthemeMenuFG=#000000\nthemeSelectBG=#000080\nthemeSelectFG=#ffffff\nthemeInputFG=#000000\nthemeInputBG=#ffffff\nthemeCaseBG=#c0c0c0\nthemeCaseFG=#000000\nthemeKeyUpBG=#c0c0c0\nthemeKeyUpFG=#000000\nthemeKeyDownBG=#ffffff\nthemeKeyDownFG=#000000\n");
+                await dos.save(`${THEME_DIR}/dos.cfg`, "themeName=dos\nthemeFont=Courier\nthemeBackground=#000000\nthemeForeground=#aaaaaa\nthemeMenuBG=#cccccc\nthemeMenuFG=#000000\nthemeSelectBG=#0000cc\nthemeSelectFG=#ffffff\nthemeInputFG=#eeeeee\nthemeInputBG=#000000\nthemeCaseBG=#080808\nthemeCaseFG=#aaaaaa\nthemeKeyUpBG=#222222\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#555555\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#aaaaaa\nthemeTextFg2=#aaaaaa\nthemeTextFg3=#aaaaaa\nthemeTextFg4=#aaaaaa\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\nhtmlLink=#55aaff\nhtmlVisited=#cc88ff\nhtmlHover=#ffffff\nhtmlActive=#ff5555\n");
+                await dos.save(`${THEME_DIR}/ansi.cfg`, "themeName=ansi\nthemeFont=Courier\nthemeBackground=#111111\nthemeForeground=#cccccc\nthemeMenuBG=#cccccc\nthemeMenuFG=#000000\nthemeSelectBG=#000080\nthemeSelectFG=#ffffff\nthemeInputFG=#ffccff\nthemeInputBG=#100010\nthemeCaseBG=#150015\nthemeCaseFG=#dd88dd\nthemeKeyUpBG=#300030\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#800080\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffff00\nthemeTextFg2=#00ff00\nthemeTextFg3=#0000ff\nthemeTextFg4=#ff0000\nthemeTextBg5=#000000\nthemeTextBg6=#ff0000\nthemeTextBg7=#00ff00\nthemeTextBg8=#0000ff\nthemeTextBg9=#ffff00\nhtmlLink=#66ccff\nhtmlVisited=#dd88ff\nhtmlHover=#ffffff\nhtmlActive=#ff5555\n");
+                await dos.save(`${THEME_DIR}/green.cfg`, "themeName=green\nthemeFont=Courier\nthemeBackground=#002200\nthemeForeground=#66ff66\nthemeMenuBG=#cccccc\nthemeMenuFG=#003300\nthemeSelectBG=#008000\nthemeSelectFG=#ffff00\nthemeInputFG=#ccffcc\nthemeInputBG=#000000\nthemeCaseBG=#080808\nthemeCaseFG=#66cc66\nthemeKeyUpBG=#222222\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#666666\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffff00\nthemeTextFg2=#00cc00\nthemeTextFg3=#6666ff\nthemeTextFg4=#ff6666\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\nhtmlLink=#66ddff\nhtmlVisited=#cc99ff\nhtmlHover=#ffffff\nhtmlActive=#ff6666\n");
+                await dos.save(`${THEME_DIR}/purple.cfg`, "themeName=purple\nthemeFont=Courier\nthemeBackground=#200020\nthemeForeground=#ffd0ff\nthemeMenuBG=#333333\nthemeMenuFG=#ffd0ff\nthemeSelectBG=#660066\nthemeSelectFG=#ffffff\nthemeInputFG=#ffccff\nthemeInputBG=#100010\nthemeCaseBG=#150015\nthemeCaseFG=#dd88ff\nthemeKeyUpBG=#300030\nthemeKeyUpFG=#ffffff\nthemeKeyDownBG=#800080\nthemeKeyDownFG=#ffffff\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffffff\nthemeTextFg2=#ffff00\nthemeTextFg3=#ff5555\nthemeTextFg4=#00ff00\nthemeTextBg5=#000000\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\nhtmlLink=#88ccff\nhtmlVisited=#dd99ff\nhtmlHover=#ffffff\nhtmlActive=#ff6666\n");
+                await dos.save(`${THEME_DIR}/retrowin.cfg`, "themeName=retrowin\nthemeFont=sans-serif\nthemeBackground=#008080\nthemeForeground=#ffffff\nthemeMenuBG=#c0c0c0\nthemeMenuFG=#000000\nthemeSelectBG=#000080\nthemeSelectFG=#ffffff\nthemeInputFG=#000000\nthemeInputBG=#ffffff\nthemeCaseBG=#c0c0c0\nthemeCaseFG=#000000\nthemeKeyUpBG=#c0c0c0\nthemeKeyUpFG=#000000\nthemeKeyDownBG=#ffffff\nthemeKeyDownFG=#000000\nthemeTextFg0=#ffffff\nthemeTextFg1=#ffff80\nthemeTextFg2=#ffff00\nthemeTextFg3=#ff8888\nthemeTextFg4=#88ff88\nthemeTextBg5=#008080\nthemeTextBg6=#ffffff\nthemeTextBg7=#ffff00\nthemeTextBg8=#800080\nthemeTextBg9=#008000\nhtmlLink=#ffff80\nhtmlVisited=#ffccff\nhtmlHover=#ffffff\nhtmlActive=#ff6666\n");
             }
         }
 
