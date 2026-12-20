@@ -36,7 +36,7 @@
         padding: 5px 12px; cursor: pointer; touch-action: manipulation;
     }
     button:focus-visible { outline: 2px solid var(--fg-color); outline-offset: 1px; }
-    button.on { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--fg-color); }
+    button.on { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--sel-fg, var(--fg-color)); }
 
     #tabs, #sub {
         flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
@@ -79,7 +79,7 @@
     #tip {
         position: fixed; z-index: 2000; pointer-events: none; display: none;
         padding: 3px 7px; border-radius: 4px; white-space: nowrap; font-size: 12px;
-        background: var(--menu-bg); color: var(--menu-fg); border: 1px solid var(--fg-color);
+        background: var(--menu-bg); color: var(--menu-fg); border: 1px solid var(--menu-fg);
         box-shadow: 0 2px 8px rgba(0, 0, 0, .8);
     }
 
@@ -480,7 +480,7 @@
         const linkCss = `display:inline-block;padding:6px 12px;margin:3px;background:${menuBg};color:${menuFg};` +
                         `border:1px solid ${menuFg};font-weight:bold;text-decoration:none;`;
         const html =
-            `<div style="background:${menuBg};color:${menuFg};border:2px solid ${fg};padding:12px;` +
+            `<div style="background:${menuBg};color:${menuFg};border:2px solid ${menuFg};padding:12px;` +
             `font-family:Courier, monospace;font-size:14px;min-width:230px;max-width:80vw;text-align:center;">` +
             `<div style="font-size:22px;font-weight:bold;margin-bottom:8px;">${esc(code)}</div>` +
             preview +

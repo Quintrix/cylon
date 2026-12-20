@@ -1698,10 +1698,10 @@ global.PageOpen = async function (filename, title) {
             `}` +
             `html,body{margin:0;padding:0;background:transparent;color:var(--menu-fg);font-family:var(--font-face);font-size:14px;overflow:hidden;}` +
             `#pop-root{display:block;width:max-content;max-width:100%;box-sizing:border-box;}` +
-            `a{color:var(--html-link);text-decoration:underline;cursor:pointer;}` +
-            `a:visited{color:var(--html-visited);}` +
-            `a:hover{color:var(--html-hover);}` +
-            `a:active{color:var(--html-active);}` +
+            `a{color:var(--menu-fg);text-decoration:underline;cursor:pointer;}` +
+            `a:visited{color:var(--menu-fg);}` +
+            `a:hover{opacity:0.8;}` +
+            `a:active{opacity:0.6;}` +
             `</style></head><body><div id="pop-root">`;
 
         const suffix =
@@ -2448,15 +2448,15 @@ global.PageOpen = async function (filename, title) {
                 'cursor: pointer',
                 'border-radius: 3px',
                 primary
-                    ? 'background: var(--sel-bg, #333); color: var(--sel-fg, #0f0); border: 1px solid var(--fg-color, #0f0)'
-                    : 'background: var(--menu-bg, #111); color: var(--menu-fg, #aaa); border: 1px solid var(--sel-bg, #333)'
+                    ? 'background: var(--sel-bg, #333); color: var(--sel-fg, #0f0); border: 1px solid var(--sel-fg, #0f0)'
+                    : 'background: var(--menu-bg, #111); color: var(--menu-fg, #aaa); border: 1px solid var(--menu-fg, #333)'
             ].join(';');
 
             const makeLinkEl = (label, onClick) => {
                 const a = document.createElement('a');
                 a.href = '#';
                 a.textContent = String(label || '');
-                a.style.cssText = 'color: var(--html-link, #0066cc); text-decoration: underline; cursor: pointer; font-size: 13px;';
+                a.style.cssText = 'color: var(--menu-fg, #aaa); text-decoration: underline; cursor: pointer; font-size: 13px;';
                 a.addEventListener('click', (ev) => {
                     ev.preventDefault();
                     ev.stopPropagation();
@@ -2475,7 +2475,7 @@ global.PageOpen = async function (filename, title) {
             }
 
             const msgEl = document.createElement('div');
-            msgEl.style.cssText = 'color: #ff5555; font-size: 12px; font-weight: bold; min-height: 1em; word-wrap: break-word;';
+            msgEl.style.cssText = 'background: #990000; color: #ffffff; padding: 4px 6px; border-radius: 3px; font-size: 12px; font-weight: bold; word-wrap: break-word;';
             if (cfg.align === 'center') msgEl.style.textAlign = 'center';
             if (cfg.message) {
                 msgEl.textContent = String(cfg.message);
@@ -2525,7 +2525,7 @@ global.PageOpen = async function (filename, title) {
                     'font-size: 13px',
                     'background: var(--input-bg, #000)',
                     'color: var(--input-fg, #0f0)',
-                    'border: 1px solid var(--sel-bg, #333)',
+                    'border: 1px solid var(--menu-fg, #444)',
                     'border-radius: 3px',
                     f.qandyCode ? 'text-align:center; font-weight:bold' : '',
                     f.width ? ('width:' + sanitizeCssVal(f.width, '100%')) : (cfg.layout === 'grid' ? 'width:130px' : 'width:100%')

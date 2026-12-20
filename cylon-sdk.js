@@ -1458,7 +1458,7 @@ window.CylonSDK.showAppPopup = function(item) {
             <div style="font-weight: bold; margin: 6px 0;">
                 <strong>${app.title}</strong>
             </div>
-            <div style="font-size: 11px; color: #666; margin: 4px 0;">
+            <div style="font-size: 11px; opacity: 0.75; margin: 4px 0;">
                 ItemID: <code>${itemId}</code>
             </div>
             <div style="margin-top: 10px;">

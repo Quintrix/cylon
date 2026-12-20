@@ -6,9 +6,13 @@
     <title>Qandy Pocket Computer</title>
     <link rel="stylesheet" href="cylon.css">
     <style>
-        /* Standard DOS light grey for terminal text and input prompt */
-        #video-layer, #kb-input-lines {
-            color: var(--input-fg, var(--fg-color, #c0c0c0)); /* Will use InputFg, falling back to fg-color */
+        #video-layer {
+            color: var(--fg-color, #c0c0c0);
+            font-size: clamp(16px, 4.5vw, 22px);
+            line-height: 1.4;
+        }
+        #kb-input-lines {
+            color: var(--input-fg, var(--fg-color, #c0c0c0));
             font-size: clamp(16px, 4.5vw, 22px);
             line-height: 1.4;
         }
@@ -124,7 +128,7 @@
 <div id="input-bar" style="visibility: hidden;">
     <div id="os-menu-btn" onclick="event.stopPropagation(); toggleFullKeyboard()">
         <!-- Added ID to dynamically fix icon URL if running offline -->
-        <img id="os-menu-icon" src="i/Lk.png" width="24" height="24" alt="Menu" style="image-rendering: pixelated; filter: drop-shadow(0 0 2px #0f0);">
+        <img id="os-menu-icon" src="i/Lk.png" width="24" height="24" alt="Menu" style="image-rendering: pixelated;">
     </div>
     <div id="kb-input-lines">
         <div id="kb-line1"><span id="kb-prompt"></span><span id="kb-input-render1"></span></div>
@@ -963,28 +967,19 @@ window.fitScreenToGrid = function() {
 
 // Hot-reloads the global CSS variables by reading directly from /a/ theme variables
 window.applyThemeFromAlpha = async function() {
-    try {
-        if (dos.pwd() !== '(no drive)' && await dos.exists('/a')) {
-            for (let v of Object.keys(vars)) {
-                if (await dos.exists('/a/' + v)) {
-                    vars[v] = (await dos.load('/a/' + v)).trim();
-                }
-            }
-        }
-    } catch(e) { console.warn("Could not load /a/ theme vars", e); }
     let dos = window.CylonDOS;
     let vars = {
         "themeFont": "monospace", "themeBackground": "#000", "themeForeground": "#0f0",
-        "themeMenuBG": "#111", "themeMenuFG": "#aaa", "themeSelectBG": "#333", "themeSelectFG": "#0f0",
+        "themeMenuBG": "#111", "themeMenuFG": "#ccc", "themeSelectBG": "#006600", "themeSelectFG": "#fff",
         "themeInputFG": "#0f0", "themeInputBG": "#000", "themeCaseBG": "#080808", "themeCaseFG": "#0a0",
         "themeKeyUpBG": "#222", "themeKeyUpFG": "#fff", "themeKeyDownBG": "#666", "themeKeyDownFG": "#fff",
-        "themeTextFg1": "#000000", "themeTextFg2": "#ffff00", "themeTextFg3": "#ff0000", "themeTextFg4": "#00ff00",
-        "themeTextBg6": "#ffffff", "themeTextBg7": "#ffff00", "themeTextBg8": "#800080", "themeTextBg9": "#008000",
-        "htmlLink": "#0066cc", "htmlVisited": "#800080", "htmlHover": "#00aaff", "htmlActive": "#ff0000",
-        "keysVirtual": "true" // NEW: Virtual Keyboard Toggle Default
-    }
+        "themeTextFg0": "", "themeTextFg1": "#0f0", "themeTextFg2": "#ffff00", "themeTextFg3": "#ff4444", "themeTextFg4": "#00ff00",
+        "themeTextBg5": "", "themeTextBg6": "#ffffff", "themeTextBg7": "#ffff00", "themeTextBg8": "#800080", "themeTextBg9": "#008000",
+        "htmlLink": "#55aaff", "htmlVisited": "#cc88ff", "htmlHover": "#ffffff", "htmlActive": "#ff5555",
+        "keysVirtual": "true"
+    };
     try {
-        if (await dos.exists('/a')) {
+        if (dos && dos.pwd() !== '(no drive)' && await dos.exists('/a')) {
             for (let v of Object.keys(vars)) {
                 if (await dos.exists('/a/' + v)) {
                     vars[v] = (await dos.load('/a/' + v)).trim();
@@ -992,6 +987,10 @@ window.applyThemeFromAlpha = async function() {
             }
         }
     } catch(e) { console.warn("Could not load /a/ theme vars", e); }
+
+    if (!vars.themeTextFg0) vars.themeTextFg0 = vars.themeForeground;
+    if (!vars.themeTextBg5) vars.themeTextBg5 = vars.themeBackground;
+
     window.CylonVirtualKeyboardEnabled = (vars.keysVirtual.toLowerCase() !== 'false');
 
     window.CylonColors = {
@@ -1002,9 +1001,9 @@ window.applyThemeFromAlpha = async function() {
         KeyBgColor: vars.themeKeyUpBG, KeyFgColor: vars.themeKeyUpFG,
         KeyHlBgColor: vars.themeKeyDownBG, KeyHlFgColor: vars.themeKeyDownFG,
         CaseBgColor: vars.themeCaseBG, CaseFgColor: vars.themeCaseFG,
-        TextFg0: vars.themeTextFg0 || vars.themeForeground,
+        TextFg0: vars.themeTextFg0,
         TextFg1: vars.themeTextFg1, TextFg2: vars.themeTextFg2, TextFg3: vars.themeTextFg3, TextFg4: vars.themeTextFg4,
-        TextBg5: vars.themeTextBg5 || vars.themeBackground,
+        TextBg5: vars.themeTextBg5,
         TextBg6: vars.themeTextBg6, TextBg7: vars.themeTextBg7, TextBg8: vars.themeTextBg8, TextBg9: vars.themeTextBg9,
         HtmlLink: vars.htmlLink, HtmlVisited: vars.htmlVisited,
         HtmlHover: vars.htmlHover, HtmlActive: vars.htmlActive
@@ -1033,9 +1032,8 @@ window.applyThemeFromAlpha = async function() {
     root.style.setProperty('--html-hover', vars.htmlHover);
     root.style.setProperty('--html-active', vars.htmlActive);
 
-    // NEW: Inject Text Palette CSS Variables
-    for(let i=1; i<=4; i++) root.style.setProperty(`--text-fg${i}`, vars[`themeTextFg${i}`]);
-    for(let i=6; i<=9; i++) root.style.setProperty(`--text-bg${i}`, vars[`themeTextBg${i}`]);
+    for (let i = 0; i <= 4; i++) root.style.setProperty(`--text-fg${i}`, vars[`themeTextFg${i}`]);
+    for (let i = 5; i <= 9; i++) root.style.setProperty(`--text-bg${i}`, vars[`themeTextBg${i}`]);
 
     document.querySelectorAll('iframe.page-frame').forEach(frame => {
         if (frame.contentWindow) {
