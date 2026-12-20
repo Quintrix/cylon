@@ -7,12 +7,12 @@
     <link rel="stylesheet" href="cylon.css">
     <style>
         #video-layer {
-            color: var(--fg-color, #c0c0c0);
+            color: var(--fg-color, #fff8dc);
             font-size: clamp(16px, 4.5vw, 22px);
             line-height: 1.4;
         }
         #kb-input-lines {
-            color: var(--input-fg, var(--fg-color, #c0c0c0));
+            color: var(--input-fg, var(--fg-color, #fff8dc));
             font-size: clamp(16px, 4.5vw, 22px);
             line-height: 1.4;
         }
@@ -190,6 +190,7 @@ const LIVECD = Object.freeze(new Set([
     'cylon-gfx-tileset.htm',
     'cylon-queville.htm',
     'cylon-queville.b64',
+    'cylon-forums',
     'a/',
     'cylon-theme/',
 ]));
@@ -969,13 +970,13 @@ window.fitScreenToGrid = function() {
 window.applyThemeFromAlpha = async function() {
     let dos = window.CylonDOS;
     let vars = {
-        "themeFont": "monospace", "themeBackground": "#000", "themeForeground": "#0f0",
-        "themeMenuBG": "#111", "themeMenuFG": "#ccc", "themeSelectBG": "#006600", "themeSelectFG": "#fff",
-        "themeInputFG": "#0f0", "themeInputBG": "#000", "themeCaseBG": "#080808", "themeCaseFG": "#0a0",
-        "themeKeyUpBG": "#222", "themeKeyUpFG": "#fff", "themeKeyDownBG": "#666", "themeKeyDownFG": "#fff",
-        "themeTextFg0": "", "themeTextFg1": "#0f0", "themeTextFg2": "#ffff00", "themeTextFg3": "#ff4444", "themeTextFg4": "#00ff00",
-        "themeTextBg5": "", "themeTextBg6": "#ffffff", "themeTextBg7": "#ffff00", "themeTextBg8": "#800080", "themeTextBg9": "#008000",
-        "htmlLink": "#55aaff", "htmlVisited": "#cc88ff", "htmlHover": "#ffffff", "htmlActive": "#ff5555",
+        "themeFont": "Courier", "themeBackground": "#006000", "themeForeground": "#fff8dc",
+        "themeMenuBG": "#eebf60", "themeMenuFG": "#000080", "themeSelectBG": "#004400", "themeSelectFG": "#fff8dc",
+        "themeInputFG": "#fff8dc", "themeInputBG": "#2b1a08", "themeCaseBG": "#2b1a08", "themeCaseFG": "#6b441a",
+        "themeKeyUpBG": "#4a2e10", "themeKeyUpFG": "#fff8dc", "themeKeyDownBG": "#6b441a", "themeKeyDownFG": "#ffffff",
+        "themeTextFg0": "", "themeTextFg1": "#ccffcc", "themeTextFg2": "#ffe066", "themeTextFg3": "#ff6666", "themeTextFg4": "#66ff66",
+        "themeTextBg5": "", "themeTextBg6": "#eebf60", "themeTextBg7": "#ffff00", "themeTextBg8": "#800080", "themeTextBg9": "#004400",
+        "htmlLink": "#000080", "htmlVisited": "#4b0082", "htmlHover": "#cc0000", "htmlActive": "#ff0000",
         "keysVirtual": "true"
     };
     try {

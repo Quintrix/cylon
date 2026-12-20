@@ -225,9 +225,13 @@
   function matchPages(pattern) {
     if (typeof PAGES === 'undefined') throw new Error('PAGES is not defined (cylon.htm did not load)');
     var names = [];
-    PAGES.forEach(function (n) { names.push(n); });
+    PAGES.forEach(function (n) {
+      if (/\.htm$/i.test(n)) names.push(n);
+    });
     names.sort();
-    if (pattern.indexOf('*') === -1) return PAGES.has(pattern) ? [pattern] : [];
+    if (pattern.indexOf('*') === -1) {
+      return (PAGES.has(pattern) && /\.htm$/i.test(pattern)) ? [pattern] : [];
+    }
     var re = wildcardToRegExp(pattern);
     return names.filter(function (n) { return re.test(n); });
   }
@@ -333,7 +337,12 @@
     if (!args[0]) return usage('update <file|pattern> [-y]  (e.g. update *, update gfx*)');
 
     var files = matchPages(args[0]);
-    if (!files.length) return 'Error: no PAGES files match "' + args[0] + '"';
+    if (!files.length) {
+      if (typeof PAGES !== 'undefined' && PAGES.has(args[0]) && !/\.htm$/i.test(args[0])) {
+        return 'Error: update only updates .htm files (skipping "' + args[0] + '")';
+      }
+      return 'Error: no .htm files in PAGES match "' + args[0] + '"';
+    }
 
     var dirEntries;
     try { dirEntries = await dos.dir(''); } catch (e) { dirEntries = []; }

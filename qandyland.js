@@ -3109,6 +3109,8 @@ async function initUpstashGfxDrives() {
     }
 
     var gfxNs = await getUpstashGfxNamespace(driveName);
+    if (!gfxNs) continue;
+
     if (initialJson) {
       publishedGfxSnapshots.set(driveName, {
         gfx: gfxNs || srcBase || (driveName + '.gfx'),
@@ -3428,7 +3430,8 @@ var server = http.createServer(function (req, res) {
   }
 
   var PUBLIC_GFX_ALLOWLIST = new Set(
-    (process.env.PUBLIC_GFX_ALLOWLIST || 'cylon-desktop.gfx,cylon-queville.gfx')
+    (process.env.PUBLIC_GFX_ALLOWLIST ||
+      'cylon-desktop.gfx,cylon-desktop-pc.gfx,cylon-desktop-tv.gfx,cylon-files.gfx,cylon-capflag.gfx,cylon-qandy.gfx,cylon-queville.gfx,cylon-forums.gfx')
       .split(',')
       .map(function (s) { return s.trim().toLowerCase(); })
       .filter(Boolean)

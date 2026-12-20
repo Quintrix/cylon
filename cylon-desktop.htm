@@ -689,9 +689,10 @@ window.onload = async function() {
     // ------------------------------------------------------------------------
     // BOOT SEQUENCE
     // ------------------------------------------------------------------------
-    let hostOrigin = 'https://qandy.onrender.com';
+    let hostOrigin = (window.parent && typeof window.parent.getHostBasePath === 'function')
+        ? window.parent.getHostBasePath()
+        : 'https://qandy.onrender.com';
     let jdos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
-
     try {
         if (jdos) {
             let savedOrigin = await jdos.load('cylon:/a/cylonHostOrigin');
@@ -700,9 +701,7 @@ window.onload = async function() {
     } catch (err) {
         console.warn('Could not read cylon:/a/cylonHostOrigin, using fallback.');
     }
-
     const baseUrl = hostOrigin.endsWith('/') ? hostOrigin.slice(0, -1) : hostOrigin;
-
     try {
         // Read cylon:/a/cylonDesktop (with fallback to current drive /a/cylonDesktop)
         let rawDesktopCfg = '';
@@ -758,11 +757,12 @@ window.onload = async function() {
             if (!isMounted) {
                 let localSource = null;
                 if (jdos) {
-                    if (await jdos.exists(desktopCfg.gfxFile)) {
-                        localSource = desktopCfg.gfxFile;
-                    } else if (await jdos.exists(`cylon:/${desktopCfg.gfxFile}`)) {
-                        localSource = `cylon:/${desktopCfg.gfxFile}`;
-                    }
+                    try {
+                        let mnts = await jdos.mounts();
+                        if (mnts.some(m => m.name === 'cylon') && await jdos.exists(`cylon:/${desktopCfg.gfxFile}`)) {
+                            localSource = `cylon:/${desktopCfg.gfxFile}`;
+                        }
+                    } catch (err) {}
                 }
 
                 if (localSource) {

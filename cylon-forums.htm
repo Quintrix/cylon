@@ -8,238 +8,508 @@
 <script src="cylon-sdk.js"></script>
 <style>
   * { box-sizing: border-box; }
+
   html, body {
-    margin: 0; padding: 0; min-height: 100%; width: 100%;
-    background: var(--bg-color, #000);
-    color: var(--fg-color, #0f0);
-    font-family: var(--font-face, monospace);
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    width: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
     font-size: 14px;
     overflow-x: hidden;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
+
   #app {
-    display: flex; flex-direction: column;
-    min-height: 100vh; width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    width: 100%;
+    padding: 10px 10px 0 10px;
   }
-  #topbar {
+
+  /* 812px landscape shell = 164px sidebar + 8px gap + 640px main */
+  #portal-header,
+  #portal-body {
+    width: 100%;
+    max-width: 812px;
+  }
+
+  /* ── Shared Modern Theme Box ──────────────────────────────────────── */
+  .panel-box {
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+    padding: 10px 12px;
+  }
+
+  .panel-box a,
+  .panel-link {
+    color: var(--html-link, #000080);
+    font-weight: bold;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .panel-box a:visited { color: var(--html-visited, #4b0082); }
+  .panel-box a:hover,
+  .panel-link:hover { color: var(--html-hover, #cc0000); }
+  .panel-box a:active,
+  .panel-link:active { color: var(--html-active, #ff0000); }
+
+  /* ── Top Header Box ───────────────────────────────────────────────── */
+  #portal-header {
+    margin-bottom: 10px;
+  }
+
+  .header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .brand-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    image-rendering: pixelated;
     flex: 0 0 auto;
-    background: var(--case-bg, #080808);
-    color: var(--case-fg, #0a0);
-    border-bottom: 1px solid var(--case-fg, #0a0);
-    padding: 6px 8px;
-    display: flex; flex-direction: column; gap: 6px;
   }
-  .bar-row {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 6px; flex-wrap: wrap;
+
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
-  .crumbs {
-    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-    font-weight: bold; font-size: 13px;
-    color: inherit;
+
+  .brand-title {
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: var(--menu-fg, #000080);
+    white-space: nowrap;
   }
-  .crumb-link {
-    color: inherit;
-    cursor: pointer; text-decoration: underline;
+
+  .forum-loc {
+    font-size: 12px;
+    color: var(--menu-fg, #000080);
+    opacity: 0.88;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* ── Two-Column Landscape Portal Body ─────────────────────────────── */
+  #portal-body {
+    flex: 1 0 auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  /* Left Sidebar sits on --bg-color and holds individual boxes */
+  #portal-sidebar {
+    flex: 0 0 164px;
+    width: 164px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #login-box {
+    width: 100%;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .login-links {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: 14px;
+  }
+
+  .sidebar-player-name {
+    font-size: 14px;
+    font-weight: bold;
+    word-break: break-word;
+  }
+
+  .sidebar-player-rank {
+    font-size: 12px;
+    font-weight: bold;
+    color: var(--menu-fg, #000080);
+    opacity: 0.85;
+  }
+
+  /* Main 640px Forum Panel */
+  #forum-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
   button {
-    font-family: inherit; font-size: 12px; font-weight: bold;
-    padding: 6px 10px; border-radius: 4px; cursor: pointer;
-    background: var(--menu-bg, #111);
-    color: var(--menu-fg, #ccc);
-    border: 1px solid var(--menu-fg, #ccc);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #ffffff 22%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
     touch-action: manipulation;
   }
+  button:hover {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 64%, #ffffff 36%);
+  }
   button.primary {
-    background: var(--sel-bg, #222);
-    color: var(--sel-fg, #0f0);
-    border-color: var(--sel-fg, #0f0);
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border-color: var(--case-fg, #6b441a);
+  }
+  button.primary:hover {
+    filter: brightness(1.12);
   }
   button.danger {
-    background: var(--menu-bg, #111);
-    color: var(--menu-fg, #ccc);
-    border: 1px dashed var(--menu-fg, #ccc);
+    background: transparent;
+    color: var(--html-active, #ff0000);
+    border: 1px dashed var(--html-active, #ff0000);
   }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   button:active { opacity: 0.75; }
 
-  #main-scroll {
-    flex: 1 0 auto;
-    padding: 8px;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .bottom-spacer {
-    flex: 0 0 auto;
-    height: 45vh;
-    min-height: 200px;
+  #subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-bottom: 8px;
+    border-bottom: 2px solid color-mix(in srgb, var(--case-fg, #6b441a) 45%, transparent);
   }
 
-  /* Top-anchored Composer (stays visible above virtual keyboard!) */
+  /* Top-anchored Composer (stays visible above virtual keyboard) */
   #composer {
     display: none;
-    background: var(--menu-bg, #111);
-    color: var(--menu-fg, #aaa);
-    border: 1px solid var(--menu-fg, #aaa);
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 90%, #000000 10%);
+    border: 2px solid var(--case-fg, #6b441a);
     border-radius: 4px;
     padding: 8px;
     flex-direction: column;
     gap: 6px;
   }
   #composer.open { display: flex; }
+
   .comp-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    font-weight: bold; color: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: bold;
+    color: var(--menu-fg, #000080);
   }
+
+  #comp-subject {
+    width: 100%;
+    max-width: 420px;
+  }
+
   input[type="text"], textarea {
-    width: 100%; font-family: inherit; font-size: 14px;
-    padding: 6px 8px; border-radius: 3px;
-    background: var(--input-bg, #000);
-    color: var(--input-fg, #0f0);
-    border: 1px solid var(--menu-fg, #444);
+    width: 100%;
+    font-family: inherit;
+    font-size: 14px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  input[type="text"]::placeholder,
+  textarea::placeholder {
+    color: var(--input-fg, #fff8dc);
+    opacity: 0.65;
   }
   textarea { resize: vertical; min-height: 92px; }
 
+  /* ── Category Headers & Rows inside Main Box ──────────────────────── */
   .cat-header {
-    background: var(--sel-bg, #222);
-    color: var(--sel-fg, #0f0);
-    border: 1px solid var(--sel-fg, #0f0);
-    border-color: color-mix(in srgb, var(--sel-fg, #0f0) 45%, transparent);
-    padding: 5px 8px;
-    font-weight: bold; font-size: 13px;
-    border-radius: 3px;
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-weight: bold;
+    font-size: 13px;
     margin-top: 4px;
   }
+
+  #content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   .card {
-    background: var(--bg-color, #000);
-    background: color-mix(in srgb, var(--fg-color, #0f0) 6%, var(--bg-color, #000));
-    color: var(--fg-color, #0f0);
-    border: 1px solid var(--fg-color, #0f0);
-    border-color: color-mix(in srgb, var(--fg-color, #0f0) 35%, var(--bg-color, #000));
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 88%, #ffffff 12%);
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
     border-radius: 4px;
     padding: 8px 10px;
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .card.clickable { cursor: pointer; }
-  .card.clickable:active { border-color: var(--fg-color, #0f0); }
+  .card.clickable:hover,
+  .card.clickable:active {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 74%, #ffffff 26%);
+    border-color: var(--case-fg, #6b441a);
+  }
 
   .card-top {
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
   }
   .card-title {
-    font-weight: bold; font-size: 15px;
-    color: var(--fg-color, #0f0);
+    font-weight: bold;
+    font-size: 15px;
+    color: var(--html-link, #000080);
     word-break: break-word;
   }
   .card-desc {
-    font-size: 12px; color: var(--fg-color, #0f0); opacity: 0.78; line-height: 1.35;
+    font-size: 12px;
+    color: var(--menu-fg, #000080);
+    opacity: 0.85;
+    line-height: 1.35;
   }
   .card-meta {
-    font-size: 11px; color: var(--fg-color, #0f0); opacity: 0.78;
-    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    font-size: 11px;
+    color: var(--menu-fg, #000080);
+    opacity: 0.8;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .badge {
-    display: inline-block; padding: 1px 5px; border-radius: 3px;
-    font-size: 10px; font-weight: bold; text-transform: uppercase;
-    border: 1px solid currentColor; margin-right: 4px;
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: bold;
+    text-transform: uppercase;
+    border: 1px solid var(--case-fg, #6b441a);
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 65%, #ffffff 35%);
+    color: var(--menu-fg, #000080);
+    margin-right: 4px;
   }
   .badge-pin {
-    background: var(--sel-bg, #333);
-    color: var(--sel-fg, #0f0);
-    border-color: var(--sel-fg, #0f0);
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border-color: var(--case-fg, #6b441a);
   }
-  .badge-lock { color: var(--fg-color, #0f0); opacity: 0.9; }
-  .badge-role { color: var(--fg-color, #0f0); opacity: 0.85; }
+  .badge-lock {
+    color: var(--html-active, #ff0000);
+    border-color: var(--html-active, #ff0000);
+  }
 
-  /* Post card with 3x3 Ga Grass Tile Avatar */
+  /* Post card with clean --bg-color backdrop + Queville Character Sprite */
   .post-row {
-    display: flex; gap: 10px; align-items: flex-start;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
   }
+
   .avatar-box {
     flex: 0 0 auto;
-    width: 48px; height: 48px;
+    width: 48px;
+    height: 48px;
     position: relative;
-    border: 1px solid currentColor;
-    border-radius: 3px;
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
     overflow: hidden;
     cursor: pointer;
-    background: #1a4d1a;
+    background: var(--bg-color, #006000);
   }
-  .avatar-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    width: 100%; height: 100%;
+
+  .avatar-char {
+    position: absolute;
+    left: 25%;
+    bottom: 6%;
+    width: 50%;
+    height: 100%;
+    pointer-events: none;
   }
-  .avatar-grid img {
-    width: 100%; height: 100%;
-    display: block; image-rendering: pixelated;
+
+  .avatar-char img {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
   }
+
   .post-main {
-    flex: 1 1 auto; min-width: 0;
-    display: flex; flex-direction: column; gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .post-author {
-    font-weight: bold; color: var(--fg-color, #0f0);
-    text-decoration: underline; cursor: pointer;
-  }
-  .post-snippet {
-    white-space: pre-wrap; word-break: break-word;
-    line-height: 1.4; color: var(--fg-color, #0f0);
+    font-weight: bold;
+    color: var(--html-link, #000080);
+    text-decoration: underline;
     cursor: pointer;
-    max-height: 5.8em; overflow: hidden;
+  }
+  .post-author:hover { color: var(--html-hover, #cc0000); }
+
+  .post-snippet {
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.4;
+    color: var(--menu-fg, #000080);
+    cursor: pointer;
+    max-height: 5.8em;
+    overflow: hidden;
   }
   .post-actions {
-    display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 4px;
   }
+
   .pager {
-    display: flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 6px 0; font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 12px;
+    font-weight: bold;
   }
   .empty-note {
-    text-align: center; padding: 24px 12px;
-    color: var(--fg-color, #0f0); opacity: 0.72;
+    text-align: center;
+    padding: 24px 12px;
+    color: var(--menu-fg, #000080);
+    opacity: 0.78;
   }
   .status-banner {
-    padding: 6px 8px; border-radius: 3px; font-size: 12px; font-weight: bold;
-    border: 1px solid var(--sel-fg, #0f0);
-    color: var(--sel-fg, #0f0);
-    background: var(--sel-bg, #333);
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    border: 1px solid var(--case-fg, #6b441a);
+    color: var(--sel-fg, #fff8dc);
+    background: var(--sel-bg, #004400);
+  }
+
+  .bottom-spacer {
+    flex: 0 0 auto;
+    height: 45vh;
+    min-height: 200px;
+  }
+
+  @media (max-width: 619px) {
+    #portal-body {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    #portal-sidebar {
+      width: 100%;
+      flex: 0 0 auto;
+      align-items: center;
+    }
+    #login-box {
+      max-width: 240px;
+    }
+    #forum-main {
+      max-width: 100%;
+    }
   }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="topbar">
-    <div class="bar-row">
-      <div class="crumbs" id="crumbs">Forums</div>
-      <div class="btn-group" id="auth-btns"></div>
-    </div>
-    <div class="bar-row" id="subbar">
-      <div class="btn-group" id="nav-btns"></div>
-      <div class="btn-group" id="mod-btns"></div>
-    </div>
-  </div>
-
-  <div id="main-scroll">
-    <div id="composer">
-      <div class="comp-head">
-        <span id="comp-title">Compose</span>
-        <div class="btn-group">
-          <button type="button" class="primary" id="comp-submit-btn">Post</button>
-          <button type="button" id="comp-cancel-btn">Cancel</button>
+  <header id="portal-header" class="panel-box">
+    <div class="header-inner">
+      <div class="brand-box">
+        <img id="brand-icon" class="brand-icon" alt="Forums">
+        <div class="brand-text">
+          <span class="brand-title">QANDY FORUMS</span>
+          <div class="forum-loc" id="forum-loc">Boards</div>
         </div>
       </div>
-      <input type="text" id="comp-subject" placeholder="Topic Title" maxlength="60">
-      <textarea id="comp-body" placeholder="Write your message..." maxlength="8000"></textarea>
     </div>
+  </header>
 
-    <div id="status-area"></div>
-    <div id="content"></div>
-    <div class="bottom-spacer" aria-hidden="true"></div>
+  <div id="portal-body">
+    <!-- Left Sidebar sits on --bg-color and holds individual boxes -->
+    <aside id="portal-sidebar" aria-label="Portal Sidebar">
+      <div id="login-box" class="panel-box"></div>
+      <!-- Future sidebar boxes (menu, search, etc.) will go here -->
+    </aside>
+
+    <!-- Main 640px Panel -->
+    <main id="forum-main" class="panel-box">
+      <div id="subbar">
+        <div class="btn-group" id="nav-btns"></div>
+        <div class="btn-group" id="mod-btns"></div>
+      </div>
+
+      <div id="composer">
+        <div class="comp-head">
+          <span id="comp-title">Compose</span>
+          <div class="btn-group">
+            <button type="button" class="primary" id="comp-submit-btn">Post</button>
+            <button type="button" id="comp-cancel-btn">Cancel</button>
+          </div>
+        </div>
+        <input type="text" id="comp-subject" placeholder="Topic Title" maxlength="60">
+        <textarea id="comp-body" placeholder="Write your message..." maxlength="8000"></textarea>
+      </div>
+
+      <div id="status-area"></div>
+      <div id="content"></div>
+    </main>
   </div>
+
+  <div class="bottom-spacer" aria-hidden="true"></div>
 </div>
 
 <script>
@@ -250,6 +520,8 @@
     view: 'index', // 'index' | 'board' | 'thread'
     session: null,
     user: null,
+    userAvatar: '',
+    userAvatarOwner: '',
     categories: [],
     boards: [],
     curBoard: null,
@@ -279,13 +551,9 @@
     return 'https://qandy.onrender.com';
   }
 
-  function endpointUrl() {
-    return STATE.hostBase + '/qandyland.js';
-  }
-
-  function tileGaUrl() {
-    return STATE.hostBase + '/t/Ga.png';
-  }
+  function endpointUrl() { return STATE.hostBase + '/qandyland.js'; }
+  function charUrl(code) { return STATE.hostBase + '/c/' + encodeURIComponent(code) + '.png'; }
+  function iconUrl(code) { return STATE.hostBase + '/i/' + encodeURIComponent(code) + '.png'; }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
@@ -315,29 +583,75 @@
     if (typeof window.hpop === 'function') window.hpop();
   }
 
-  function avatarHtml(sizePx, username) {
-    const src = esc(tileGaUrl());
-    let cells = '';
-    for (let i = 0; i < 9; i++) {
-      cells += `<img src="${src}" alt="">`;
+  // ── Queville Character Sprite Compositing (mirrors cylon-gfx.js) ───────────
+
+  const CHAR_TYPE_MAP = {
+    'A': 'head', 'B': 'head', 'E': 'head', 'F': 'head',
+    'C': 'body', 'D': 'body', 'G': 'body', 'H': 'body',
+    'I': 'hat',  'J': 'hat',  'K': 'hat',  'L': 'hat',
+    'M': 'sword', 'N': 'sword',
+    'O': 'shield', 'P': 'shield'
+  };
+  const CHAR_PART_ORDER = ['body', 'head', 'hat', 'sword', 'shield'];
+  const CHAR_WORN_MAP = {
+    'L': { type: 'hat',    left: 'I', right: 'J' },
+    'M': { type: 'sword',  left: 'M', right: 'N' },
+    'N': { type: 'shield', left: 'O', right: 'P' }
+  };
+
+  function extractAvatarPartCodes(avatarStr) {
+    let clean = String(avatarStr || '').split('-')[0].trim();
+    if (!clean || clean.length < 2) return [];
+    const facingLeft = /^[ACEG]/.test(clean);
+    const parts = Object.create(null);
+
+    for (let i = 0; i + 1 < clean.length; i += 2) {
+      let partCode = clean.substring(i, i + 2);
+      const c0 = partCode.charAt(0);
+      const c1 = partCode.charAt(1);
+      let type = CHAR_TYPE_MAP[c0];
+
+      if (CHAR_WORN_MAP[c0] && c1 >= 'a' && c1 <= 'z') {
+        const spec = CHAR_WORN_MAP[c0];
+        type = spec.type;
+        partCode = (facingLeft ? spec.left : spec.right) + c1;
+      }
+      if (type && !parts[type]) {
+        parts[type] = partCode;
+      }
     }
-    const clickAttr = username ? `data-profile-user="${esc(username)}"` : '';
-    return `<div class="avatar-box" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;"><div class="avatar-grid">${cells}</div></div>`;
+
+    const ordered = [];
+    CHAR_PART_ORDER.forEach((type, idx) => {
+      if (parts[type]) ordered.push({ code: parts[type], z: 10 + idx });
+    });
+    return ordered;
   }
 
-  function popupAvatarHtml(sizePx) {
-    const src = esc(tileGaUrl());
-    let imgs = '';
-    for (let row = 0; row < 3; row++) {
-      let rowCells = '';
-      for (let col = 0; col < 3; col++) {
-        const cellSz = Math.floor(sizePx / 3);
-        rowCells += `<td style="padding:0;margin:0;border:0;"><img src="${src}" width="${cellSz}" height="${cellSz}" style="display:block;image-rendering:pixelated;"></td>`;
-      }
-      imgs += `<tr>${rowCells}</tr>`;
-    }
-    return `<table cellpadding="0" cellspacing="0" border="0" style="border:1px solid currentColor;border-collapse:collapse;background:#1a4d1a;margin:0 auto;">${imgs}</table>`;
+  function avatarHtml(sizePx, username, avatarStr) {
+    const parts = extractAvatarPartCodes(avatarStr);
+    const charLayers = parts.length
+      ? `<div class="avatar-char">${parts.map(p =>
+          `<img src="${esc(charUrl(p.code))}" style="z-index:${p.z};" onerror="this.style.display='none';" alt="">`
+        ).join('')}</div>`
+      : '';
+    const clickAttr = username ? `data-profile-user="${esc(username)}"` : '';
+    return `<div class="avatar-box" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;">${charLayers}</div>`;
   }
+
+  function popupAvatarHtml(sizePx, avatarStr) {
+    const bg = (window.parent && window.parent.CylonColors && window.parent.CylonColors.BackgroundColor) || '#006000';
+    const parts = extractAvatarPartCodes(avatarStr);
+    const charImgs = parts.map(p =>
+      `<img src="${esc(charUrl(p.code))}" style="position:absolute;left:25%;bottom:6%;width:50%;height:100%;object-fit:contain;image-rendering:pixelated;z-index:${p.z};pointer-events:none;">`
+    ).join('');
+    return `
+      <div style="position:relative;width:${sizePx}px;height:${sizePx}px;margin:0 auto;border:1px solid currentColor;border-radius:4px;background:${esc(bg)};overflow:hidden;">
+        ${charImgs}
+      </div>`;
+  }
+
+  // ── Network & Auth ─────────────────────────────────────────────────────────
 
   async function postRaw(cPayload) {
     const body = new URLSearchParams();
@@ -367,8 +681,11 @@
   function handleSessionKicked(msg) {
     STATE.session = null;
     STATE.user = null;
+    STATE.userAvatar = '';
+    STATE.userAvatarOwner = '';
     closeComposer();
     renderHeader();
+    renderSidebar();
     showStatus(msg || 'Your session was ended. Please log in again.');
   }
 
@@ -404,22 +721,16 @@
       STATE.user = null;
     }
     const le = /LE(\d{2})/.exec(pong);
-    if (le) {
-      return { ok: false, error: AUTH_ERRORS[le[1]] || ('Auth error ' + le[1]) };
-    }
+    if (le) return { ok: false, error: AUTH_ERRORS[le[1]] || ('Auth error ' + le[1]) };
     const lc = /LC([^-]+)--/.exec(pong);
     if (lc) {
       STATE.session = null;
       return { ok: true, created: true, username: lc[1] };
     }
     const li = /LI([^-]+)--/.exec(pong);
-    if (li) {
-      return { ok: true, loggedIn: true, username: li[1] };
-    }
+    if (li) return { ok: true, loggedIn: true, username: li[1] };
     return { ok: false, error: 'Unexpected auth response.' };
   }
-
-  // ── Auth Modals (popInput) ─────────────────────────────────────────────────
 
   function openAuthPopup(mode, msg) {
     const isReg = (mode === 'register');
@@ -444,31 +755,19 @@
       ]
     }, async (action, values) => {
       if (action === 'cancel') { window.hpopInput(); return; }
-      if (action === 'toggle') {
-        openAuthPopup(isReg ? 'login' : 'register', '');
-        return;
-      }
+      if (action === 'toggle') { openAuthPopup(isReg ? 'login' : 'register', ''); return; }
       if (action === 'submit') {
         const u = String(values.user || '').trim();
         const p = String(values.pass || '');
-        if (!u || !p) {
-          window.updatePopInput({ message: 'Enter username and password.' });
-          return;
-        }
+        if (!u || !p) { window.updatePopInput({ message: 'Enter username and password.' }); return; }
         try {
           window.updatePopInput({ message: isReg ? 'Creating account...' : 'Logging in...' });
           await ensureSession();
           const verb = isReg ? 'LC' : 'LI';
           const pong = await postRaw(`${verb}${u}--${p}--`);
           const parsed = parseAuthPong(pong);
-          if (!parsed.ok) {
-            window.updatePopInput({ message: parsed.error });
-            return;
-          }
-          if (parsed.created) {
-            openAuthPopup('login', 'Account created! Please log in.');
-            return;
-          }
+          if (!parsed.ok) { window.updatePopInput({ message: parsed.error }); return; }
+          if (parsed.created) { openAuthPopup('login', 'Account created! Please log in.'); return; }
           window.hpopInput();
           showStatus('');
           await refreshCurrentView();
@@ -480,13 +779,30 @@
   }
 
   async function doLogout() {
-    try {
-      if (STATE.session) await postRaw('LO');
-    } catch (e) {}
+    try { if (STATE.session) await postRaw('LO'); } catch (e) {}
     STATE.session = null;
     STATE.user = null;
+    STATE.userAvatar = '';
+    STATE.userAvatarOwner = '';
     closeComposer();
     await loadIndex();
+  }
+
+  async function syncLoggedInAvatar() {
+    if (!STATE.user) {
+      STATE.userAvatar = '';
+      STATE.userAvatarOwner = '';
+      return;
+    }
+    if (STATE.userAvatarOwner === STATE.user.username) return;
+    try {
+      const res = await forumCall({ action: 'profile', username: STATE.user.username });
+      if (res && res.ok && res.profile) {
+        STATE.userAvatar = res.profile.avatar || '';
+        STATE.userAvatarOwner = STATE.user.username;
+        renderSidebar();
+      }
+    } catch (e) {}
   }
 
   // ── Data Loaders ───────────────────────────────────────────────────────────
@@ -505,6 +821,7 @@
       closeComposer();
       renderAll();
       scrollPageTop();
+      syncLoggedInAvatar();
     } catch (err) {
       showStatus(err.message);
     }
@@ -564,6 +881,7 @@
         STATE.view = 'index';
         renderAll();
       }
+      syncLoggedInAvatar();
     } catch (err) {
       showStatus(err.message);
     }
@@ -651,7 +969,18 @@
     }
   }
 
-  // ── Fullscreen Message Popup & User Profile Popup (popHtm + popInput) ──────
+  // ── Permissions Helper ─────────────────────────────────────────────────────
+
+  function canUserReply() {
+    const u = STATE.user;
+    if (!u || u.muted) return false;
+    if (u.isStaff) return true;
+    if (STATE.curThread && STATE.curThread.lock) return false;
+    if (STATE.curBoard && STATE.curBoard.readonly === 2) return false;
+    return true;
+  }
+
+  // ── Popups (popHtm + popInput) ─────────────────────────────────────────────
 
   function openMessagePopup(idx) {
     const post = STATE.posts.find(p => p.idx === idx);
@@ -660,11 +989,11 @@
     const u = STATE.user;
     const isStaff = u && u.isStaff;
     const isAuthor = u && u.username.toLowerCase() === post.author.toLowerCase();
-    const canReply = u && !u.muted && (!STATE.curThread.lock || isStaff);
+    const canReply = canUserReply();
     const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
 
     const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
-    let links = [];
+    const links = [];
     if (canReply) {
       links.push(`<a href="gfx:reply:${post.idx}" style="${linkCss}margin-right:10px;">[Reply]</a>`);
       links.push(`<a href="gfx:quote:${post.idx}" style="${linkCss}margin-right:10px;">[Quote]</a>`);
@@ -682,7 +1011,7 @@
       : '';
 
     const html = `
-      <div style="width:86vw;box-sizing:border-box;padding:8px;color:var(--menu-fg);">
+      <div style="width:620px;max-width:86vw;box-sizing:border-box;padding:8px;color:var(--menu-fg);">
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid currentColor;padding-bottom:6px;margin-bottom:8px;">
           <div>
             <strong style="font-size:15px;">${esc(post.title || STATE.curThread.topic)}</strong><br>
@@ -693,7 +1022,7 @@
         <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-bottom:8px;">
           <tr>
             <td style="width:78px;vertical-align:top;padding-right:10px;">
-              <a href="gfx:profile:${encodeURIComponent(post.author)}">${popupAvatarHtml(72)}</a>
+              <a href="gfx:profile:${encodeURIComponent(post.author)}">${popupAvatarHtml(72, post.avatar)}</a>
             </td>
             <td style="vertical-align:top;white-space:pre-wrap;word-break:break-word;line-height:1.45;font-size:14px;">${esc(post.body)}</td>
           </tr>
@@ -718,10 +1047,16 @@
       const isStaff = u && u.isStaff;
       const isAdmin = u && u.isAdmin;
 
+      if (isSelf) {
+        STATE.userAvatar = p.avatar || '';
+        STATE.userAvatarOwner = u.username;
+      }
+
       const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
-      let actions = [];
+      const actions = [];
       if (isSelf) {
         actions.push(`<a href="gfx:editsig" style="${linkCss}margin-right:10px;">[Edit Signature]</a>`);
+        actions.push(`<a href="gfx:logout" style="${linkCss}margin-right:10px;">[Logout]</a>`);
       }
       if (isStaff && !isSelf && (p.rank !== 'Admin' || isAdmin)) {
         const muteAct = p.statusType === 'mute' ? 'unmute' : 'mute';
@@ -735,9 +1070,9 @@
       actions.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
 
       const html = `
-        <div style="width:82vw;max-width:360px;box-sizing:border-box;padding:10px;text-align:center;color:var(--menu-fg);">
+        <div style="width:360px;max-width:100%;box-sizing:border-box;padding:10px;text-align:center;color:var(--menu-fg);">
           <div style="font-size:16px;font-weight:bold;margin-bottom:8px;">${esc(p.username)}</div>
-          ${popupAvatarHtml(96)}
+          ${popupAvatarHtml(96, p.avatar)}
           <div style="margin-top:8px;font-size:13px;">
             <div><strong>Rank:</strong> ${esc(p.rank)}</div>
             <div><strong>Status:</strong> ${esc(p.status)}</div>
@@ -886,8 +1221,6 @@
     });
   }
 
-  // ── Admin Board Management Modals ──────────────────────────────────────────
-
   function openBoardEditor(existingBoard) {
     clearPopupForceAndHide();
     const isEdit = !!existingBoard;
@@ -903,12 +1236,8 @@
       fields.splice(1, 0, { name: 'code', label: 'Board Code (a-z, 0-9)', type: 'text', placeholder: 'e.g. off_topic', maxLength: 24 });
     }
 
-    const actions = [
-      { label: 'Save', action: 'save', primary: true }
-    ];
-    // === ADMIN DELETE FORUM (REMARK OUT AFTER DEV) ===
+    const actions = [{ label: 'Save', action: 'save', primary: true }];
     if (isEdit) actions.push({ label: 'Delete Board', action: 'delete' });
-    // === END ADMIN DELETE FORUM ===
     actions.push({ label: 'Cancel', action: 'cancel', kind: 'link' });
 
     window.popInput({
@@ -920,7 +1249,6 @@
       actions
     }, async (act, vals) => {
       if (act === 'cancel') { window.hpopInput(); return; }
-      // === ADMIN DELETE FORUM (REMARK OUT AFTER DEV) ===
       if (act === 'delete' && isEdit) {
         openConfirmPopup('Delete Board?', 'Permanently delete "' + existingBoard.name + '" and ALL its posts?', 'Yes, Delete', async () => {
           const dRes = await forumCall({ action: 'delboard', code: existingBoard.code });
@@ -929,7 +1257,6 @@
         });
         return;
       }
-      // === END ADMIN DELETE FORUM ===
       if (act === 'save') {
         try {
           const res = await forumCall({
@@ -953,31 +1280,54 @@
 
   // ── Renderers ──────────────────────────────────────────────────────────────
 
-  function renderHeader() {
-    const crumbs = document.getElementById('crumbs');
-    const authBtns = document.getElementById('auth-btns');
-    const navBtns  = document.getElementById('nav-btns');
-    const modBtns  = document.getElementById('mod-btns');
+  function renderSidebar() {
+    const loginBox = document.getElementById('login-box');
+    if (!loginBox) return;
 
-    let cHtml = `<span class="crumb-link" data-nav="index">Forums</span>`;
+    if (!STATE.user) {
+      loginBox.innerHTML = `
+        <div class="login-links">
+          <a href="#" class="panel-link" id="side-login-link">Login</a>
+          <a href="#" class="panel-link" id="side-register-link">Register</a>
+        </div>`;
+      document.getElementById('side-login-link').onclick = (e) => {
+        e.preventDefault();
+        openAuthPopup('login', '');
+      };
+      document.getElementById('side-register-link').onclick = (e) => {
+        e.preventDefault();
+        openAuthPopup('register', '');
+      };
+      return;
+    }
+
+    const uname = STATE.user.username;
+    loginBox.innerHTML = `
+      <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(uname)}</a>
+      ${avatarHtml(64, uname, STATE.userAvatar)}
+      <div class="sidebar-player-rank">${esc(STATE.user.rank)}</div>`;
+
+    document.getElementById('side-user-link').onclick = (e) => {
+      e.preventDefault();
+      openProfilePopup(uname);
+    };
+    const av = loginBox.querySelector('.avatar-box');
+    if (av) av.onclick = () => openProfilePopup(uname);
+  }
+
+  function renderHeader() {
+    const locEl   = document.getElementById('forum-loc');
+    const navBtns = document.getElementById('nav-btns');
+    const modBtns = document.getElementById('mod-btns');
+
+    let locHtml = `<span class="panel-link" data-nav="index">Boards</span>`;
     if (STATE.curBoard) {
-      cHtml += ` &rsaquo; <span class="crumb-link" data-nav="board">${esc(STATE.curBoard.name)}</span>`;
+      locHtml += ` &rsaquo; <span class="panel-link" data-nav="board">${esc(STATE.curBoard.name)}</span>`;
     }
     if (STATE.curThread) {
-      cHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
+      locHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
     }
-    crumbs.innerHTML = cHtml;
-
-    if (STATE.user) {
-      authBtns.innerHTML = `
-        <button type="button" id="btn-my-profile">@${esc(STATE.user.username)} (${esc(STATE.user.rank)})</button>
-        <button type="button" id="btn-logout">Logout</button>`;
-      document.getElementById('btn-my-profile').onclick = () => openProfilePopup(STATE.user.username);
-      document.getElementById('btn-logout').onclick = doLogout;
-    } else {
-      authBtns.innerHTML = `<button type="button" class="primary" id="btn-login">Login / Register</button>`;
-      document.getElementById('btn-login').onclick = () => openAuthPopup('login', '');
-    }
+    locEl.innerHTML = locHtml;
 
     let nHtml = '';
     if (STATE.view !== 'index') {
@@ -989,7 +1339,7 @@
         nHtml += `<button type="button" class="primary" id="btn-new-topic">+ New Topic</button>`;
       }
     }
-    if (STATE.view === 'thread' && STATE.user && !STATE.user.muted && (!STATE.curThread.lock || STATE.user.isStaff)) {
+    if (STATE.view === 'thread' && canUserReply()) {
       nHtml += `<button type="button" class="primary" id="btn-reply-top">+ Reply</button>`;
     }
     if (STATE.view === 'index' && STATE.user && STATE.user.isAdmin) {
@@ -1112,10 +1462,10 @@
       let html = '';
       const u = STATE.user;
       const isStaff = u && u.isStaff;
+      const canReply = canUserReply();
 
       for (const p of STATE.posts) {
         const isAuthor = u && u.username.toLowerCase() === p.author.toLowerCase();
-        const canReply = u && !u.muted && (!STATE.curThread.lock || isStaff);
         const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
 
         let acts = `<button type="button" data-read-post="${p.idx}">Read Full</button>`;
@@ -1132,12 +1482,12 @@
         html += `
           <div class="card">
             <div class="post-row">
-              ${avatarHtml(48, p.author)}
+              ${avatarHtml(48, p.author, p.avatar)}
               <div class="post-main">
                 <div class="card-meta">
                   <span>
                     <span class="post-author" data-profile-user="${esc(p.author)}">${esc(p.author)}</span>
-                    <span class="badge badge-role">${esc(p.rank)}</span>
+                    <span class="badge">${esc(p.rank)}</span>
                   </span>
                   <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
                 </div>
@@ -1161,12 +1511,13 @@
 
   function renderAll() {
     renderHeader();
+    renderSidebar();
     renderContent();
   }
 
   // ── Delegated Click & Message Handlers ─────────────────────────────────────
 
-  document.getElementById('crumbs').addEventListener('click', (e) => {
+  document.getElementById('forum-loc').addEventListener('click', (e) => {
     const link = e.target.closest('[data-nav]');
     if (!link) return;
     const nav = link.getAttribute('data-nav');
@@ -1237,7 +1588,6 @@
   document.getElementById('comp-submit-btn').onclick = submitComposer;
   document.getElementById('comp-cancel-btn').onclick = closeComposer;
 
-  // Handle gfx: links clicked inside popHtm popups
   window.addEventListener('message', (e) => {
     if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
     if (!e.data || typeof e.data !== 'object') return;
@@ -1251,6 +1601,8 @@
 
     if (cmd.startsWith('profile:')) {
       openProfilePopup(decodeURIComponent(cmd.slice(8)));
+    } else if (cmd === 'logout') {
+      doLogout();
     } else if (cmd.startsWith('reply:')) {
       openComposer('reply');
     } else if (cmd.startsWith('quote:')) {
@@ -1285,6 +1637,8 @@
   };
 
   STATE.hostBase = resolveHostBase();
+  const brandIcon = document.getElementById('brand-icon');
+  if (brandIcon) brandIcon.src = iconUrl('Zf');
   loadIndex().catch(err => showStatus('Could not load forums: ' + err.message));
 })();
 </script>
