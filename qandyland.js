@@ -25,6 +25,7 @@ const Krystals = require('./qandyland-krystals.js');
 const DOS      = require('./qandyland-dos.js');
 const Command  = require('./qandyland-command.js');
 const Upstash  = require('./qandyland-upstash.js');
+const Forums   = require('./qandyland-forums.js');
 
 UNIVAC.inject({
   fileLoad:        DOS.fileLoad,
@@ -620,6 +621,10 @@ function extractAuthFields(rec, fallbackUsername) {
 function extractPlayerFields(rec, sp) {
   rec = rec || {};
   return {
+    username:  rec.username || '',
+    rank:      rec.rank || 'Qandy User',
+    signature: rec.signature || '',
+    created:   rec.created || DOS.timestamp(),
     item:      rec.item || DEFAULT_PLAYER_ITEM,
     avatar:    String(rec.avatar || '').split('-')[0],
     sector:    rec.sector || sp.sector,
@@ -631,6 +636,84 @@ function extractPlayerFields(rec, sp) {
   };
 }
 
+function getUserAuthDrive(drive) {
+  var qandyDrive = DOS.resolveDriveName('qandy');
+  if (qandyDrive) {
+    var qObj = DOS.getDrive(qandyDrive);
+    if (qObj && !qObj.readOnly) return qandyDrive;
+  }
+  // Fallback for local/offline RAM testing when qandy:/ is not mounted
+  if (drive) {
+    var dName = DOS.resolveDriveName(drive);
+    var dObj = dName ? DOS.getDrive(dName) : null;
+    if (dObj && !dObj.readOnly && dObj.type !== 'upstash') return dName;
+  }
+  return null;
+}
+
+async function saveUserSnapshot(player, session, overrides) {
+  if (!player || !player.drive || !player.userKey) return false;
+
+  var target = await getPlayerStorageTarget(player.drive);
+  if (!target.ok) return false;
+
+  var pPath = target.dir + '/' + player.userKey;
+  var existingRes = await DOS.fileLoad(target.drive, '/', pPath, 'system');
+  var existingRec = existingRes.success ? (parsePlayerRecord(existingRes.content) || {}) : {};
+
+  var appCfg = await getDriveAppConfig(player.drive);
+  var sp = { sector: '', zStr: '' };
+  var pItem = existingRec.item || DEFAULT_PLAYER_ITEM;
+  var pSector = existingRec.sector || '';
+  var pZStr = existingRec.z || '';
+  var invContent = existingRec.inventory !== undefined ? existingRec.inventory : '';
+
+  if (appCfg.world) {
+    var gfxZBase = await getDriveZBase(player.drive);
+    sp = await getSpawnDefaults(player.drive, gfxZBase);
+    pItem = (player.item && player.item.length >= 2)
+      ? player.item.substring(0, 2)
+      : (existingRec.item || DEFAULT_PLAYER_ITEM);
+    pSector = player.map || existingRec.sector || sp.sector;
+    pZStr = (player.z != null)
+      ? encodeZ(parseInt(player.z, 10) || 0, gfxZBase)
+      : (existingRec.z || sp.zStr);
+
+    if (existingRec.inventory === undefined) invContent = DEFAULT_PLAYER_INV;
+    if (player.fullPath) {
+      var invLoad = await DOS.fileLoad(player.drive, '/', player.fullPath, session || 'system');
+      if (invLoad.success && invLoad.content != null) {
+        invContent = invLoad.content;
+      }
+    }
+  }
+
+  var baseAvatar = String(
+    (player.avatar !== undefined && player.avatar !== '' ? player.avatar : existingRec.avatar) || ''
+  ).split('-')[0];
+
+  var merged = extractPlayerFields(Object.assign({}, existingRec, {
+    username:  player.username || existingRec.username || player.userKey,
+    created:   player.created || existingRec.created || DOS.timestamp(),
+    item:      pItem,
+    avatar:    baseAvatar,
+    sector:    pSector,
+    z:         pZStr,
+    status:    player.status || existingRec.status || 'player',
+    lastLogin: player.lastLogin || existingRec.lastLogin || DOS.timestamp(),
+    server:    player.server !== undefined ? player.server : (existingRec.server || ''),
+    inventory: invContent
+  }, overrides || {}), sp);
+
+  await ensureDirPath(target.drive, target.dir);
+  var saveRes = await DOS.fileSave(target.drive, '/', pPath, serializePlayerRecord(merged), 'system', 'system');
+  if (saveRes.success) {
+    player.hasProfile = true;
+    return true;
+  }
+  return false;
+}
+
 async function saveUserAuthRecord(authDrive, userKey, authRec, createOnly) {
   await ensureDirPath(authDrive, 'u');
   var payload = serializePlayerRecord(extractAuthFields(authRec, userKey));
@@ -639,67 +722,6 @@ async function saveUserAuthRecord(authDrive, userKey, authRec, createOnly) {
     'system', 'system', null,
     createOnly ? { createOnly: true } : undefined
   );
-}
-
-async function saveUserSnapshot(player, session, overrides) {
-  if (!player || !player.drive || !player.userKey) return { success: false };
-  var drive = player.drive;
-
-  var target = await getPlayerStorageTarget(drive);
-  if (!target.ok) return { success: false, error: target.error };
-
-  await ensureDirPath(target.drive, target.dir);
-
-  var pPath = target.dir + '/' + player.userKey;
-  var gfxZBase = await getDriveZBase(drive);
-  var sp = await getSpawnDefaults(drive, gfxZBase);
-
-  var existing = {};
-  var exLoad = await DOS.fileLoad(target.drive, '/', pPath, 'system');
-  if (exLoad.success && exLoad.content) {
-    existing = parsePlayerRecord(exLoad.content) || {};
-  }
-
-  var cleanAvatar = String(player.avatar != null ? player.avatar : (existing.avatar || '')).split('-')[0];
-
-  var invContent = existing.inventory !== undefined ? existing.inventory : DEFAULT_PLAYER_INV;
-  if (player.fullPath) {
-    var pFile = await DOS.fileLoad(drive, '/', player.fullPath, session || 'system');
-    if (pFile.success && typeof pFile.content === 'string') {
-      invContent = pFile.content;
-    }
-  }
-
-  var itemId = (player.item && player.item.length >= 2)
-    ? player.item.substring(0, 2)
-    : (existing.item || DEFAULT_PLAYER_ITEM);
-  var zStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
-  var nowTs = DOS.timestamp();
-
-  // Only player/game data is written here; /u/ is never touched
-  var record = {
-    username:  player.username || existing.username || player.userKey,
-    item:      itemId,
-    avatar:    cleanAvatar,
-    sector:    player.map || existing.sector || sp.sector,
-    z:         zStr,
-    status:    (overrides && overrides.status !== undefined) ? overrides.status : (player.status || existing.status || 'player'),
-    lastLogin: (overrides && overrides.lastLogin !== undefined) ? overrides.lastLogin : (player.lastLogin || existing.lastLogin || nowTs),
-    server:    (overrides && overrides.server !== undefined) ? overrides.server : (player.server !== undefined ? player.server : (existing.server || '')),
-    inventory: invContent
-  };
-
-  return await DOS.fileSave(target.drive, '/', pPath, serializePlayerRecord(record), 'system', 'system');
-}
-
-async function getUserAuthDrive(drive) {
-  var upstashNs = await getUpstashGfxNamespace(drive);
-  if (upstashNs) {
-    // Fail closed: Upstash-enabled drives MUST use qandy:, never fall back to RAM
-    return DOS.resolveDriveName('qandy');
-  }
-  // Standalone non-Upstash drive stores u/ locally (or on gfxPlayerFile's drive)
-  return DOS.resolveDriveName(drive);
 }
 
 function getGfxGameName(drive, upstashNs) {
@@ -718,6 +740,142 @@ function getGfxGameName(drive, upstashNs) {
     .toLowerCase();
 }
 
+function parseBoolSetting(raw, defaultVal) {
+  if (raw === null || raw === undefined) return defaultVal;
+  var s = String(raw).trim().toLowerCase();
+  if (!s) return defaultVal;
+  if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true;
+  if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+  return defaultVal;
+}
+
+async function getDriveAppConfig(drive) {
+  var cfg = {
+    world: true,
+    autoSaveMs: 0,
+    profileInArchive: false,
+    lazyProfile: false
+  };
+  var resolved = DOS.resolveDriveName(drive);
+  if (!resolved) return cfg;
+
+  var [wRes, aRes, pRes, lRes] = await Promise.all([
+    DOS.fileLoad(resolved, '/', 'a/gfxWorld', 'system'),
+    DOS.fileLoad(resolved, '/', 'a/gfxAutoSave', 'system'),
+    DOS.fileLoad(resolved, '/', 'a/gfxProfileArchive', 'system'),
+    DOS.fileLoad(resolved, '/', 'a/gfxLazyProfile', 'system')
+  ]);
+
+  if (wRes.success) {
+    cfg.world = parseBoolSetting(wRes.content, true);
+  } else if (!(await DOS.dirExists(resolved, 'w')) && (await DOS.dirExists(resolved, 'f/forums'))) {
+    cfg.world = false;
+  }
+
+  if (pRes.success) cfg.profileInArchive = parseBoolSetting(pRes.content, false);
+  if (lRes.success) cfg.lazyProfile = parseBoolSetting(lRes.content, false);
+
+  if (aRes.success && aRes.content != null) {
+    var rawAuto = String(aRes.content).trim().toLowerCase();
+    if (rawAuto === 'true' || rawAuto === 'yes' || rawAuto === 'on' || rawAuto === '1') {
+      cfg.autoSaveMs = 2000;
+    } else if (rawAuto === 'false' || rawAuto === 'no' || rawAuto === 'off' || rawAuto === '0' || rawAuto === '') {
+      cfg.autoSaveMs = 0;
+    } else {
+      var parsedMs = parseInt(rawAuto, 10);
+      if (!isNaN(parsedMs) && parsedMs > 0) {
+        cfg.autoSaveMs = Math.max(250, parsedMs);
+      }
+    }
+  }
+
+  return cfg;
+}
+
+var autoSaveTimers   = new Map();
+var autoSaveInFlight = new Map();
+var autoSaveDirty    = new Set();
+
+async function runAutoSaveGfx(driveName) {
+  var resolved = DOS.resolveDriveName(driveName);
+  if (!resolved) return { ok: false, error: 'Drive not mounted.' };
+
+  if (autoSaveInFlight.has(resolved)) {
+    autoSaveDirty.add(resolved);
+    return await autoSaveInFlight.get(resolved);
+  }
+
+  autoSaveDirty.delete(resolved);
+  var promise = (async function () {
+    var res = { ok: true };
+    try {
+      res = await upstashAdmin.saveGfx(resolved);
+      if (!res.ok) {
+        console.warn('[Upstash AutoSave] ' + resolved + ':/ failed: ' + res.error);
+      }
+    } catch (e) {
+      console.warn('[Upstash AutoSave] ' + resolved + ':/ error:', e.message);
+      res = { ok: false, error: e.message };
+    } finally {
+      autoSaveInFlight.delete(resolved);
+    }
+    if (autoSaveDirty.has(resolved)) {
+      return await runAutoSaveGfx(resolved);
+    }
+    return res;
+  })();
+
+  autoSaveInFlight.set(resolved, promise);
+  return await promise;
+}
+
+function cancelAutoSaveGfx(driveName) {
+  var resolved = DOS.resolveDriveName(driveName) || driveName;
+  if (!resolved) return;
+  if (autoSaveTimers.has(resolved)) {
+    clearTimeout(autoSaveTimers.get(resolved));
+    autoSaveTimers.delete(resolved);
+  }
+  autoSaveDirty.delete(resolved);
+}
+
+async function scheduleAutoSaveGfx(driveName, customDelayMs) {
+  var resolved = DOS.resolveDriveName(driveName);
+  if (!resolved) return;
+  var appCfg = await getDriveAppConfig(resolved);
+  var delayMs = (typeof customDelayMs === 'number') ? customDelayMs : appCfg.autoSaveMs;
+  if (!(delayMs > 0)) return;
+  if (!(await getUpstashGfxNamespace(resolved))) return;
+
+  autoSaveDirty.add(resolved);
+  if (autoSaveTimers.has(resolved)) {
+    clearTimeout(autoSaveTimers.get(resolved));
+  }
+  var timer = setTimeout(function () {
+    autoSaveTimers.delete(resolved);
+    runAutoSaveGfx(resolved);
+  }, delayMs);
+  if (timer.unref) timer.unref();
+  autoSaveTimers.set(resolved, timer);
+}
+
+async function flushAllAutoSaves() {
+  var pendingDrives = new Set();
+  autoSaveTimers.forEach(function (timer, dn) {
+    clearTimeout(timer);
+    pendingDrives.add(dn);
+  });
+  autoSaveTimers.clear();
+  autoSaveDirty.forEach(function (dn) { pendingDrives.add(dn); });
+  autoSaveInFlight.forEach(function (_p, dn) { pendingDrives.add(dn); });
+
+  var tasks = [];
+  pendingDrives.forEach(function (dn) {
+    tasks.push(runAutoSaveGfx(dn));
+  });
+  await Promise.allSettled(tasks);
+}
+
 async function getPlayerStorageTarget(drive) {
   var upstashNs = await getUpstashGfxNamespace(drive);
   var gameName = getGfxGameName(drive, upstashNs);
@@ -725,7 +883,9 @@ async function getPlayerStorageTarget(drive) {
     return { ok: false, error: 'Cannot determine game name for drive "' + drive + '".' };
   }
 
-  var targetDrive = upstashNs
+  var appCfg = await getDriveAppConfig(drive);
+  var useQandy = upstashNs && !appCfg.profileInArchive;
+  var targetDrive = useQandy
     ? DOS.resolveDriveName('qandy')
     : DOS.resolveDriveName(drive);
 
@@ -733,7 +893,7 @@ async function getPlayerStorageTarget(drive) {
   if (!driveObj) {
     return {
       ok: false,
-      error: upstashNs
+      error: useQandy
         ? 'Player storage drive "qandy" is not mounted.'
         : 'Drive "' + drive + '" is not mounted.'
     };
@@ -749,6 +909,15 @@ var inFlightUsers = new Set();
 
 async function removePlayerFromWorld(player, session) {
   if (!player || !player.drive) return '';
+
+  var appCfg = await getDriveAppConfig(player.drive);
+  if (!appCfg.world) {
+    if (!appCfg.lazyProfile && player.userKey && !player.skipSaveOnExit) {
+      player.server = '';
+      await saveUserSnapshot(player, session, { server: '' });
+    }
+    return '';
+  }
 
   var omegaOutput = '';
   var fileExistsRes = player.fullPath
@@ -786,7 +955,7 @@ async function removePlayerFromWorld(player, session) {
     await runOmegaScript('w/z');
   }
 
-  if (player.userKey && !player.skipSaveOnExit) {
+  if (player.userKey && !player.skipSaveOnExit && (!appCfg.lazyProfile || player.hasProfile)) {
     player.server = '';
     await saveUserSnapshot(player, session, { server: '' });
   }
@@ -806,23 +975,38 @@ async function removePlayerFromWorld(player, session) {
   return omegaOutput;
 }
 
-setInterval(function () {
-  var now = Date.now();
-  for (var entry of playerIndex.entries()) {
-    var sess = entry[0];
-    var p = entry[1];
-    if (p && p.lastSeen && (now - p.lastSeen > IDLE_LOGOUT_MS)) {
-      playerIndex.delete(sess);
-      removePlayerFromWorld(p, sess);
+function resolveRequestDrive(rawDrive) {
+  if (!rawDrive) return null;
+  var direct = DOS.resolveDriveName(rawDrive);
+  if (direct) return direct;
+
+  var clean = String(rawDrive).trim().replace(/:$/, '');
+  var stripped = clean.replace(/\.(json|gfx)$/i, '');
+  var noPrefix = stripped.replace(/^cylon-/i, '');
+  if (noPrefix && DOS.getDrive(noPrefix)) return noPrefix;
+
+  var mounted = DOS.mounts();
+  var targetLower = clean.toLowerCase();
+  var strippedLower = stripped.toLowerCase();
+  for (var i = 0; i < mounted.length; i++) {
+    var src = String(mounted[i].source || '').split(/[?#]/)[0];
+    var base = path.basename(src).toLowerCase();
+    if (base && (base === targetLower || base.replace(/\.(json|gfx)$/i, '') === strippedLower)) {
+      return mounted[i].name;
     }
   }
-}, 30000).unref();
+  return null;
+}
 
 // ── Plugboard Command Processor ───────────────────────────────────────────────
 
 async function plugboard(req, stacker, plugs, drive, session) {
 
-  drive = DOS.resolveDriveName(drive) || drive;
+  drive = resolveRequestDrive(drive) || drive;
+  if (!drive || !DOS.getDrive(drive)) {
+    console.warn('plugboard: drive "' + drive + '" is not mounted');
+    return respondRetro(stacker, 'S^LE14^S', null);
+  }
 
   if (session && kickedSessions.has(session)) {
     var kickedMsg = kickedSessions.get(session).msg;
@@ -935,16 +1119,19 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
   var avatarBeforeTape = player.avatar;
 
+  var appCfg = await getDriveAppConfig(drive);
   let tape = "";
-  if ((await DOS.fileExists(drive, '/', 'w/b')).exists) await runfile('w/b');
-  if (
-    player.fullPath &&
-    player.item &&
-    !player.item.startsWith('Za') &&
-    player.map &&
-    (await DOS.fileExists(drive, '/', 'w/' + player.map + '/b')).exists
-  ) {
-    await runfile('w/' + player.map + '/b');
+  if (appCfg.world) {
+    if ((await DOS.fileExists(drive, '/', 'w/b')).exists) await runfile('w/b');
+    if (
+      player.fullPath &&
+      player.item &&
+      !player.item.startsWith('Za') &&
+      player.map &&
+      (await DOS.fileExists(drive, '/', 'w/' + player.map + '/b')).exists
+    ) {
+      await runfile('w/' + player.map + '/b');
+    }
   }
 
   var refresh = true;
@@ -1351,12 +1538,16 @@ async function plugboard(req, stacker, plugs, drive, session) {
             moveTokens:     1,
             lastMoveRefill: Date.now()
           };
-          playerIndex.set(session, player);
-          if (await DOS.dirExists(drive, 'w')) { await runtape("XaZa"); }
-          playerIndex.set(session, player);
-
-          await runtape("XaZa");
-          if (!player.item) player.item = 'Za' + (player.pubId || '');
+          if (appCfg.world) {
+            playerIndex.set(session, player);
+            if (await DOS.dirExists(drive, 'w')) {
+              await runtape("XaZa");
+            }
+            if (!player.item) player.item = 'Za' + (player.pubId || '');
+          } else {
+            player.item = 'Za' + (player.pubId || '');
+            playerIndex.set(session, player);
+          }
 
           player.persistentLogin = await isPersistentLoginDrive(drive);
 
@@ -1395,9 +1586,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
           column = plugs.length;
           break;
         }
-        if (!player.item || player.item.startsWith('Za')) {
-          await runtape("Xa" + DEFAULT_PLAYER_ITEM + DEFAULT_PLAYER_INV + "--");
-        }
         var guestName = 'guest' + (player.pubId || '0000');
         player.username   = guestName;
         player.userKey    = null;
@@ -1405,15 +1593,25 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.lastActive = player.lastSeen;
         initMoveBucket(player, player.lastSeen);
 
-        if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
-          await runfile('w/a', { suppressSectorHooks: true });
+        if (appCfg.world) {
+          if (!player.item || player.item.startsWith('Za')) {
+            await runtape("Xa" + DEFAULT_PLAYER_ITEM + DEFAULT_PLAYER_INV + "--");
+          }
+          if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
+            await runfile('w/a', { suppressSectorHooks: true });
+          }
+          if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
+            await runfile('w/' + player.map + '/a');
+          }
+          output += "S^LG" + guestName + "--^S";
+          await runtape("Vi");
+        } else {
+          player.item = 'Sa' + (player.pubId || '0000');
+          playerIndex.set(session, player);
+          output += "S^LG" + guestName + "--^S";
+          refresh = false;
+          skipPostTick = true;
         }
-        if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
-          await runfile('w/' + player.map + '/a');
-        }
-
-        output += "S^LG" + guestName + "--^S";
-        await runtape("Vi");
         break;
       }
 
@@ -1492,7 +1690,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
           // 2. Load player save record from target.drive:/<target.dir>/<userKey>
           let gfxZBase = await getDriveZBase(drive);
-          let sp = await getSpawnDefaults(drive, gfxZBase);
+          let sp = appCfg.world ? await getSpawnDefaults(drive, gfxZBase) : { sector: '', zStr: '' };
           let pLoad = await DOS.fileLoad(target.drive, '/', pSavePath, 'system');
           if (!pLoad.success && pLoad.error && pLoad.error !== 'file not found') {
             output += "S^LE14^S";
@@ -1503,33 +1701,33 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
           let pRec = pLoad.success ? parsePlayerRecord(pLoad.content) : null;
           let playerNeedsSave = false;
-          if (!pRec) {
+          if (!pRec && !appCfg.lazyProfile) {
             pRec = extractPlayerFields(null, sp);
             playerNeedsSave = true;
           }
 
-          // Game-level status check (ban or mute)
-          let gameStInfo = parsePlayerStatus(pRec.status);
-          if (gameStInfo.expired) {
-            pRec.status = 'player';
-            playerNeedsSave = true;
-          } else if (gameStInfo.type === 'ban') {
-            output += "S^LE22^S";
-            refresh = false; skipPostTick = true;
-            column = plugs.length;
-            break;
-          }
-
-          // Single-server lock check (scoped to this game's save file)
-          if (pRec.server && pRec.server !== serverUrl) {
-            if (playerNeedsSave) {
-              await ensureDirPath(target.drive, target.dir);
-              await DOS.fileSave(target.drive, '/', pSavePath, serializePlayerRecord(pRec), 'system', 'system');
+          if (pRec) {
+            let gameStInfo = parsePlayerStatus(pRec.status);
+            if (gameStInfo.expired) {
+              pRec.status = 'player';
+              playerNeedsSave = true;
+            } else if (gameStInfo.type === 'ban') {
+              output += "S^LE22^S";
+              refresh = false; skipPostTick = true;
+              column = plugs.length;
+              break;
             }
-            output += "S^LE23^S";
-            refresh = false; skipPostTick = true;
-            column = plugs.length;
-            break;
+
+            if (appCfg.world && pRec.server && pRec.server !== serverUrl) {
+              if (playerNeedsSave) {
+                await ensureDirPath(target.drive, target.dir);
+                await DOS.fileSave(target.drive, '/', pSavePath, serializePlayerRecord(pRec), 'system', 'system');
+              }
+              output += "S^LE23^S";
+              refresh = false; skipPostTick = true;
+              column = plugs.length;
+              break;
+            }
           }
 
           let alreadyActive = false;
@@ -1558,50 +1756,93 @@ async function plugboard(req, stacker, plugs, drive, session) {
             player.username = null;
           }
 
-          let pId      = pRec.item || DEFAULT_PLAYER_ITEM;
-          let pSector  = pRec.sector || sp.sector;
-          let pZStr    = pRec.z || sp.zStr;
-          let pAvatar  = pRec.avatar || '';
-          let pContent = pRec.inventory !== undefined ? pRec.inventory : DEFAULT_PLAYER_INV;
-          let newPubId = await UNIVAC.tickOdometer(drive);
-          let nowTs    = DOS.timestamp();
+          let nowTs = DOS.timestamp();
+          player.hasProfile = !!pRec;
 
-          let restoredPath = 'w/' + pSector + '/' + pId + pZStr + newPubId + pAvatar;
-          await DOS.fileSave(drive, '/', restoredPath, pContent, session, session);
-          await DOS.fileSave(drive, '/', 'p/' + newPubId, pSector + pZStr + pAvatar, session, session);
+          if (appCfg.world) {
+            let pId      = (pRec && pRec.item) || DEFAULT_PLAYER_ITEM;
+            let pSector  = (pRec && pRec.sector) || sp.sector;
+            let pZStr    = (pRec && pRec.z) || sp.zStr;
+            let pAvatar  = (pRec && pRec.avatar) || '';
+            let pContent = (pRec && pRec.inventory !== undefined) ? pRec.inventory : DEFAULT_PLAYER_INV;
+            let newPubId = await UNIVAC.tickOdometer(drive);
 
-          player.fullPath   = restoredPath;
-          player.map        = pSector;
-          player.z          = decodeZ(pZStr, gfxZBase);
-          player.item       = pId + newPubId;
-          player.avatar     = pAvatar;
-          player.pubId      = newPubId;
-          player.username   = exactName;
-          player.userKey    = userKey;
-          player.status     = pRec.status || 'player';
-          player.created    = authRec.created || nowTs;
-          player.lastLogin  = nowTs;
-          player.server     = serverUrl;
-          player.lastSeen   = Date.now();
-          player.lastActive = player.lastSeen;
+            let restoredPath = 'w/' + pSector + '/' + pId + pZStr + newPubId + pAvatar;
+            await DOS.fileSave(drive, '/', restoredPath, pContent, session, session);
+            await DOS.fileSave(drive, '/', 'p/' + newPubId, pSector + pZStr + pAvatar, session, session);
 
-          initMoveBucket(player, player.lastSeen);
-          if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
-            await runfile('w/a', { suppressSectorHooks: true });
+            player.fullPath   = restoredPath;
+            player.map        = pSector;
+            player.z          = decodeZ(pZStr, gfxZBase);
+            player.item       = pId + newPubId;
+            player.avatar     = pAvatar;
+            player.pubId      = newPubId;
+            player.username   = exactName;
+            player.userKey    = userKey;
+            player.status     = (pRec && pRec.status) || 'player';
+            player.created    = authRec.created || nowTs;
+            player.lastLogin  = nowTs;
+            player.server     = serverUrl;
+            player.lastSeen   = Date.now();
+            player.lastActive = player.lastSeen;
+
+            initMoveBucket(player, player.lastSeen);
+            if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
+              await runfile('w/a', { suppressSectorHooks: true });
+            }
+            if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
+              await runfile('w/' + player.map + '/a');
+            }
+
+            if (!appCfg.lazyProfile || pRec) {
+              await saveUserSnapshot(player, session, {
+                status:    player.status,
+                lastLogin: player.lastLogin,
+                server:    serverUrl
+              });
+            }
+
+            output += "S^LI" + exactName + "--^S";
+            await runtape("Vi");
+          } else {
+            let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            let newPubId = player.pubId || '';
+            if (!newPubId) {
+              for (let i = 0; i < 4; i++) newPubId += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+
+            player.fullPath   = null;
+            player.map        = '';
+            player.z          = 0;
+            player.item       = 'Sa' + newPubId;
+            player.avatar     = (pRec && pRec.avatar) || '';
+            player.pubId      = newPubId;
+            player.username   = exactName;
+            player.userKey    = userKey;
+            player.status     = (pRec && pRec.status) || 'player';
+            player.created    = authRec.created || nowTs;
+            player.lastLogin  = (pRec && pRec.lastLogin) || nowTs;
+            player.server     = '';
+            player.lastSeen   = Date.now();
+            player.lastActive = player.lastSeen;
+
+            playerIndex.set(session, player);
+
+            if (!appCfg.lazyProfile) {
+              await saveUserSnapshot(player, session, {
+                status:    player.status,
+                lastLogin: nowTs,
+                server:    serverUrl
+              });
+            } else if (playerNeedsSave && pRec) {
+              await saveUserSnapshot(player, session, { status: player.status });
+            }
+
+            output += "S^LI" + exactName + "--^S";
+            refresh = false;
+            skipPostTick = true;
+            await Forums.onPlayerLogin(player);
           }
-          if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
-            await runfile('w/' + player.map + '/a');
-          }
-
-          await saveUserSnapshot(player, session, {
-            status:    player.status,
-            lastLogin: player.lastLogin,
-            server:    serverUrl
-          });
-
-          output += "S^LI" + exactName + "--^S";
-          await runtape("Vi");
-
         } finally {
           inFlightUsers.delete(lockKey);
         }
@@ -1688,7 +1929,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           }
 
           // If guest had collected items/avatar before registering, carry them into gfxPlayerFile
-          if (player.item && !player.item.startsWith('Za')) {
+          if (appCfg.world && !appCfg.lazyProfile && player.item && !player.item.startsWith('Za')) {
             player.username  = uName;
             player.userKey   = userKey;
             player.status    = 'player';
@@ -1738,46 +1979,48 @@ async function plugboard(req, stacker, plugs, drive, session) {
   }
 
   if (!skipPostTick && session) {
-    if (player.item && player.item.length >= 2) {
-      var team = player.item.substring(0, 2);
-      if (team >= 'Sa' && team <= 'Sd') {
-        let tsLoad = await DOS.fileLoad(drive, '/', 'w/' + team, session);
-        let tsStr = (tsLoad.success && tsLoad.content) ? tsLoad.content : "";
-        if (tsStr.indexOf(player.map) < 0) {
-          tsStr = tsStr + player.map;
-          await DOS.fileSave(drive, '/', 'w/' + team, tsStr, session, 'system');
+    if (appCfg.world) {
+      if (player.item && player.item.length >= 2) {
+        var team = player.item.substring(0, 2);
+        if (team >= 'Sa' && team <= 'Sd') {
+          let tsLoad = await DOS.fileLoad(drive, '/', 'w/' + team, session);
+          let tsStr = (tsLoad.success && tsLoad.content) ? tsLoad.content : "";
+          if (tsStr.indexOf(player.map) < 0) {
+            tsStr = tsStr + player.map;
+            await DOS.fileSave(drive, '/', 'w/' + team, tsStr, session, 'system');
+          }
         }
       }
-    }
 
-    if (player.pubId && player.map) {
-      let tagPath = 'w/' + player.map + '/Xt' + player.pubId;
-      let tagRes = await DOS.fileLoad(drive, '/', tagPath, session);
-      if (tagRes.success && tagRes.content) {
-        let attackVal = tagRes.content.substring(4, 6);
-        await DOS.fileDelete(drive, '/', tagPath, session);
-        if ((await DOS.fileExists(drive, '/', 'w/t')).exists) {
-          await runfile('w/t', { opt: attackVal });
+      if (player.pubId && player.map) {
+        let tagPath = 'w/' + player.map + '/Xt' + player.pubId;
+        let tagRes = await DOS.fileLoad(drive, '/', tagPath, session);
+        if (tagRes.success && tagRes.content) {
+          let attackVal = tagRes.content.substring(4, 6);
+          await DOS.fileDelete(drive, '/', tagPath, session);
+          if ((await DOS.fileExists(drive, '/', 'w/t')).exists) {
+            await runfile('w/t', { opt: attackVal });
+          }
         }
       }
-    }
 
-    if (
-      player.fullPath &&
-      player.item &&
-      !player.item.startsWith('Za') &&
-      player.map &&
-      (await DOS.fileExists(drive, '/', 'w/' + player.map + '/c')).exists
-    ) {
-      await runfile('w/' + player.map + '/c');
-    }
-    if ((await DOS.fileExists(drive, '/', 'w/c')).exists) await runfile('w/c');
+      if (
+        player.fullPath &&
+        player.item &&
+        !player.item.startsWith('Za') &&
+        player.map &&
+        (await DOS.fileExists(drive, '/', 'w/' + player.map + '/c')).exists
+      ) {
+        await runfile('w/' + player.map + '/c');
+      }
+      if ((await DOS.fileExists(drive, '/', 'w/c')).exists) await runfile('w/c');
 
-    let curZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
-    if (player.chatPath && player.chatLoc !== (player.map + curZStr)) {
-      await DOS.fileDelete(drive, '/', player.chatPath, session);
-      player.chatPath = null;
-      player.chatLoc  = null;
+      let curZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
+      if (player.chatPath && player.chatLoc !== (player.map + curZStr)) {
+        await DOS.fileDelete(drive, '/', player.chatPath, session);
+        player.chatPath = null;
+        player.chatLoc  = null;
+      }
     }
 
     var now = Date.now();
@@ -1787,6 +2030,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
     }
     playerIndex.set(session, player);
   }
+
+  if (!appCfg.world) refresh = false;
 
   if (refresh) {
     let list = await DOS.fileList(drive, 'w/' + player.map, null, session);
@@ -2721,10 +2966,19 @@ function isLivePlayerWorldFile(entryName) {
   return (id >= 'Sa' && id < 'Ua') || id === 'Za';
 }
 
-function isRuntimeWorldEntry(entryName, ts) {
+function isRuntimeWorldEntry(entryName, ts, options) {
   var n = String(entryName || '');
   if (ts && String(ts).charAt(0) === 'X') return true;
-  if (n.indexOf('p/') === 0 || n.indexOf('b/') === 0 || n.indexOf('u/') === 0) return true;
+  if (n.indexOf('b/') === 0 || n.indexOf('u/') === 0) return true;
+  if (n === 'p' || n.indexOf('p/') === 0) {
+    if (options && options.preserveProfileDir) {
+      var dirNoSlash = options.preserveProfileDir.replace(/\/+$/, '');
+      if (n === 'p' || n === dirNoSlash || n.indexOf(dirNoSlash + '/') === 0) {
+        return false;
+      }
+    }
+    return true;
+  }
   if (isLivePlayerWorldFile(n)) return true;
 
   var mSec = /^w\/[^/]+\/([^/]+)$/.exec(n);
@@ -2752,8 +3006,16 @@ async function buildCleanGfxArchive(driveName) {
     return { ok: false, error: 'Failed to parse exported drive JSON.' };
   }
 
+  var appCfg = await getDriveAppConfig(resolved);
+  var upstashNs = await getUpstashGfxNamespace(resolved);
+  var preserveProfileDir = null;
+  if (appCfg.profileInArchive) {
+    var gameName = getGfxGameName(resolved, upstashNs);
+    if (gameName) preserveProfileDir = 'p/' + gameName + '/';
+  }
+
   archive.entries = (archive.entries || []).filter(function (e) {
-    return !isRuntimeWorldEntry(e.name, e.timestamp);
+    return !isRuntimeWorldEntry(e.name, e.timestamp, { preserveProfileDir: preserveProfileDir });
   });
 
   return {
@@ -2888,6 +3150,7 @@ async function flushAllPlayersToUpstash() {
     }
   }
   await Promise.allSettled(tasks);
+  await flushAllAutoSaves();
 }
 
 var upstashAdmin = {
@@ -3164,6 +3427,13 @@ var server = http.createServer(function (req, res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-Token');
   }
 
+  var PUBLIC_GFX_ALLOWLIST = new Set(
+    (process.env.PUBLIC_GFX_ALLOWLIST || 'cylon-desktop.gfx,cylon-queville.gfx')
+      .split(',')
+      .map(function (s) { return s.trim().toLowerCase(); })
+      .filter(Boolean)
+  );
+
   if (req.method === 'OPTIONS') {
     res.writeHead(originAllowed ? 204 : 403);
     return res.end();
@@ -3204,6 +3474,8 @@ var server = http.createServer(function (req, res) {
         var driveNames = [];
         for (var di = 0; di < mountedList.length; di++) {
           var m = mountedList[di];
+          var dCfg = await getDriveAppConfig(m.name);
+          if (!dCfg.world) continue;
           if ((m.source && /\.gfx$/i.test(m.source)) || (await DOS.dirExists(m.name, 'w'))) {
             driveNames.push(m.name);
           }
@@ -3255,6 +3527,14 @@ var server = http.createServer(function (req, res) {
         return res.end('Too Many Requests');
       }
 
+      var isForumReq = (typeof command === 'string' && command.indexOf('FORUM:') === 0);
+
+      if (isForumReq) {
+        return await enqueueSession(session, function () {
+          return Forums.handleRequest(req, res, command.slice(6), session);
+        });
+      }
+
       var isGfxDev = (typeof command === 'string' && command.indexOf('GFX:') === 0);
 
       if (!isGfxDev && (typeof command !== 'string' || command.length > MAX_PLUGS_LEN)) {
@@ -3299,9 +3579,12 @@ var server = http.createServer(function (req, res) {
   var pathname = path.posix.normalize(decodedPath);
   if (pathname === '/') pathname = '/index.htm';
 
-  // Serve published .gfx snapshots for mounted Upstash-enabled drives instead of stale disk copies
+  // Serve published .gfx snapshots only for explicitly allowlisted public .gfx files
   if (/^\/[^/]+\.gfx$/i.test(pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
     var reqBase = path.posix.basename(pathname);
+    if (!PUBLIC_GFX_ALLOWLIST.has(reqBase.toLowerCase())) {
+      return serve404(res);
+    }
     var publishedJson = findPublishedSnapshotForRequest(reqBase);
     if (publishedJson !== null) {
       res.writeHead(200, {
@@ -3341,7 +3624,8 @@ var server = http.createServer(function (req, res) {
       top === 'qandyland.cfg' ||
       base === 'package.json' ||
       base === 'package-lock.json' ||
-      /^qandyland.*\.js$/i.test(base)
+      /^qandyland.*\.js$/i.test(base) ||
+      (path.extname(base).toLowerCase() === '.gfx' && !PUBLIC_GFX_ALLOWLIST.has(base))
     ) {
       return serve404(res);
     }
@@ -3438,6 +3722,15 @@ async function _proceedWithStartup() {
 (async function _initializeServer() {
   await _proceedWithStartup();
   await initUpstashGfxDrives();
+  await Forums.init({
+    dos: DOS,
+    getPlayers: () => playerIndex,
+    getKicked: () => kickedSessions,
+    removeFromWorld: removePlayerFromWorld,
+    parseStatus: parsePlayerStatus,
+    parseDuration: parseDurationToStatus,
+    getUserAuthDrive: typeof getUserAuthDrive === 'function' ? getUserAuthDrive : (() => DOS.resolveDriveName('qandy'))
+  });
 
   server.listen(PORT, '0.0.0.0', function () {
     Krystals.init(server);

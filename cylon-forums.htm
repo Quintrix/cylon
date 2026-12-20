@@ -3,491 +3,1289 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" type="image/png" href="/i/Zf.png">
-<title>Forums</title>
+<title>Qandy Forums</title>
+<link rel="icon" href="i/Aq.png">
 <script src="cylon-sdk.js"></script>
-<script src="cylon-gfx-itemid.js"></script>
-<script src="cylon-gfx.js"></script>
 <style>
-body, html {
-    margin: 0; padding: 0; width: 100%; height: 100%;
-    background-color: var(--bg-color, #000);
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%; width: 100%;
+    background: var(--bg-color, #000);
     color: var(--fg-color, #0f0);
     font-family: var(--font-face, monospace);
-    display: flex; align-items: flex-start; justify-content: center;
-    overflow: hidden; user-select: none; -webkit-user-select: none;
-}
-#desktop-wrapper {
-    position: relative;
-    background-color: var(--bg-color, #000);
-    border: 2px solid var(--sel-bg, #333);
-    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
-    overflow: hidden; box-sizing: border-box;
-}
-#tiles-layer, #icons-layer {
-    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-}
-#tiles-layer { z-index: 5; }
-#icons-layer { z-index: 10; }
-.icon-wrap {
-    position: absolute; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    border-radius: 4px; transition: background-color 0.1s;
-    overflow: visible;
-}
-.icon-wrap:hover { background-color: rgba(255,255,255,0.12); z-index: 20; }
-.icon-wrap:active { transform: scale(0.95); background-color: rgba(255,255,255,0.22); }
-.icon-wrap.is-text-only {
-    pointer-events: none;
-    cursor: default;
-}
-.icon-wrap.is-text-only:hover,
-.icon-wrap.is-text-only:active {
-    background-color: transparent;
-    transform: none;
-}
-.icon-wrap.is-text-only .icon-img {
-    display: none;
-}
-.icon-label {
-    position: absolute;
-    left: 102%;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: clamp(9px, 1.55vw, 15px);
-    font-weight: bold;
-    color: var(--fg-color, #0f0);
-    font-family: var(--font-face, monospace);
-    text-shadow: 1px 1px 1px #000, -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000;
-    text-align: left;
-    line-height: 1.15;
-    width: max-content;
-    white-space: pre;
-    padding: 2px 5px;
-    pointer-events: auto;
-    cursor: pointer;
-}
-.icon-wrap:hover .icon-label {
-    color: var(--sel-fg, #fff);
-    text-decoration: underline;
-}
-.icon-wrap.is-text-only .icon-label {
-    left: 10%;
-    pointer-events: none;
-    cursor: default;
-    text-decoration: none;
-}
-.icon-wrap.is-text-only.is-desc .icon-label {
-    font-size: clamp(8px, 1.35vw, 13px);
-    font-weight: normal;
+    font-size: 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #app {
+    display: flex; flex-direction: column;
+    min-height: 100vh; width: 100%;
+  }
+  #topbar {
+    flex: 0 0 auto;
+    background: var(--case-bg, #080808);
+    color: var(--case-fg, #0a0);
+    border-bottom: 1px solid var(--case-fg, #0a0);
+    padding: 6px 8px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .bar-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; flex-wrap: wrap;
+  }
+  .crumbs {
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    font-weight: bold; font-size: 13px;
+    color: inherit;
+  }
+  .crumb-link {
+    color: inherit;
+    cursor: pointer; text-decoration: underline;
+  }
+  .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  button {
+    font-family: inherit; font-size: 12px; font-weight: bold;
+    padding: 6px 10px; border-radius: 4px; cursor: pointer;
+    background: var(--menu-bg, #111);
     color: var(--menu-fg, #ccc);
-}
-.icon-wrap.is-text-only.is-header .icon-label {
-    font-size: clamp(10px, 1.8vw, 17px);
-    letter-spacing: 1px;
-    color: var(--sel-fg, var(--fg-color, #0f0));
-}
-#bg-canvas {
-    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-    z-index: 1; image-rendering: pixelated;
-}
+    border: 1px solid var(--menu-fg, #ccc);
+    touch-action: manipulation;
+  }
+  button.primary {
+    background: var(--sel-bg, #222);
+    color: var(--sel-fg, #0f0);
+    border-color: var(--sel-fg, #0f0);
+  }
+  button.danger {
+    background: var(--menu-bg, #111);
+    color: var(--menu-fg, #ccc);
+    border: 1px dashed var(--menu-fg, #ccc);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:active { opacity: 0.75; }
+
+  #main-scroll {
+    flex: 1 0 auto;
+    padding: 8px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .bottom-spacer {
+    flex: 0 0 auto;
+    height: 45vh;
+    min-height: 200px;
+  }
+
+  /* Top-anchored Composer (stays visible above virtual keyboard!) */
+  #composer {
+    display: none;
+    background: var(--menu-bg, #111);
+    color: var(--menu-fg, #aaa);
+    border: 1px solid var(--menu-fg, #aaa);
+    border-radius: 4px;
+    padding: 8px;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #composer.open { display: flex; }
+  .comp-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-weight: bold; color: inherit;
+  }
+  input[type="text"], textarea {
+    width: 100%; font-family: inherit; font-size: 14px;
+    padding: 6px 8px; border-radius: 3px;
+    background: var(--input-bg, #000);
+    color: var(--input-fg, #0f0);
+    border: 1px solid var(--menu-fg, #444);
+  }
+  textarea { resize: vertical; min-height: 92px; }
+
+  .cat-header {
+    background: var(--sel-bg, #222);
+    color: var(--sel-fg, #0f0);
+    border: 1px solid var(--sel-fg, #0f0);
+    border-color: color-mix(in srgb, var(--sel-fg, #0f0) 45%, transparent);
+    padding: 5px 8px;
+    font-weight: bold; font-size: 13px;
+    border-radius: 3px;
+    margin-top: 4px;
+  }
+  .card {
+    background: var(--bg-color, #000);
+    background: color-mix(in srgb, var(--fg-color, #0f0) 6%, var(--bg-color, #000));
+    color: var(--fg-color, #0f0);
+    border: 1px solid var(--fg-color, #0f0);
+    border-color: color-mix(in srgb, var(--fg-color, #0f0) 35%, var(--bg-color, #000));
+    border-radius: 4px;
+    padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .card.clickable { cursor: pointer; }
+  .card.clickable:active { border-color: var(--fg-color, #0f0); }
+
+  .card-top {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  }
+  .card-title {
+    font-weight: bold; font-size: 15px;
+    color: var(--fg-color, #0f0);
+    word-break: break-word;
+  }
+  .card-desc {
+    font-size: 12px; color: var(--fg-color, #0f0); opacity: 0.78; line-height: 1.35;
+  }
+  .card-meta {
+    font-size: 11px; color: var(--fg-color, #0f0); opacity: 0.78;
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+  }
+
+  .badge {
+    display: inline-block; padding: 1px 5px; border-radius: 3px;
+    font-size: 10px; font-weight: bold; text-transform: uppercase;
+    border: 1px solid currentColor; margin-right: 4px;
+  }
+  .badge-pin {
+    background: var(--sel-bg, #333);
+    color: var(--sel-fg, #0f0);
+    border-color: var(--sel-fg, #0f0);
+  }
+  .badge-lock { color: var(--fg-color, #0f0); opacity: 0.9; }
+  .badge-role { color: var(--fg-color, #0f0); opacity: 0.85; }
+
+  /* Post card with 3x3 Ga Grass Tile Avatar */
+  .post-row {
+    display: flex; gap: 10px; align-items: flex-start;
+  }
+  .avatar-box {
+    flex: 0 0 auto;
+    width: 48px; height: 48px;
+    position: relative;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    overflow: hidden;
+    cursor: pointer;
+    background: #1a4d1a;
+  }
+  .avatar-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    width: 100%; height: 100%;
+  }
+  .avatar-grid img {
+    width: 100%; height: 100%;
+    display: block; image-rendering: pixelated;
+  }
+  .post-main {
+    flex: 1 1 auto; min-width: 0;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .post-author {
+    font-weight: bold; color: var(--fg-color, #0f0);
+    text-decoration: underline; cursor: pointer;
+  }
+  .post-snippet {
+    white-space: pre-wrap; word-break: break-word;
+    line-height: 1.4; color: var(--fg-color, #0f0);
+    cursor: pointer;
+    max-height: 5.8em; overflow: hidden;
+  }
+  .post-actions {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px;
+  }
+  .pager {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 6px 0; font-size: 12px;
+  }
+  .empty-note {
+    text-align: center; padding: 24px 12px;
+    color: var(--fg-color, #0f0); opacity: 0.72;
+  }
+  .status-banner {
+    padding: 6px 8px; border-radius: 3px; font-size: 12px; font-weight: bold;
+    border: 1px solid var(--sel-fg, #0f0);
+    color: var(--sel-fg, #0f0);
+    background: var(--sel-bg, #333);
+  }
 </style>
 </head>
 <body>
-<div id="desktop-wrapper">
-    <canvas id="bg-canvas"></canvas>
-    <div id="tiles-layer"></div>
-    <div id="icons-layer"></div>
+<div id="app">
+  <div id="topbar">
+    <div class="bar-row">
+      <div class="crumbs" id="crumbs">Forums</div>
+      <div class="btn-group" id="auth-btns"></div>
+    </div>
+    <div class="bar-row" id="subbar">
+      <div class="btn-group" id="nav-btns"></div>
+      <div class="btn-group" id="mod-btns"></div>
+    </div>
+  </div>
+
+  <div id="main-scroll">
+    <div id="composer">
+      <div class="comp-head">
+        <span id="comp-title">Compose</span>
+        <div class="btn-group">
+          <button type="button" class="primary" id="comp-submit-btn">Post</button>
+          <button type="button" id="comp-cancel-btn">Cancel</button>
+        </div>
+      </div>
+      <input type="text" id="comp-subject" placeholder="Topic Title" maxlength="60">
+      <textarea id="comp-body" placeholder="Write your message..." maxlength="8000"></textarea>
+    </div>
+
+    <div id="status-area"></div>
+    <div id="content"></div>
+    <div class="bottom-spacer" aria-hidden="true"></div>
+  </div>
 </div>
+
 <script>
 (function() {
-    'use strict';
+  'use strict';
 
-    const STATE = {
-        authOpen: false,
-        authMode: 'login',
-        username: '',
-        isGuest: true
-    };
+  const STATE = {
+    view: 'index', // 'index' | 'board' | 'thread'
+    session: null,
+    user: null,
+    categories: [],
+    boards: [],
+    curBoard: null,
+    boardPage: 1,
+    boardTotalPages: 1,
+    threads: [],
+    curThread: null,
+    threadPage: 1,
+    threadTotalPages: 1,
+    posts: [],
+    composerMode: null, // 'post' | 'reply' | 'edit'
+    editIdx: 0,
+    submitting: false,
+    hostBase: ''
+  };
 
-    const vhLabelCache = Object.create(null);
-
-    const AUTH_ERRORS = {
-        '03': 'Username must be letters and numbers only.',
-        '04': 'Username must be at least 3 characters.',
-        '05': 'Username must be under 16 characters.',
-        '07': 'Invalid characters in password.',
-        '08': 'Password must be at least 4 characters.',
-        '09': 'Invalid username or password.',
-        '10': 'That username is already taken.',
-        '16': 'Username must start with a capital letter.',
-        '17': 'Username cannot start with "guest".',
-        '20': 'Account is already logged in.',
-        '21': 'Already logged in.',
-        '22': 'This account has been banned.',
-        '23': 'Account is active on another server.',
-        '24': 'Disconnected due to inactivity.'
-    };
-
-    function esc(s) {
-        return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-        }[c]));
+  function resolveHostBase() {
+    try {
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      const p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
     }
+    return 'https://qandy.onrender.com';
+  }
 
-    function formatVh(raw) {
-        return String(raw || '').replace(/_/g, ' ').replace(/;/g, '\n');
+  function endpointUrl() {
+    return STATE.hostBase + '/qandyland.js';
+  }
+
+  function tileGaUrl() {
+    return STATE.hostBase + '/t/Ga.png';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[c]));
+  }
+
+  function fmtDate(ts) {
+    if (!ts || ts.length < 12) return ts || '';
+    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
+  }
+
+  function scrollPageTop() {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }
+
+  function showStatus(msg) {
+    const el = document.getElementById('status-area');
+    if (!msg) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="status-banner">${esc(msg)}</div>`;
+  }
+
+  function clearPopupForceAndHide() {
+    if (typeof window.setPopForce === 'function') window.setPopForce('hidden');
+    if (typeof window.hpop === 'function') window.hpop();
+  }
+
+  function avatarHtml(sizePx, username) {
+    const src = esc(tileGaUrl());
+    let cells = '';
+    for (let i = 0; i < 9; i++) {
+      cells += `<img src="${src}" alt="">`;
     }
+    const clickAttr = username ? `data-profile-user="${esc(username)}"` : '';
+    return `<div class="avatar-box" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;"><div class="avatar-grid">${cells}</div></div>`;
+  }
 
-    async function loadFileVhLabel(fullPath) {
-        if (!fullPath) return null;
-        if (Object.prototype.hasOwnProperty.call(vhLabelCache, fullPath)) {
-            return vhLabelCache[fullPath];
+  function popupAvatarHtml(sizePx) {
+    const src = esc(tileGaUrl());
+    let imgs = '';
+    for (let row = 0; row < 3; row++) {
+      let rowCells = '';
+      for (let col = 0; col < 3; col++) {
+        const cellSz = Math.floor(sizePx / 3);
+        rowCells += `<td style="padding:0;margin:0;border:0;"><img src="${src}" width="${cellSz}" height="${cellSz}" style="display:block;image-rendering:pixelated;"></td>`;
+      }
+      imgs += `<tr>${rowCells}</tr>`;
+    }
+    return `<table cellpadding="0" cellspacing="0" border="0" style="border:1px solid currentColor;border-collapse:collapse;background:#1a4d1a;margin:0 auto;">${imgs}</table>`;
+  }
+
+  async function postRaw(cPayload) {
+    const body = new URLSearchParams();
+    body.append('c', cPayload);
+    body.append('d', 'cylon-forums.gfx');
+    if (STATE.session) body.append('s', STATE.session);
+
+    const res = await fetch(endpointUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.text();
+  }
+
+  async function forumCall(payloadObj) {
+    const txt = await postRaw('FORUM:' + JSON.stringify(payloadObj));
+    let data;
+    try { data = JSON.parse(txt); } catch (e) { throw new Error('Invalid server response'); }
+    if (data && data.kicked) {
+      handleSessionKicked(data.error || 'Session ended. Please log in again.');
+    }
+    return data;
+  }
+
+  function handleSessionKicked(msg) {
+    STATE.session = null;
+    STATE.user = null;
+    closeComposer();
+    renderHeader();
+    showStatus(msg || 'Your session was ended. Please log in again.');
+  }
+
+  const AUTH_ERRORS = {
+    '03': 'Username must be letters and numbers only.',
+    '04': 'Username must be at least 3 characters.',
+    '05': 'Username must be 15 characters or less.',
+    '07': 'Invalid password format.',
+    '08': 'Password must be at least 4 characters.',
+    '09': 'Invalid username or password.',
+    '10': 'That username is already taken.',
+    '14': 'Server storage error.',
+    '16': 'Username must start with a capital letter (A-Z).',
+    '17': 'Username cannot start with "guest".',
+    '20': 'Account is already logged in elsewhere.',
+    '21': 'Already logged in.',
+    '22': 'This account is banned.'
+  };
+
+  async function ensureSession() {
+    if (STATE.session) return STATE.session;
+    const pong = await postRaw('ST');
+    if (pong.startsWith('ST')) {
+      STATE.session = pong.slice(2).trim();
+      return STATE.session;
+    }
+    throw new Error('Could not establish session.');
+  }
+
+  function parseAuthPong(pong) {
+    if (pong.indexOf('LO--') !== -1 && pong.indexOf('LC') === -1) {
+      STATE.session = null;
+      STATE.user = null;
+    }
+    const le = /LE(\d{2})/.exec(pong);
+    if (le) {
+      return { ok: false, error: AUTH_ERRORS[le[1]] || ('Auth error ' + le[1]) };
+    }
+    const lc = /LC([^-]+)--/.exec(pong);
+    if (lc) {
+      STATE.session = null;
+      return { ok: true, created: true, username: lc[1] };
+    }
+    const li = /LI([^-]+)--/.exec(pong);
+    if (li) {
+      return { ok: true, loggedIn: true, username: li[1] };
+    }
+    return { ok: false, error: 'Unexpected auth response.' };
+  }
+
+  // ── Auth Modals (popInput) ─────────────────────────────────────────────────
+
+  function openAuthPopup(mode, msg) {
+    const isReg = (mode === 'register');
+    clearPopupForceAndHide();
+
+    window.popInput({
+      id: 'forum-auth',
+      title: isReg ? 'Create Qandy Account' : 'Forum Login',
+      subtitle: 'Username starts with A-Z (3-15 chars). Password 4+ chars.',
+      message: msg || '',
+      layout: 'stack',
+      width: '300px',
+      force: true,
+      fields: [
+        { name: 'user', label: 'Username', type: 'text', placeholder: 'username', maxLength: 15, autoFocus: true },
+        { name: 'pass', label: 'Password', type: 'password', placeholder: 'password', submitAction: 'submit' }
+      ],
+      actions: [
+        { label: isReg ? 'Register' : 'Login', action: 'submit', primary: true },
+        { label: isReg ? 'Back to Login' : 'New Account', action: 'toggle', kind: 'link' },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (action, values) => {
+      if (action === 'cancel') { window.hpopInput(); return; }
+      if (action === 'toggle') {
+        openAuthPopup(isReg ? 'login' : 'register', '');
+        return;
+      }
+      if (action === 'submit') {
+        const u = String(values.user || '').trim();
+        const p = String(values.pass || '');
+        if (!u || !p) {
+          window.updatePopInput({ message: 'Enter username and password.' });
+          return;
         }
-        const dos = window.CylonGFX.getDOS();
-        if (!dos) return null;
-        let text = null;
         try {
-            const raw = await dos.load(fullPath);
-            if (typeof raw === 'string' && raw) {
-                // Prefer Vh...-- placed after Xx (display label), else first Vh...--
-                const afterXx = raw.match(/Xx[\s\S]*?Vh([\s\S]*?)--/);
-                const firstVh = raw.match(/Vh([\s\S]*?)--/);
-                const m = afterXx || firstVh;
-                if (m) text = formatVh(m[1]);
-            }
-        } catch (e) {}
-        vhLabelCache[fullPath] = text;
-        return text;
-    }
-
-    // Decorate CylonGFX static object rendering so every object reads its Vh-- tag
-    // from the mounted .gfx file and positions it to the right (or inline for Za)
-    const origBuildStaticObj = window.CylonGFX._buildStaticObj;
-    window.CylonGFX._buildStaticObj = function(sector, fname) {
-        const wrap = origBuildStaticObj.call(this, sector, fname);
-        if (!wrap) return wrap;
-
-        const iconId = fname.substring(0, 2);
-        const z = parseInt(wrap.getAttribute('data-z'), 10);
-        const fullPath = wrap.getAttribute('data-path');
-        const lbl = wrap.querySelector('.icon-label');
-
-        if (iconId === 'Za') {
-            wrap.classList.add('is-text-only');
-            const y = Math.floor(z / (this.gridWide || 14));
-            const x = z % (this.gridWide || 14);
-            if (y === 0) wrap.classList.add('is-header');
-            else if (y >= 2 && y <= 7 && x >= 4) wrap.classList.add('is-desc');
-            if (lbl) lbl.textContent = '';
-        } else if (lbl) {
-            lbl.addEventListener('pointerup', (ev) => {
-                if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-                ev.stopPropagation();
-                window.zdown(z, ev.clientX, ev.clientY, ev);
-            });
-        }
-
-        loadFileVhLabel(fullPath).then((vhText) => {
-            if (!wrap.isConnected || !lbl) return;
-            if (vhText !== null) {
-                lbl.textContent = vhText;
-                wrap.setAttribute('data-label', vhText);
-            } else if (iconId === 'Za') {
-                lbl.textContent = '';
-            }
-        });
-
-        return wrap;
-    };
-
-    function openAuthModal(mode, errMsg) {
-        STATE.authOpen = true;
-        STATE.authMode = mode || 'login';
-        const isCreate = STATE.authMode === 'new';
-
-        popInput({
-            title: isCreate ? 'Create Qandy Account' : 'Qandy BBS Login',
-            subtitle: isCreate
-                ? 'Username starts with a capital letter (A-Z)'
-                : 'Sign in with your /u/ account or browse as Guest',
-            message: errMsg || '',
-            force: true,
-            topLinks: [
-                {
-                    label: isCreate ? '[Have an account? Login]' : '[Create New Account]',
-                    action: 'switch'
-                }
-            ],
-            fields: [
-                { name: 'user', type: 'text', label: 'Username', autoFocus: true },
-                { name: 'pass', type: 'password', label: 'Password', submitAction: 'submit' }
-            ],
-            actions: [
-                { label: isCreate ? 'Create' : 'Login', action: 'submit', primary: true },
-                { label: 'Guest', action: 'guest', kind: 'link' }
-            ],
-            onClose: () => { STATE.authOpen = false; }
-        }, async (act, vals) => {
-            if (act === 'switch') {
-                return openAuthModal(isCreate ? 'login' : 'new');
-            }
-            if (act === 'guest') {
-                STATE.authOpen = false;
-                hpopInput();
-                if (!window.playerItem || window.playerItem.startsWith('Za')) {
-                    await window.CylonGFX.handleGfxCommand('guest', '');
-                }
-                return;
-            }
-            if (act === 'submit') {
-                const u = String(vals.user || '').trim();
-                const p = String(vals.pass || '');
-                if (!u || !p) {
-                    return updatePopInput({ message: 'Enter username and password.' });
-                }
-                await window.CylonGFX.handleGfxCommand(isCreate ? 'new' : 'login', { user: u, pass: p });
-            }
-        });
-    }
-
-    function sendPlug(plugStr) {
-        if (!plugStr) return;
-        if (window.gfxDo === 'RF') window.gfxDo = '';
-        window.gfxDo += plugStr;
-        if (!window.CylonGFX.isSyncing) {
-            window.CylonGFX.networkTick();
-        }
-    }
-
-    function handleClickableObject(iconId, z) {
-        const zStr = window.CylonGFX.encodeZ(z, window.CylonGFX.gfxZBase || 52);
-
-        if (iconId === 'Aq') {
-            window.CylonGFX.handleGfxCommand('logout', '').finally(() => {
-                dosExit();
-            });
+          window.updatePopInput({ message: isReg ? 'Creating account...' : 'Logging in...' });
+          await ensureSession();
+          const verb = isReg ? 'LC' : 'LI';
+          const pong = await postRaw(`${verb}${u}--${p}--`);
+          const parsed = parseAuthPong(pong);
+          if (!parsed.ok) {
+            window.updatePopInput({ message: parsed.error });
             return;
-        }
-        if (iconId === 'Ca') {
-            window.CylonGFX.handleGfxCommand('who', '');
+          }
+          if (parsed.created) {
+            openAuthPopup('login', 'Account created! Please log in.');
             return;
-        }
-        sendPlug('OD' + iconId + zStr);
-    }
-
-    window.zdown = function(z) {
-        const gfx = window.CylonGFX;
-        if (!gfx) return;
-
-        const wraps = Array.from(document.querySelectorAll('.icon-wrap[data-z="' + z + '"]:not(.is-text-only)'));
-        if (wraps.length === 0) {
-            gfx.walkToZ(z);
-            return;
-        }
-
-        const firstPath = wraps[0].getAttribute('data-path') || '';
-        const fname = firstPath.substring(firstPath.lastIndexOf('/') + 1);
-        const iconId = fname.substring(0, 2);
-
-        gfx.walkToZ(z, () => handleClickableObject(iconId, z));
-    };
-
-    window.serverdown = function(plugs) {
-        if (!plugs) return;
-        let col = 0;
-
-        while (col < plugs.length) {
-            const cmd = plugs.slice(col, col + 2);
-            col += 2;
-
-            if (cmd === 'Vg') {
-                openAuthModal('login');
-            } else if (cmd === 'LI') {
-                const end = plugs.indexOf('--', col);
-                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
-                col = end !== -1 ? end + 2 : plugs.length;
-                STATE.username = name;
-                STATE.isGuest = false;
-                if (STATE.authOpen) {
-                    STATE.authOpen = false;
-                    hpopInput();
-                }
-            } else if (cmd === 'LG') {
-                const end = plugs.indexOf('--', col);
-                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
-                col = end !== -1 ? end + 2 : plugs.length;
-                STATE.username = name;
-                STATE.isGuest = true;
-            } else if (cmd === 'LC') {
-                const end = plugs.indexOf('--', col);
-                const name = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
-                col = end !== -1 ? end + 2 : plugs.length;
-                if (STATE.authOpen) {
-                    openAuthModal('login', 'Account "' + name + '" created! Please log in.');
-                }
-            } else if (cmd === 'LO') {
-                const end = plugs.indexOf('--', col);
-                if (end !== -1) col = end + 2;
-                STATE.username = '';
-                STATE.isGuest = true;
-            } else if (cmd === 'LE') {
-                const code = plugs.slice(col, col + 2);
-                col += 2;
-                const msg = AUTH_ERRORS[code] || ('Login error (' + code + ')');
-                if (STATE.authOpen) {
-                    updatePopInput({ message: msg });
-                } else {
-                    pop('<div style="padding:10px;color:#f55;">' + esc(msg) + '</div>', 'center');
-                }
-            } else if (cmd === 'Vh') {
-                const end = plugs.indexOf('--', col);
-                const raw = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
-                col = end !== -1 ? end + 2 : plugs.length;
-                const formatted = esc(raw.replace(/_/g, ' ')).replace(/;/g, '<br>');
-                pop('<div style="padding:12px;text-align:center;line-height:1.45;">' + formatted + '</div>', 'center');
-            } else if (cmd === 'WH') {
-                const end = plugs.indexOf('--', col);
-                const raw = end !== -1 ? plugs.slice(col, end) : plugs.slice(col);
-                col = end !== -1 ? end + 2 : plugs.length;
-                const rows = raw ? raw.split('~').filter(Boolean) : [];
-                const body = rows.length
-                    ? rows.map(r => {
-                        const parts = r.split('|');
-                        return '<div>' + esc(parts[0]) + (parts[1] ? ' <span style="opacity:0.6;">(' + esc(parts[1]) + ')</span>' : '') + '</div>';
-                    }).join('')
-                    : '<div>(No users online)</div>';
-                pop('<div style="padding:10px 14px;min-width:180px;"><b>Who\'s Online</b><hr style="border-color:#444;">' + body + '</div>', 'center');
-            } else if (cmd === 'Vi') {
-                const end = plugs.indexOf('--', col);
-                col = end !== -1 ? end + 2 : plugs.length;
-            }
-        }
-    };
-
-    window.keydown = function(key, e) {
-        const gfx = window.CylonGFX;
-        if (!gfx) return;
-        if (window.parent && window.parent.CylonPopManager && window.parent.CylonPopManager.isMenuOpen) {
-            if (window.parent.CylonPopManager.handleMenuKey(key)) {
-                if (e) e.preventDefault();
-                return;
-            }
-        }
-        if (key === 'ArrowUp') gfx.moveCursor(0, -1);
-        else if (key === 'ArrowDown') gfx.moveCursor(0, 1);
-        else if (key === 'ArrowLeft') gfx.moveCursor(-1, 0);
-        else if (key === 'ArrowRight') gfx.moveCursor(1, 0);
-        else if (key === 'Enter') window.zdown(window.playerZ);
-        else return;
-        if (e) e.preventDefault();
-    };
-
-    function fitToScreen() {
-        const wrapper = document.getElementById('desktop-wrapper');
-        const cols = window.CylonGFX.gridWide || 14;
-        const rows = window.CylonGFX.gridTall || 10;
-        const sw = window.innerWidth, sh = window.innerHeight;
-        if (!sw || !sh) return;
-        const aspect = cols / rows;
-        let w = sw, h = sw / aspect;
-        if (h > sh) { h = sh; w = sh * aspect; }
-        wrapper.style.width = Math.floor(w * 0.98) + 'px';
-        wrapper.style.height = Math.floor(h * 0.98) + 'px';
-    }
-
-    window.onload = async function() {
-        try {
-            if (window.CylonSDK && window.CylonSDK.applyColors) {
-                window.CylonSDK.applyColors(window.parent.CylonColors);
-            }
-
-            const jdos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
-            if (!jdos) throw new Error('CylonDOS not available.');
-
-            let hostOrigin = 'https://cylon.onrender.com';
-            try {
-                const saved = await jdos.load('cylon:/a/cylonHostOrigin');
-                if (saved && saved.trim()) hostOrigin = saved.trim();
-            } catch (e) {}
-
-            const baseUrl = hostOrigin.replace(/\/+$/, '');
-            const serverUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(baseUrl)
-                ? baseUrl + '/qandyland.js'
-                : (/qandy\.onrender\.com/i.test(baseUrl) ? 'https://cylon.onrender.com/qandyland.js' : baseUrl + '/qandyland.js');
-
-            // Mount cylon-forums.gfx into RAM drive "forums" if not already mounted
-            const mounts = await jdos.mounts();
-            if (!mounts.some(m => m.name === 'forums')) {
-                let mounted = false;
-                try {
-                    if (await jdos.exists('cylon:/cylon-forums.gfx')) {
-                        mounted = await CylonCommand('import cylon:/cylon-forums.gfx ram forums');
-                    }
-                } catch (e) {}
-                if (!mounted) {
-                    try {
-                        if (await jdos.exists('cylon-forums.gfx')) {
-                            mounted = await CylonCommand('import cylon-forums.gfx ram forums');
-                        }
-                    } catch (e) {}
-                }
-                if (!mounted) {
-                    mounted = await CylonCommand('mount ' + baseUrl + '/cylon-forums.gfx ram forums');
-                }
-                if (!mounted) {
-                    throw new Error('Failed to mount cylon-forums.gfx');
-                }
-            }
-
-            // Pick start sector from a/gfxSpawn -> a/gfxSector -> fallback
-            let startSector = 'Aa';
-            for (const p of ['forums:/a/gfxSpawn', 'forums:/a/gfxSector']) {
-                try {
-                    const val = await jdos.load(p);
-                    if (val && val.trim().length === 2) { startSector = val.trim(); break; }
-                } catch (e) {}
-            }
-
-            window.addEventListener('resize', fitToScreen);
-            if (window.ResizeObserver) new ResizeObserver(fitToScreen).observe(document.body);
-
-            // Initialize local sector & fix asset directories before network connect
-            window.remoteQandylandUrl = serverUrl;
-            window.desktopDrive = 'forums';
-            window.gfxDrive = await window.CylonGFX.resolveServerDrive(serverUrl, 'cylon-forums.gfx');
-
-            await window.CylonGFX.init(`forums:/w/${startSector}`);
-            for (const prop of ['gfxTileDir', 'gfxIconDir', 'gfxCharDir', 'gfxMapsDir']) {
-                const val = window.CylonGFX[prop] || '';
-                if (!/^https?:\/\//i.test(val) && !val.startsWith('data:')) {
-                    window.CylonGFX[prop] = baseUrl + '/' + val.replace(/^\/+/, '');
-                }
-            }
-
-            window.CylonGFX._loadedSector = startSector;
-            await window.CylonGFX.ensureSectorCached(startSector);
-            window.CylonGFX.renderSectorTiles(startSector);
-            window.CylonGFX.renderSectorStaticObjects(startSector);
-            fitToScreen();
-
-            // Connect to qandyland.js and start polling
-            const stPong = await window.CylonGFX.gfxPing('ST');
-            await window.CylonGFX.processPong(stPong);
-            window.gfxDo = 'RF';
-            window.CylonGFX.startNetworkTick();
-
-            // Auto-enter as guest so user can walk around & browse boards immediately
-            if (!window.playerItem || window.playerItem.startsWith('Za')) {
-                await window.CylonGFX.handleGfxCommand('guest', '');
-            }
+          }
+          window.hpopInput();
+          showStatus('');
+          await refreshCurrentView();
         } catch (err) {
-            const msg = err && err.message ? err.message : String(err);
-            console.error('Forums boot error:', err);
-            if (typeof print === 'function') print('[.4]Forums error: ' + msg + '[.]\n');
-            if (typeof pop === 'function') pop('<div style="padding:12px;color:#f55;">' + esc(msg) + '</div>', 'center');
+          window.updatePopInput({ message: err.message });
         }
-    };
+      }
+    });
+  }
+
+  async function doLogout() {
+    try {
+      if (STATE.session) await postRaw('LO');
+    } catch (e) {}
+    STATE.session = null;
+    STATE.user = null;
+    closeComposer();
+    await loadIndex();
+  }
+
+  // ── Data Loaders ───────────────────────────────────────────────────────────
+
+  async function loadIndex() {
+    try {
+      const data = await forumCall({ action: 'init' });
+      if (!data.ok) { showStatus(data.error); return; }
+      showStatus('');
+      STATE.user = data.user || null;
+      STATE.categories = data.categories || [];
+      STATE.boards = data.boards || [];
+      STATE.view = 'index';
+      STATE.curBoard = null;
+      STATE.curThread = null;
+      closeComposer();
+      renderAll();
+      scrollPageTop();
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function loadBoard(code, page) {
+    try {
+      const data = await forumCall({ action: 'board', code, page: page || 1 });
+      if (!data.ok) { showStatus(data.error); return; }
+      showStatus('');
+      STATE.curBoard = data.board;
+      STATE.boardPage = data.page;
+      STATE.boardTotalPages = data.totalPages;
+      STATE.threads = data.threads || [];
+      STATE.view = 'board';
+      STATE.curThread = null;
+      closeComposer();
+      renderAll();
+      scrollPageTop();
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function loadThread(code, msgnum, page) {
+    try {
+      const data = await forumCall({ action: 'thread', code, msgnum, page: page || 1 });
+      if (!data.ok) { showStatus(data.error); return; }
+      showStatus('');
+      STATE.curBoard = data.board;
+      STATE.curThread = data.thread;
+      STATE.threadPage = data.page;
+      STATE.threadTotalPages = data.totalPages;
+      STATE.posts = data.posts || [];
+      STATE.view = 'thread';
+      closeComposer();
+      renderAll();
+      scrollPageTop();
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function refreshCurrentView() {
+    try {
+      const initData = await forumCall({ action: 'init' });
+      if (initData.ok) {
+        STATE.user = initData.user || null;
+        STATE.categories = initData.categories || [];
+        STATE.boards = initData.boards || [];
+      }
+      if (STATE.view === 'board' && STATE.curBoard) {
+        await loadBoard(STATE.curBoard.code, STATE.boardPage);
+      } else if (STATE.view === 'thread' && STATE.curBoard && STATE.curThread) {
+        await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+      } else {
+        STATE.view = 'index';
+        renderAll();
+      }
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  // ── Composer (Top-Anchored above Virtual Keyboard) ─────────────────────────
+
+  function openComposer(mode, opts) {
+    if (!STATE.user) { openAuthPopup('login', 'Log in to post.'); return; }
+    opts = opts || {};
+    STATE.composerMode = mode;
+    STATE.editIdx = opts.idx || 0;
+
+    const comp = document.getElementById('composer');
+    const titleEl = document.getElementById('comp-title');
+    const subjEl  = document.getElementById('comp-subject');
+    const bodyEl  = document.getElementById('comp-body');
+    const btnEl   = document.getElementById('comp-submit-btn');
+
+    if (mode === 'post') {
+      titleEl.textContent = 'New Topic: ' + STATE.curBoard.name;
+      subjEl.style.display = 'block';
+      subjEl.value = '';
+      bodyEl.value = '';
+      btnEl.textContent = 'Post Topic';
+    } else if (mode === 'reply') {
+      titleEl.textContent = 'Reply: ' + STATE.curThread.topic;
+      subjEl.style.display = 'none';
+      bodyEl.value = opts.prefill || '';
+      btnEl.textContent = 'Post Reply';
+    } else if (mode === 'edit') {
+      titleEl.textContent = 'Edit Post #' + (opts.idx + 1);
+      subjEl.style.display = opts.idx === 0 ? 'block' : 'none';
+      subjEl.value = opts.title || '';
+      bodyEl.value = opts.body || '';
+      btnEl.textContent = 'Save Edit';
+    }
+
+    comp.classList.add('open');
+    scrollPageTop();
+
+    if (window.CylonSDK && typeof window.CylonSDK.focusInput === 'function') {
+      window.CylonSDK.focusInput(subjEl.style.display !== 'none' ? subjEl : bodyEl);
+    }
+  }
+
+  function closeComposer() {
+    STATE.composerMode = null;
+    document.getElementById('composer').classList.remove('open');
+  }
+
+  async function submitComposer() {
+    if (STATE.submitting) return;
+    const subj = document.getElementById('comp-subject').value;
+    const body = document.getElementById('comp-body').value;
+    const btnEl = document.getElementById('comp-submit-btn');
+
+    STATE.submitting = true;
+    btnEl.disabled = true;
+
+    try {
+      if (STATE.composerMode === 'post') {
+        const res = await forumCall({ action: 'post', code: STATE.curBoard.code, title: subj, body });
+        if (!res.ok) { showStatus(res.error); return; }
+        showStatus('');
+        await loadThread(STATE.curBoard.code, res.msgnum, 1);
+      } else if (STATE.composerMode === 'reply') {
+        const res = await forumCall({ action: 'reply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, body });
+        if (!res.ok) { showStatus(res.error); return; }
+        showStatus('');
+        await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, res.totalPages || 1);
+      } else if (STATE.composerMode === 'edit') {
+        const payload = { action: 'editpost', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: STATE.editIdx, body };
+        if (STATE.editIdx === 0) payload.title = subj;
+        const res = await forumCall(payload);
+        if (!res.ok) { showStatus(res.error); return; }
+        showStatus('');
+        await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+      }
+    } catch (err) {
+      showStatus(err.message);
+    } finally {
+      STATE.submitting = false;
+      btnEl.disabled = false;
+    }
+  }
+
+  // ── Fullscreen Message Popup & User Profile Popup (popHtm + popInput) ──────
+
+  function openMessagePopup(idx) {
+    const post = STATE.posts.find(p => p.idx === idx);
+    if (!post) return;
+
+    const u = STATE.user;
+    const isStaff = u && u.isStaff;
+    const isAuthor = u && u.username.toLowerCase() === post.author.toLowerCase();
+    const canReply = u && !u.muted && (!STATE.curThread.lock || isStaff);
+    const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
+
+    const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
+    let links = [];
+    if (canReply) {
+      links.push(`<a href="gfx:reply:${post.idx}" style="${linkCss}margin-right:10px;">[Reply]</a>`);
+      links.push(`<a href="gfx:quote:${post.idx}" style="${linkCss}margin-right:10px;">[Quote]</a>`);
+    }
+    if (canEdit) {
+      links.push(`<a href="gfx:edit:${post.idx}" style="${linkCss}margin-right:10px;">[Edit]</a>`);
+    }
+    if (isStaff && post.idx > 0) {
+      links.push(`<a href="gfx:delreply:${post.idx}" style="${linkCss}margin-right:10px;">[Delete]</a>`);
+    }
+    links.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
+
+    const sigHtml = post.signature
+      ? `<hr style="border:0;border-top:1px solid currentColor;opacity:0.4;margin:10px 0;"><div style="font-size:12px;opacity:0.85;white-space:pre-wrap;">${esc(post.signature)}</div>`
+      : '';
+
+    const html = `
+      <div style="width:86vw;box-sizing:border-box;padding:8px;color:var(--menu-fg);">
+        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid currentColor;padding-bottom:6px;margin-bottom:8px;">
+          <div>
+            <strong style="font-size:15px;">${esc(post.title || STATE.curThread.topic)}</strong><br>
+            <span style="font-size:12px;">By <a href="gfx:profile:${encodeURIComponent(post.author)}" style="${linkCss}">${esc(post.author)}</a> (${esc(post.rank)}) &middot; ${esc(fmtDate(post.date))}</span>
+          </div>
+          <a href="gfx:hpop" style="${linkCss}font-size:14px;">[X]</a>
+        </div>
+        <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin-bottom:8px;">
+          <tr>
+            <td style="width:78px;vertical-align:top;padding-right:10px;">
+              <a href="gfx:profile:${encodeURIComponent(post.author)}">${popupAvatarHtml(72)}</a>
+            </td>
+            <td style="vertical-align:top;white-space:pre-wrap;word-break:break-word;line-height:1.45;font-size:14px;">${esc(post.body)}</td>
+          </tr>
+        </table>
+        ${sigHtml}
+        <div style="border-top:1px solid currentColor;padding-top:8px;margin-top:8px;text-align:right;font-size:13px;">
+          ${links.join('')}
+        </div>
+      </div>`;
+
+    if (typeof window.setPopForce === 'function') window.setPopForce('visible');
+    window.popHtm(html, 'center');
+  }
+
+  async function openProfilePopup(username) {
+    try {
+      const res = await forumCall({ action: 'profile', username });
+      if (!res.ok) { showStatus(res.error); return; }
+      const p = res.profile;
+      const u = STATE.user;
+      const isSelf  = u && u.username.toLowerCase() === p.username.toLowerCase();
+      const isStaff = u && u.isStaff;
+      const isAdmin = u && u.isAdmin;
+
+      const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
+      let actions = [];
+      if (isSelf) {
+        actions.push(`<a href="gfx:editsig" style="${linkCss}margin-right:10px;">[Edit Signature]</a>`);
+      }
+      if (isStaff && !isSelf && (p.rank !== 'Admin' || isAdmin)) {
+        const muteAct = p.statusType === 'mute' ? 'unmute' : 'mute';
+        const banAct  = p.statusType === 'ban'  ? 'unban'  : 'ban';
+        actions.push(`<a href="gfx:modstatus:${muteAct}:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[${muteAct === 'mute' ? 'Mute' : 'Unmute'}]</a>`);
+        actions.push(`<a href="gfx:modstatus:${banAct}:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[${banAct === 'ban' ? 'Ban' : 'Unban'}]</a>`);
+      }
+      if (isAdmin) {
+        actions.push(`<a href="gfx:setrank:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[Change Rank]</a>`);
+      }
+      actions.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
+
+      const html = `
+        <div style="width:82vw;max-width:360px;box-sizing:border-box;padding:10px;text-align:center;color:var(--menu-fg);">
+          <div style="font-size:16px;font-weight:bold;margin-bottom:8px;">${esc(p.username)}</div>
+          ${popupAvatarHtml(96)}
+          <div style="margin-top:8px;font-size:13px;">
+            <div><strong>Rank:</strong> ${esc(p.rank)}</div>
+            <div><strong>Status:</strong> ${esc(p.status)}</div>
+            ${p.lastLogin ? `<div><strong>Last Login:</strong> ${esc(fmtDate(p.lastLogin))}</div>` : ''}
+          </div>
+          ${p.signature ? `<div style="margin-top:8px;padding:6px;border:1px solid currentColor;font-size:12px;white-space:pre-wrap;">${esc(p.signature)}</div>` : ''}
+          <div style="margin-top:12px;font-size:13px;">${actions.join('')}</div>
+        </div>`;
+
+      if (typeof window.setPopForce === 'function') window.setPopForce('visible');
+      window.popHtm(html, 'center');
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  function openConfirmPopup(title, subtitle, yesLabel, onYes) {
+    clearPopupForceAndHide();
+    window.popInput({
+      id: 'forum-confirm',
+      title,
+      subtitle,
+      align: 'center',
+      width: '290px',
+      force: true,
+      actions: [
+        { label: yesLabel || 'Yes', action: 'yes', primary: true },
+        { label: 'No', action: 'no' }
+      ]
+    }, async (act) => {
+      window.hpopInput();
+      if (act === 'yes') {
+        try { await onYes(); } catch (err) { showStatus(err.message); }
+      }
+    });
+  }
+
+  function openSignaturePopup() {
+    clearPopupForceAndHide();
+    const curSig = (STATE.user && STATE.user.signature) || '';
+    window.popInput({
+      id: 'forum-sig',
+      title: 'Edit Signature',
+      width: '300px',
+      force: true,
+      fields: [{ name: 'sig', label: 'Signature (max 255 chars)', type: 'textarea', value: curSig, maxLength: 255, autoFocus: true }],
+      actions: [
+        { label: 'Save', action: 'save', primary: true },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (act, vals) => {
+      if (act === 'cancel') { window.hpopInput(); return; }
+      try {
+        const res = await forumCall({ action: 'savesig', signature: vals.sig || '' });
+        if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
+        window.hpopInput();
+        await refreshCurrentView();
+      } catch (err) {
+        window.updatePopInput({ message: err.message });
+      }
+    });
+  }
+
+  function openModStatusPopup(kind, targetUser) {
+    clearPopupForceAndHide();
+    const needsDur = (kind === 'mute' || kind === 'ban');
+    window.popInput({
+      id: 'forum-modstatus',
+      title: kind.toUpperCase() + ' ' + targetUser + '?',
+      subtitle: needsDur ? 'Optional duration: 30m, 2h, 7d (blank = permanent). User session will be kicked.' : 'Restore access and kick active session?',
+      width: '300px',
+      force: true,
+      fields: needsDur ? [{ name: 'duration', label: 'Duration (optional)', type: 'text', placeholder: 'e.g. 2h or blank', autoFocus: true }] : [],
+      actions: [
+        { label: 'Yes, ' + kind, action: 'yes', primary: true },
+        { label: 'Cancel', action: 'no', kind: 'link' }
+      ]
+    }, async (act, vals) => {
+      if (act !== 'yes') { window.hpopInput(); return; }
+      try {
+        const res = await forumCall({ action: 'setstatus', username: targetUser, kind, duration: vals.duration || '' });
+        if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
+        window.hpopInput();
+        showStatus(targetUser + ' status updated to: ' + res.status);
+      } catch (err) {
+        window.updatePopInput({ message: err.message });
+      }
+    });
+  }
+
+  function openRankPopup(targetUser) {
+    clearPopupForceAndHide();
+    window.popInput({
+      id: 'forum-rank',
+      title: 'Set Rank: ' + targetUser,
+      subtitle: 'Changing rank kicks the user session so they log back in with updated permissions.',
+      align: 'center',
+      width: '300px',
+      force: true,
+      actions: [
+        { label: 'Qandy User', action: 'Qandy User' },
+        { label: 'Moderator', action: 'Moderator' },
+        { label: 'DevTeam', action: 'DevTeam' },
+        { label: 'Admin', action: 'Admin', primary: true },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (act) => {
+      if (act === 'cancel') { window.hpopInput(); return; }
+      try {
+        const res = await forumCall({ action: 'setrank', username: targetUser, rank: act });
+        if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
+        window.hpopInput();
+        showStatus(targetUser + ' rank changed to ' + res.rank + ' (session kicked).');
+        await refreshCurrentView();
+      } catch (err) {
+        window.updatePopInput({ message: err.message });
+      }
+    });
+  }
+
+  function openMoveThreadPopup() {
+    clearPopupForceAndHide();
+    const others = STATE.boards.filter(b => b.code !== STATE.curBoard.code);
+    if (!others.length) return;
+    window.popInput({
+      id: 'forum-move',
+      title: 'Move Thread',
+      subtitle: 'Boards: ' + others.map(b => b.code + ' (' + b.name + ')').join(', '),
+      width: '300px',
+      force: true,
+      fields: [{ name: 'dest', label: 'Destination board code', type: 'text', placeholder: others[0].code, autoFocus: true, submitAction: 'move' }],
+      actions: [
+        { label: 'Move', action: 'move', primary: true },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (act, vals) => {
+      if (act !== 'move') { window.hpopInput(); return; }
+      try {
+        const res = await forumCall({ action: 'move', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, destCode: vals.dest });
+        if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
+        window.hpopInput();
+        await loadThread(res.destCode, res.msgnum, 1);
+      } catch (err) {
+        window.updatePopInput({ message: err.message });
+      }
+    });
+  }
+
+  // ── Admin Board Management Modals ──────────────────────────────────────────
+
+  function openBoardEditor(existingBoard) {
+    clearPopupForceAndHide();
+    const isEdit = !!existingBoard;
+    const catHint = STATE.categories.map(c => `${c.idx}=${c.name}`).join(', ');
+    const fields = [
+      { name: 'catIdx', label: 'Category # (' + catHint + ')', type: 'number', value: isEdit ? String(existingBoard.catIdx) : '0' },
+      { name: 'name', label: 'Board Name', type: 'text', value: isEdit ? existingBoard.name : '', maxLength: 40, autoFocus: true },
+      { name: 'desc', label: 'Description', type: 'text', value: isEdit ? existingBoard.desc : '', maxLength: 120 },
+      { name: 'readonly', label: 'Staff-only new topics (Read-Only)', type: 'checkbox', checked: isEdit ? !!existingBoard.readonly : false },
+      { name: 'membersonly', label: 'Members Only', type: 'checkbox', checked: isEdit ? !!existingBoard.membersonly : false }
+    ];
+    if (!isEdit) {
+      fields.splice(1, 0, { name: 'code', label: 'Board Code (a-z, 0-9)', type: 'text', placeholder: 'e.g. off_topic', maxLength: 24 });
+    }
+
+    const actions = [
+      { label: 'Save', action: 'save', primary: true }
+    ];
+    // === ADMIN DELETE FORUM (REMARK OUT AFTER DEV) ===
+    if (isEdit) actions.push({ label: 'Delete Board', action: 'delete' });
+    // === END ADMIN DELETE FORUM ===
+    actions.push({ label: 'Cancel', action: 'cancel', kind: 'link' });
+
+    window.popInput({
+      id: 'forum-board-admin',
+      title: isEdit ? ('Edit Board: ' + existingBoard.code) : 'Add New Board',
+      width: '310px',
+      force: true,
+      fields,
+      actions
+    }, async (act, vals) => {
+      if (act === 'cancel') { window.hpopInput(); return; }
+      // === ADMIN DELETE FORUM (REMARK OUT AFTER DEV) ===
+      if (act === 'delete' && isEdit) {
+        openConfirmPopup('Delete Board?', 'Permanently delete "' + existingBoard.name + '" and ALL its posts?', 'Yes, Delete', async () => {
+          const dRes = await forumCall({ action: 'delboard', code: existingBoard.code });
+          if (!dRes.ok) showStatus(dRes.error);
+          else await loadIndex();
+        });
+        return;
+      }
+      // === END ADMIN DELETE FORUM ===
+      if (act === 'save') {
+        try {
+          const res = await forumCall({
+            action: isEdit ? 'editboard' : 'addboard',
+            code: isEdit ? existingBoard.code : vals.code,
+            catIdx: vals.catIdx,
+            name: vals.name,
+            desc: vals.desc,
+            readonly: vals.readonly ? 1 : 0,
+            membersonly: vals.membersonly ? 1 : 0
+          });
+          if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
+          window.hpopInput();
+          await loadIndex();
+        } catch (err) {
+          window.updatePopInput({ message: err.message });
+        }
+      }
+    });
+  }
+
+  // ── Renderers ──────────────────────────────────────────────────────────────
+
+  function renderHeader() {
+    const crumbs = document.getElementById('crumbs');
+    const authBtns = document.getElementById('auth-btns');
+    const navBtns  = document.getElementById('nav-btns');
+    const modBtns  = document.getElementById('mod-btns');
+
+    let cHtml = `<span class="crumb-link" data-nav="index">Forums</span>`;
+    if (STATE.curBoard) {
+      cHtml += ` &rsaquo; <span class="crumb-link" data-nav="board">${esc(STATE.curBoard.name)}</span>`;
+    }
+    if (STATE.curThread) {
+      cHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
+    }
+    crumbs.innerHTML = cHtml;
+
+    if (STATE.user) {
+      authBtns.innerHTML = `
+        <button type="button" id="btn-my-profile">@${esc(STATE.user.username)} (${esc(STATE.user.rank)})</button>
+        <button type="button" id="btn-logout">Logout</button>`;
+      document.getElementById('btn-my-profile').onclick = () => openProfilePopup(STATE.user.username);
+      document.getElementById('btn-logout').onclick = doLogout;
+    } else {
+      authBtns.innerHTML = `<button type="button" class="primary" id="btn-login">Login / Register</button>`;
+      document.getElementById('btn-login').onclick = () => openAuthPopup('login', '');
+    }
+
+    let nHtml = '';
+    if (STATE.view !== 'index') {
+      nHtml += `<button type="button" id="btn-back">Back</button>`;
+    }
+    nHtml += `<button type="button" id="btn-refresh">Refresh</button>`;
+    if (STATE.view === 'board' && STATE.user && !STATE.user.muted) {
+      if (!STATE.curBoard.readonly || STATE.user.isStaff) {
+        nHtml += `<button type="button" class="primary" id="btn-new-topic">+ New Topic</button>`;
+      }
+    }
+    if (STATE.view === 'thread' && STATE.user && !STATE.user.muted && (!STATE.curThread.lock || STATE.user.isStaff)) {
+      nHtml += `<button type="button" class="primary" id="btn-reply-top">+ Reply</button>`;
+    }
+    if (STATE.view === 'index' && STATE.user && STATE.user.isAdmin) {
+      nHtml += `<button type="button" class="primary" id="btn-add-board">+ Add Board</button>`;
+    }
+    navBtns.innerHTML = nHtml;
+
+    let mHtml = '';
+    if (STATE.view === 'thread' && STATE.user && STATE.user.isStaff) {
+      mHtml += `
+        <button type="button" id="btn-stick">${STATE.curThread.stick ? 'Unpin' : 'Pin'}</button>
+        <button type="button" id="btn-lock">${STATE.curThread.lock ? 'Unlock' : 'Lock'}</button>
+        <button type="button" id="btn-move">Move</button>
+        <button type="button" class="danger" id="btn-del-thread">Del Thread</button>`;
+    }
+    modBtns.innerHTML = mHtml;
+
+    if (document.getElementById('btn-back')) {
+      document.getElementById('btn-back').onclick = () => {
+        if (STATE.view === 'thread') loadBoard(STATE.curBoard.code, STATE.boardPage);
+        else loadIndex();
+      };
+    }
+    document.getElementById('btn-refresh').onclick = refreshCurrentView;
+    if (document.getElementById('btn-new-topic')) document.getElementById('btn-new-topic').onclick = () => openComposer('post');
+    if (document.getElementById('btn-reply-top')) document.getElementById('btn-reply-top').onclick = () => openComposer('reply');
+    if (document.getElementById('btn-add-board')) document.getElementById('btn-add-board').onclick = () => openBoardEditor(null);
+
+    if (document.getElementById('btn-stick')) {
+      document.getElementById('btn-stick').onclick = async () => {
+        try {
+          await forumCall({ action: 'stick', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+        } catch (err) { showStatus(err.message); }
+      };
+      document.getElementById('btn-lock').onclick = async () => {
+        try {
+          await forumCall({ action: 'lock', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+        } catch (err) { showStatus(err.message); }
+      };
+      document.getElementById('btn-move').onclick = openMoveThreadPopup;
+      document.getElementById('btn-del-thread').onclick = () => {
+        openConfirmPopup('Delete Thread?', 'Delete "' + STATE.curThread.topic + '" and all replies?', 'Yes, Delete', async () => {
+          const res = await forumCall({ action: 'delthread', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          if (!res.ok) showStatus(res.error);
+          else await loadBoard(STATE.curBoard.code, 1);
+        });
+      };
+    }
+  }
+
+  function renderContent() {
+    const out = document.getElementById('content');
+    const isAdmin = STATE.user && STATE.user.isAdmin;
+
+    if (STATE.view === 'index') {
+      let html = '';
+      for (const cat of STATE.categories) {
+        const catBoards = STATE.boards.filter(b => b.catIdx === cat.idx);
+        if (!catBoards.length && !isAdmin) continue;
+        html += `<div class="cat-header">${esc(cat.name)}</div>`;
+        for (const b of catBoards) {
+          const adminCtrl = isAdmin ? `
+            <div class="btn-group">
+              <button type="button" data-bmove="up" data-code="${esc(b.code)}">&uarr;</button>
+              <button type="button" data-bmove="down" data-code="${esc(b.code)}">&darr;</button>
+              <button type="button" data-bedit="${esc(b.code)}">Edit</button>
+            </div>` : '';
+          html += `
+            <div class="card clickable" data-open-board="${esc(b.code)}">
+              <div class="card-top">
+                <div>
+                  <div class="card-title">${esc(b.name)}${b.readonly ? ' <span class="badge">Staff Topics</span>' : ''}</div>
+                  <div class="card-desc">${esc(b.desc)}</div>
+                </div>
+                ${adminCtrl}
+              </div>
+              <div class="card-meta">
+                <span>${b.topics} topics &middot; ${b.replies} replies</span>
+                <span>${b.lastpost ? ('Last: ' + esc(b.lastpost) + ' (' + esc(fmtDate(b.lastdate)) + ')') : 'No posts yet'}</span>
+              </div>
+            </div>`;
+        }
+      }
+      out.innerHTML = html || `<div class="empty-note">No boards found.</div>`;
+      return;
+    }
+
+    if (STATE.view === 'board') {
+      let html = '';
+      if (!STATE.threads.length) {
+        html = `<div class="empty-note">No topics in this board yet.</div>`;
+      } else {
+        for (const t of STATE.threads) {
+          const badges = (t.stick ? '<span class="badge badge-pin">Pin</span>' : '') +
+                         (t.lock ? '<span class="badge badge-lock">Lock</span>' : '');
+          html += `
+            <div class="card clickable" data-open-thread="${t.msgnum}">
+              <div class="card-title">${badges}${esc(t.topic)}</div>
+              <div class="card-meta">
+                <span>By ${esc(t.starter)} &middot; ${t.replies} replies</span>
+                <span>Last: ${esc(t.poster)} (${esc(fmtDate(t.date))})</span>
+              </div>
+            </div>`;
+        }
+      }
+      if (STATE.boardTotalPages > 1) {
+        html += `<div class="pager">
+          <button type="button" data-bpage="${STATE.boardPage - 1}" ${STATE.boardPage <= 1 ? 'disabled' : ''}>Prev</button>
+          <span>Page ${STATE.boardPage} / ${STATE.boardTotalPages}</span>
+          <button type="button" data-bpage="${STATE.boardPage + 1}" ${STATE.boardPage >= STATE.boardTotalPages ? 'disabled' : ''}>Next</button>
+        </div>`;
+      }
+      out.innerHTML = html;
+      return;
+    }
+
+    if (STATE.view === 'thread') {
+      let html = '';
+      const u = STATE.user;
+      const isStaff = u && u.isStaff;
+
+      for (const p of STATE.posts) {
+        const isAuthor = u && u.username.toLowerCase() === p.author.toLowerCase();
+        const canReply = u && !u.muted && (!STATE.curThread.lock || isStaff);
+        const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
+
+        let acts = `<button type="button" data-read-post="${p.idx}">Read Full</button>`;
+        if (canReply) {
+          acts += `<button type="button" data-quote-post="${p.idx}">Quote</button>`;
+        }
+        if (canEdit) {
+          acts += `<button type="button" data-edit-post="${p.idx}">Edit</button>`;
+        }
+        if (isStaff && p.idx > 0) {
+          acts += `<button type="button" class="danger" data-del-reply="${p.idx}">Del</button>`;
+        }
+
+        html += `
+          <div class="card">
+            <div class="post-row">
+              ${avatarHtml(48, p.author)}
+              <div class="post-main">
+                <div class="card-meta">
+                  <span>
+                    <span class="post-author" data-profile-user="${esc(p.author)}">${esc(p.author)}</span>
+                    <span class="badge badge-role">${esc(p.rank)}</span>
+                  </span>
+                  <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
+                </div>
+                <div class="post-snippet" data-read-post="${p.idx}">${esc(p.body)}</div>
+                <div class="post-actions">${acts}</div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      if (STATE.threadTotalPages > 1) {
+        html += `<div class="pager">
+          <button type="button" data-tpage="${STATE.threadPage - 1}" ${STATE.threadPage <= 1 ? 'disabled' : ''}>Prev</button>
+          <span>Page ${STATE.threadPage} / ${STATE.threadTotalPages}</span>
+          <button type="button" data-tpage="${STATE.threadPage + 1}" ${STATE.threadPage >= STATE.threadTotalPages ? 'disabled' : ''}>Next</button>
+        </div>`;
+      }
+      out.innerHTML = html;
+    }
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderContent();
+  }
+
+  // ── Delegated Click & Message Handlers ─────────────────────────────────────
+
+  document.getElementById('crumbs').addEventListener('click', (e) => {
+    const link = e.target.closest('[data-nav]');
+    if (!link) return;
+    const nav = link.getAttribute('data-nav');
+    if (nav === 'index') loadIndex();
+    else if (nav === 'board' && STATE.curBoard) loadBoard(STATE.curBoard.code, 1);
+  });
+
+  document.getElementById('content').addEventListener('click', async (e) => {
+    const bMove = e.target.closest('[data-bmove]');
+    if (bMove) {
+      e.stopPropagation();
+      try {
+        await forumCall({ action: 'moveboard', code: bMove.getAttribute('data-code'), dir: bMove.getAttribute('data-bmove') });
+        await loadIndex();
+      } catch (err) { showStatus(err.message); }
+      return;
+    }
+    const bEdit = e.target.closest('[data-bedit]');
+    if (bEdit) {
+      e.stopPropagation();
+      const b = STATE.boards.find(x => x.code === bEdit.getAttribute('data-bedit'));
+      if (b) openBoardEditor(b);
+      return;
+    }
+    const openB = e.target.closest('[data-open-board]');
+    if (openB) { loadBoard(openB.getAttribute('data-open-board'), 1); return; }
+
+    const openT = e.target.closest('[data-open-thread]');
+    if (openT) { loadThread(STATE.curBoard.code, parseInt(openT.getAttribute('data-open-thread'), 10), 1); return; }
+
+    const bPg = e.target.closest('[data-bpage]');
+    if (bPg && !bPg.disabled) { loadBoard(STATE.curBoard.code, parseInt(bPg.getAttribute('data-bpage'), 10)); return; }
+
+    const tPg = e.target.closest('[data-tpage]');
+    if (tPg && !tPg.disabled) { loadThread(STATE.curBoard.code, STATE.curThread.msgnum, parseInt(tPg.getAttribute('data-tpage'), 10)); return; }
+
+    const profEl = e.target.closest('[data-profile-user]');
+    if (profEl) { openProfilePopup(profEl.getAttribute('data-profile-user')); return; }
+
+    const readEl = e.target.closest('[data-read-post]');
+    if (readEl) { openMessagePopup(parseInt(readEl.getAttribute('data-read-post'), 10)); return; }
+
+    const quoteEl = e.target.closest('[data-quote-post]');
+    if (quoteEl) {
+      const p = STATE.posts.find(x => x.idx === parseInt(quoteEl.getAttribute('data-quote-post'), 10));
+      if (p) openComposer('reply', { prefill: `${p.author} wrote:\n> ${p.body.replace(/\n/g, '\n> ')}\n\n` });
+      return;
+    }
+
+    const editEl = e.target.closest('[data-edit-post]');
+    if (editEl) {
+      const p = STATE.posts.find(x => x.idx === parseInt(editEl.getAttribute('data-edit-post'), 10));
+      if (p) openComposer('edit', { idx: p.idx, title: STATE.curThread.topic, body: p.body });
+      return;
+    }
+
+    const delEl = e.target.closest('[data-del-reply]');
+    if (delEl) {
+      const rIdx = parseInt(delEl.getAttribute('data-del-reply'), 10);
+      openConfirmPopup('Delete Reply?', 'Delete reply #' + (rIdx + 1) + '?', 'Yes, Delete', async () => {
+        const res = await forumCall({ action: 'delreply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: rIdx });
+        if (!res.ok) showStatus(res.error);
+        else await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+      });
+    }
+  });
+
+  document.getElementById('comp-submit-btn').onclick = submitComposer;
+  document.getElementById('comp-cancel-btn').onclick = closeComposer;
+
+  // Handle gfx: links clicked inside popHtm popups
+  window.addEventListener('message', (e) => {
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      if (!STATE.composerMode) refreshCurrentView();
+      return;
+    }
+    if (e.data.type !== 'gfx') return;
+    const cmd = String(e.data.cmd || '').trim();
+    clearPopupForceAndHide();
+
+    if (cmd.startsWith('profile:')) {
+      openProfilePopup(decodeURIComponent(cmd.slice(8)));
+    } else if (cmd.startsWith('reply:')) {
+      openComposer('reply');
+    } else if (cmd.startsWith('quote:')) {
+      const idx = parseInt(cmd.slice(6), 10);
+      const p = STATE.posts.find(x => x.idx === idx);
+      if (p) openComposer('reply', { prefill: `${p.author} wrote:\n> ${p.body.replace(/\n/g, '\n> ')}\n\n` });
+    } else if (cmd.startsWith('edit:')) {
+      const idx = parseInt(cmd.slice(5), 10);
+      const p = STATE.posts.find(x => x.idx === idx);
+      if (p) openComposer('edit', { idx: p.idx, title: STATE.curThread.topic, body: p.body });
+    } else if (cmd.startsWith('delreply:')) {
+      const rIdx = parseInt(cmd.slice(9), 10);
+      openConfirmPopup('Delete Reply?', 'Delete reply #' + (rIdx + 1) + '?', 'Yes, Delete', async () => {
+        const res = await forumCall({ action: 'delreply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: rIdx });
+        if (!res.ok) showStatus(res.error);
+        else await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+      });
+    } else if (cmd === 'editsig') {
+      openSignaturePopup();
+    } else if (cmd.startsWith('modstatus:')) {
+      const parts = cmd.split(':');
+      openModStatusPopup(parts[1], decodeURIComponent(parts[2] || ''));
+    } else if (cmd.startsWith('setrank:')) {
+      openRankPopup(decodeURIComponent(cmd.slice(8)));
+    }
+  });
+
+  window.keydown = function(key) {
+    if (key === 'Escape' && STATE.composerMode) {
+      closeComposer();
+    }
+  };
+
+  STATE.hostBase = resolveHostBase();
+  loadIndex().catch(err => showStatus('Could not load forums: ' + err.message));
 })();
 </script>
 </body>

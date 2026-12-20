@@ -1,4 +1,3 @@
-
 /* --- POWER ON / BOOT OVERLAY --- */
         #power-overlay {
             position: fixed;
@@ -69,7 +68,7 @@
             top: 0; left: 0; right: 0; margin: 0 auto;
             width: 100vw; /* Default, overridden by GFX Engine sizing */
             height: calc(100vh - var(--bar-height)); 
-            background-color: #000; /* BLENDED WITH INPUT BAR */
+            background-color: var(--bg-color, #000);
             transition: height 0.4s cubic-bezier(0.22, 1, 0.36, 1), filter 0.4s ease;
             overflow: hidden;
             box-sizing: border-box;
@@ -124,14 +123,13 @@
             width: 100%;
             height: calc(100vh - var(--bar-height));
             border: none;
-            background: #000;
+            background: var(--bg-color, #000);
             display: none;
         }
         .page-frame.active {
             display: block;
         }
 
-        
         /* Taskbar hover tooltip (matches Cylon theme) */
         #taskbar-tooltip {
             position: fixed;
@@ -141,8 +139,8 @@
             padding: 3px 7px;
             border-radius: 4px;
             background: var(--menu-bg, #111);
-            color: var(--menu-fg, #0f0);
-            border: 1px solid var(--fg-color, #0f0);
+            color: var(--menu-fg, #aaa);
+            border: 1px solid var(--menu-fg, #0f0);
             font-family: var(--font-face, monospace);
             font-size: 12px;
             white-space: nowrap;
@@ -150,23 +148,21 @@
         }
 
         #os-menu-btn {
-            background: var(--menu-bg, #111); 
-            border: 1px solid var(--menu-fg, #333); 
-            background: #111; 
-            border: 1px solid #333; 
+            background: var(--menu-bg, #111);
+            border: 1px solid var(--menu-fg, #333);
             border-radius: 4px;
-            height: 36px; 
-            width: 44px; 
-            display: flex; 
-            align-items: center; 
+            height: 36px;
+            width: 44px;
+            display: flex;
+            align-items: center;
             justify-content: center;
-            cursor: pointer; 
-            flex: 0 0 auto; 
+            cursor: pointer;
+            flex: 0 0 auto;
             transition: all 0.1s;
             margin-right: 10px;
         }
         #os-menu-btn:active {
-            background: var(--sel-bg, #333); 
+            background: var(--sel-bg, #333);
         }
         
         /* --- TASKBAR / INPUT BAR --- */
@@ -204,37 +200,29 @@
             display: flex;
         }
         
-        /* --- CURSOR STYLES --- */
+        /* --- CURSOR STYLES (inside #input-bar, paired with --input-bg / --input-fg) --- */
         .kb-cursor-bar {
-        	   border-left: 2px solid var(--fg-color, #0f0);
-            border-left: 2px solid #0f0;
-            margin-right: -2px; 
+            border-left: 2px solid var(--input-fg, var(--fg-color, #0f0));
+            margin-right: -2px;
             animation: blink 1s infinite steps(2, start);
             display: inline-block;
             height: 1.1em;
             vertical-align: text-bottom;
         }
-        .kb-cursor-block {
-            background-color: #0f0;
-            color: #000;
-            animation: blink 1s infinite steps(2, start);
+        .kb-cursor-block, .kb-selected {
+            background-color: var(--input-fg, var(--fg-color, #0f0));
+            color: var(--input-bg, var(--bg-color, #000));
             display: inline-block;
         }
-        .kb-selected {
-            background-color: #0f0;
-            color: #000;
-        }
-        
-        .kb-cursor-block, .kb-selected {
-            background-color: var(--fg-color, #0f0);
-            color: var(--bg-color, #000);
+        .kb-cursor-block {
+            animation: blink 1s infinite steps(2, start);
         }
 
         /* Taskbar flies up to sit exactly on top of the keyboard */
         body.kb-open #input-bar {
             transform: translateY(calc(-1 * var(--kb-height)));
             border-top: none;
-            border-bottom: 1px solid #0a0;
+            border-bottom: 1px solid var(--case-fg, #0a0);
         }
 
         /* Iframe for Local Apps */
@@ -317,9 +305,17 @@
             color: var(--key-hl-fg, #fff); 
             border-color: var(--key-fg, #888); 
          }
-        .kb-key.locked { background: #ddd; color: #000; }
+        .kb-key.locked {
+            background: var(--sel-bg, #333);
+            color: var(--sel-fg, #fff);
+            border-color: var(--sel-fg, #0f0);
+        }
         .kb-key-dual { font-size: 4vh; text-transform: none; }
-        .kb-key-accent { background: #0a220a; border-color: #0f0; color: #0f0; }
+        .kb-key-accent {
+            background: var(--sel-bg, #0a220a);
+            border-color: var(--sel-fg, #0f0);
+            color: var(--sel-fg, #0f0);
+        }
         .kb-fn-key, .kb-nav-key { font-size: 2.2vh; text-transform: none; }
         .kb-spacer { visibility: hidden; }
         
@@ -341,7 +337,7 @@ body.app-mode #app-taskbar {
 .taskbar-sys-btn {
     background: var(--menu-bg, #222);
     color: var(--menu-fg, #aaa);
-    border: 1px solid var(--sel-bg, #333);
+    border: 1px solid var(--menu-fg, #333);
     padding: 4px;
     cursor: pointer;
     border-radius: 4px;
@@ -352,7 +348,8 @@ body.app-mode #app-taskbar {
 }
 .taskbar-sys-btn.active {
     background: var(--sel-bg, #111);
-    border-color: var(--fg-color, #0f0);
+    color: var(--sel-fg, #0f0);
+    border-color: var(--sel-fg, #0f0);
 }
 
 #taskbar-app-list {
@@ -381,7 +378,7 @@ body.app-mode #app-taskbar {
 .taskbar-app-tab.active {
     background: var(--sel-bg, #111);
     color: var(--sel-fg, #0f0);
-    border-bottom: 2px solid var(--fg-color, #0f0);
+    border-bottom: 2px solid var(--sel-fg, var(--fg-color, #0f0));
 }
 
 .taskbar-status {
@@ -393,7 +390,7 @@ body.app-mode #app-taskbar {
 }
 
 #tb-clock {
-    color: #0f0;
+    color: var(--input-fg, var(--fg-color, #0f0));
 }
 
 body.app-mode #kb-input-lines {

@@ -18,7 +18,7 @@
 var http  = require('http');
 var https = require('https');
 
-var MAX_FILE_BYTES   = 512 * 1024;
+var MAX_FILE_BYTES   = 4 * 1024 * 1024;
 var ARCHIVE_FORMAT   = 'qandy-ramdrive';
 var ARCHIVE_VERSION  = 2;
 
@@ -89,7 +89,7 @@ function cmd(args) {
       });
     });
 
-    req.setTimeout(5000, function () {
+    req.setTimeout(15000, function () {
       req.destroy(new Error('Request timed out'));
     });
 
