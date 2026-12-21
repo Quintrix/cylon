@@ -14,6 +14,7 @@ const Upstash = require('./qandyland-upstash.js');
 
 const FORUMS_DIR      = 'f/forums';
 const PROFILES_DIR    = 'p/forums';
+const TOS_FILE        = 'a/tos.txt';
 const BOARDS_FILE     = FORUMS_DIR + '/a';
 const CATS_FILE       = FORUMS_DIR + '/c';
 const THREADS_PER_PG  = 20;
@@ -722,6 +723,18 @@ async function handleRequest(req, res, rawPayload, session) {
           totalPosts,
           posts
         });
+      }
+
+      case 'tos': {
+        const fDrive = getForumsDrive();
+        const tRes = await DOS.fileLoad(fDrive, '/', TOS_FILE, 'system');
+        if (!tRes.success || tRes.content == null) {
+          return send(true, {
+            tos: 'I agree to the Terms of Service.',
+            missing: true
+          });
+        }
+        return send(true, { tos: String(tRes.content) });
       }
 
       case 'search': {
