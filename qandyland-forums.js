@@ -4,19 +4,23 @@
 // ──── Qandyland Forums – RAM + Per-File Upstash Persistence ─────────────────
 //
 // Reads come strictly from the server RAM drive (forums:/f/forums/ and
-// forums:/p/forums/) -> 0 Upstash reads while browsing.
+// forums:/p/forums/) -> 0 Upstash reads while browsing or searching.
 // Writes update forums:/ in RAM and sync only the touched file(s) to qandy:/
 // (or another persistent drive).
 //
 
 const Upstash = require('./qandyland-upstash.js');
 
+
 const FORUMS_DIR      = 'f/forums';
 const PROFILES_DIR    = 'p/forums';
+const BOARDS_FILE     = FORUMS_DIR + '/a';
+const CATS_FILE       = FORUMS_DIR + '/c';
 const THREADS_PER_PG  = 20;
 const POSTS_PER_PG    = 10;
+const SEARCH_PER_PG   = 20;
 const VALID_RANKS     = ['Qandy User', 'Moderator', 'DevTeam', 'Admin'];
-const VALID_CODE_RE   = /^[a-z0-9][a-z0-9_-]{1,23}$/;
+const VALID_CODE_RE   = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 
 let DOS = null;
 let getPlayerIndex   = () => new Map();
@@ -27,6 +31,10 @@ let parseDurationFn  = null;
 let getUserAuthDrive = null;
 
 const boardQueues = new Map();
+
+// Compact in-RAM search index sorted newest-first by (date, msgnum, idx).
+// Stores deduplicated 3+ char alphanumeric keywords only (no duplicate post bodies).
+let searchIndex = [];
 
 function enqueueBoard(code, fn) {
   const key = String(code || '__global__');
@@ -63,20 +71,35 @@ async function ensureDir(drive, dirPath) {
 }
 
 // Write to forums:/ RAM and sync ONLY this file to qandy:/
+async function saveWithDirFallback(drive, relPath, content, owner) {
+  let res = await DOS.fileSave(drive, '/', relPath, content, 'system', owner || 'system');
+  if (!res.success && res.error === 'parent directory not found') {
+    const slash = relPath.lastIndexOf('/');
+    if (slash > 0) {
+      const parts = relPath.substring(0, slash).split('/');
+      let cur = '';
+      for (let i = 0; i < parts.length; i++) {
+        cur = cur ? (cur + '/' + parts[i]) : parts[i];
+        await DOS.dirMake(drive, '/', cur, 'system');
+      }
+      res = await DOS.fileSave(drive, '/', relPath, content, 'system', owner || 'system');
+    }
+  }
+  return res;
+}
+
+// Write to forums:/ RAM and sync ONLY this file to qandy:/
 async function syncSave(relPath, content, owner) {
   const fDrive = getForumsDrive();
   if (!fDrive) throw new Error('forums:/ drive is not mounted');
   const clean = String(relPath).replace(/^\/+/, '');
-  const slash = clean.lastIndexOf('/');
-  if (slash > 0) await ensureDir(fDrive, clean.substring(0, slash));
 
-  const res = await DOS.fileSave(fDrive, '/', clean, content, 'system', owner || 'system');
+  const res = await saveWithDirFallback(fDrive, clean, content, owner);
   if (!res.success) throw new Error(res.error || 'Failed to save to forums:/');
 
   const qDrive = getPersistDrive();
   if (qDrive) {
-    if (slash > 0) await ensureDir(qDrive, clean.substring(0, slash));
-    const qRes = await DOS.fileSave(qDrive, '/', clean, content, 'system', owner || 'system');
+    const qRes = await saveWithDirFallback(qDrive, clean, content, owner);
     if (!qRes.success) throw new Error(qRes.error || 'Upstash sync failed');
   }
   return true;
@@ -91,11 +114,107 @@ async function syncDelete(relPath) {
   if (qDrive) await DOS.fileDelete(qDrive, '/', clean, 'system');
 }
 
-async function syncMkdir(dirPath) {
+// ── Compact In-RAM Search Index ───────────────────────────────────────────────
+
+function extractKeywords(text) {
+  if (!text) return '';
+  const cleaned = String(text)
+    .replace(/\[(?:img|youtube)\][\s\S]*?\[\/(?:img|youtube)\]/gi, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/\\n/g, ' ')
+    .toLowerCase()
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9 ]+/g, ' ');
+
+  const words = cleaned.split(/\s+/);
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w.length >= 3 && !seen.has(w)) {
+      seen.add(w);
+      out.push(w);
+    }
+  }
+  return out.join(' ');
+}
+
+function sanitizeSearchWords(rawQuery) {
+  const cleaned = String(rawQuery == null ? '' : rawQuery)
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+
+  const seen = new Set();
+  const out = [];
+  for (const w of cleaned.split(/\s+/)) {
+    if (w.length >= 3 && !seen.has(w)) {
+      seen.add(w);
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+function compareSearchEntriesDesc(a, b) {
+  if (a.date !== b.date) return b.date.localeCompare(a.date);
+  if (a.msgnum !== b.msgnum) return b.msgnum - a.msgnum;
+  return b.idx - a.idx;
+}
+
+function insertSearchEntry(entry) {
+  if (!searchIndex.length || compareSearchEntriesDesc(entry, searchIndex[0]) <= 0) {
+    searchIndex.unshift(entry);
+    return;
+  }
+  for (let i = 1; i < searchIndex.length; i++) {
+    if (compareSearchEntriesDesc(entry, searchIndex[i]) <= 0) {
+      searchIndex.splice(i, 0, entry);
+      return;
+    }
+  }
+  searchIndex.push(entry);
+}
+
+async function buildSearchIndex() {
   const fDrive = getForumsDrive();
-  if (fDrive) await ensureDir(fDrive, dirPath);
-  const qDrive = getPersistDrive();
-  if (qDrive) await ensureDir(qDrive, dirPath);
+  if (!fDrive) {
+    searchIndex = [];
+    return;
+  }
+
+  const nextIndex = [];
+  const boards = await loadBoards();
+
+  for (const b of boards) {
+    const threads = await loadBoardThreads(b.code);
+    for (const t of threads) {
+      for (let idx = 0; idx <= t.replies; idx++) {
+        const pRes = await DOS.fileLoad(fDrive, '/', `${FORUMS_DIR}/${b.code}/msg-${t.msgnum}-${idx}.txt`, 'system');
+        if (!pRes.success) continue;
+        const lines  = String(pRes.content || '').split(/\r?\n/);
+        const author = lines[1] || 'Unknown';
+        const date   = lines[2] || t.date || '';
+        const body   = lines.slice(3).join('\n');
+
+        nextIndex.push({
+          code:      b.code,
+          msgnum:    t.msgnum,
+          idx:       idx,
+          topic:     t.topic,
+          author:    author,
+          authorKey: author.toLowerCase(),
+          date:      date,
+          keywords:  extractKeywords(body)
+        });
+      }
+    }
+  }
+
+  nextIndex.sort(compareSearchEntriesDesc);
+  searchIndex = nextIndex;
+  console.log('  [Forums] Indexed ' + searchIndex.length + ' post(s) in RAM.');
 }
 
 // ── Startup Hydration (qandy:/ -> forums:/ RAM) ───────────────────────────────
@@ -103,31 +222,15 @@ async function syncMkdir(dirPath) {
 async function hydrateTree(subDir) {
   const fDrive = getForumsDrive();
   const qDrive = getPersistDrive();
-  if (!fDrive) return;
-
-  await ensureDir(fDrive, subDir);
-  if (!qDrive || !Upstash.isConfigured()) return;
+  if (!fDrive || !qDrive || !Upstash.isConfigured()) return;
 
   const qDriveObj = DOS.getDrive(qDrive);
   const ns = Upstash.getNamespace(qDriveObj);
   const gate = subDir.split('/')[0];
   const rest = subDir.split('/').slice(1).join('/');
-
   const filePrefix = ns + ':' + gate + ':' + rest + '/';
-  const dirPrefix  = ns + ':_dir:' + subDir + '/';
 
-  const [fScan, dScan] = await Promise.all([
-    Upstash.scanKeys(filePrefix.replace(/[\\*?\[\]]/g, '\\$&') + '*'),
-    Upstash.scanKeys(dirPrefix.replace(/[\\*?\[\]]/g, '\\$&') + '*')
-  ]);
-
-  if (dScan.ok && dScan.keys.length > 0) {
-    const dirBasePrefix = ns + ':_dir:';
-    for (const dk of dScan.keys) {
-      const relDir = dk.substring(dirBasePrefix.length);
-      await ensureDir(fDrive, relDir);
-    }
-  }
+  const fScan = await Upstash.scanKeys(filePrefix.replace(/[\\*?\[\]]/g, '\\$&') + '*');
 
   if (fScan.ok && fScan.keys.length > 0) {
     const mget = await Upstash.mgetValues(fScan.keys);
@@ -136,8 +239,6 @@ async function hydrateTree(subDir) {
         const k = fScan.keys[i];
         const relFile = subDir + '/' + k.substring(filePrefix.length);
         const val = mget.values[i] == null ? '' : mget.values[i];
-        const slash = relFile.lastIndexOf('/');
-        if (slash > 0) await ensureDir(fDrive, relFile.substring(0, slash));
         await DOS.fileSave(fDrive, '/', relFile, val, 'system', 'system');
       }
       console.log('  [Forums] Hydrated ' + fScan.keys.length + ' file(s) from ' + qDrive + ':/' + subDir + '/');
@@ -154,8 +255,6 @@ async function hydrateTree(subDir) {
       if (existingOnUpstash.has(item.name)) continue;
       const loaded = await DOS.fileLoad(fDrive, '/', item.name, 'system');
       if (loaded.success) {
-        const slash = item.name.lastIndexOf('/');
-        if (slash > 0) await ensureDir(qDrive, item.name.substring(0, slash));
         await DOS.fileSave(qDrive, '/', item.name, loaded.content, 'system', 'system');
         seeded++;
       }
@@ -180,6 +279,7 @@ async function init(deps) {
 
   await hydrateTree(FORUMS_DIR);
   await hydrateTree(PROFILES_DIR);
+  await buildSearchIndex();
 }
 
 // ── Helpers & Parsers ─────────────────────────────────────────────────────────
@@ -255,7 +355,6 @@ async function loadProfile(userKey) {
     if (qRes.success && qRes.content) {
       raw = qRes.content;
       if (fDrive) {
-        await ensureDir(fDrive, PROFILES_DIR);
         await DOS.fileSave(fDrive, '/', relPath, raw, 'system', 'system');
       }
     }
@@ -280,6 +379,8 @@ async function saveProfile(userKey, rec) {
 async function onPlayerLogin(player) {
   if (!player || !player.userKey || !getForumsDrive()) return;
   const existing = await loadProfile(player.userKey);
+  player.prevLastLogin = (existing && existing.lastLogin) ? existing.lastLogin : '';
+
   const rec = Object.assign({
     username:  player.username || player.userKey,
     rank:      'Qandy User',
@@ -301,13 +402,12 @@ async function onPlayerLogin(player) {
   rec.rank = normalizeRank(rec.rank);
 
   const fDrive = getForumsDrive();
-  await ensureDir(fDrive, PROFILES_DIR);
   await DOS.fileSave(fDrive, '/', PROFILES_DIR + '/' + player.userKey, JSON.stringify(rec, null, 2), 'system', 'system');
 }
 
 async function loadCategories() {
   const fDrive = getForumsDrive();
-  const res = await DOS.fileLoad(fDrive, '/', FORUMS_DIR + '/cats.txt', 'system');
+  const res = await DOS.fileLoad(fDrive, '/', CATS_FILE, 'system');
   if (!res.success || !res.content) return [];
   return res.content.split(/\r?\n/).filter(Boolean).map(line => {
     const parts = line.split('|');
@@ -317,7 +417,7 @@ async function loadCategories() {
 
 async function loadBoards() {
   const fDrive = getForumsDrive();
-  const res = await DOS.fileLoad(fDrive, '/', FORUMS_DIR + '/list.txt', 'system');
+  const res = await DOS.fileLoad(fDrive, '/', BOARDS_FILE, 'system');
   if (!res.success || !res.content) return [];
   const boards = [];
   for (const line of res.content.split(/\r?\n/)) {
@@ -341,7 +441,7 @@ async function saveBoards(boards) {
   const text = boards.map(b =>
     [b.catIdx, b.name, b.desc, b.code, b.readonly, b.openforum, b.minrank, b.membersonly].join('|')
   ).join('\n') + (boards.length ? '\n' : '');
-  await syncSave(FORUMS_DIR + '/list.txt', text, 'admin');
+  await syncSave(BOARDS_FILE, text, 'admin');
 }
 
 async function loadBoardLib(code) {
@@ -376,7 +476,7 @@ async function loadBoardThreads(code) {
       lock:    p[7] === '1' ? 1 : 0
     });
   }
-  // Stickies first, then newest activity descending (matches Perl sort)
+  // Stickies first, then newest activity descending
   list.sort((a, b) => {
     if (a.stick !== b.stick) return b.stick - a.stick;
     return b.date.localeCompare(a.date);
@@ -460,14 +560,15 @@ async function resolveViewer(session) {
 
   return {
     session,
-    userKey:   p.userKey,
-    username:  prof.username || p.username || p.userKey,
-    rank:      normalizeRank(prof.rank),
-    status:    prof.status,
-    muted:     stInfo.type === 'mute',
-    banned:    false,
-    signature: prof.signature || '',
-    avatar:    prof.avatar || ''
+    userKey:       p.userKey,
+    username:      prof.username || p.username || p.userKey,
+    rank:          normalizeRank(prof.rank),
+    status:        prof.status,
+    muted:         stInfo.type === 'mute',
+    banned:        false,
+    signature:     prof.signature || '',
+    avatar:        prof.avatar || '',
+    prevLastLogin: p.prevLastLogin || ''
   };
 }
 
@@ -623,6 +724,85 @@ async function handleRequest(req, res, rawPayload, session) {
         });
       }
 
+      case 'search': {
+        const rawQ        = String(body.q || '').trim();
+        const boardFilter = String(body.board || '').trim().toLowerCase();
+        const userFilter  = String(body.user || '').trim().toLowerCase();
+        const newOnly     = !!body.newOnly;
+        const recentOnly  = !!body.recentOnly;
+        const searchWords = sanitizeSearchWords(rawQ);
+
+        if (rawQ && searchWords.length === 0 && !userFilter && !newOnly && !recentOnly) {
+          return send(false, { error: 'Keywords must contain at least 3 alphanumeric characters.' });
+        }
+        if (!searchWords.length && !userFilter && !newOnly && !recentOnly && !boardFilter) {
+          return send(false, { error: 'Enter keywords (3+ characters), a username, or choose New Posts.' });
+        }
+
+        const boards = await loadBoards();
+        const readableBoards = new Map();
+        for (const b of boards) {
+          if (canReadBoard(b, viewer)) readableBoards.set(b.code, b);
+        }
+
+        if (boardFilter && !readableBoards.has(boardFilter)) {
+          return send(false, { error: 'Board not found or access denied.' });
+        }
+
+        const sinceDate = (newOnly && viewer && viewer.prevLastLogin) ? viewer.prevLastLogin : '';
+        const matches = [];
+
+        for (let i = 0; i < searchIndex.length; i++) {
+          const entry = searchIndex[i];
+
+          // searchIndex is sorted newest-first, so we can stop once older than prevLastLogin
+          if (sinceDate && entry.date <= sinceDate) break;
+
+          const boardObj = readableBoards.get(entry.code);
+          if (!boardObj) continue;
+          if (boardFilter && entry.code !== boardFilter) continue;
+          if (userFilter && entry.authorKey !== userFilter) continue;
+
+          if (searchWords.length > 0) {
+            const titleKw = extractKeywords(entry.topic);
+            const haystack = ' ' + entry.keywords + (titleKw ? (' ' + titleKw) : '') + ' ';
+            let allMatched = true;
+            for (let k = 0; k < searchWords.length; k++) {
+              if (haystack.indexOf(' ' + searchWords[k]) === -1) {
+                allMatched = false;
+                break;
+              }
+            }
+            if (!allMatched) continue;
+          }
+
+          matches.push({
+            code:       entry.code,
+            boardName:  boardObj.name,
+            msgnum:     entry.msgnum,
+            idx:        entry.idx,
+            threadPage: Math.floor(entry.idx / POSTS_PER_PG) + 1,
+            topic:      entry.topic,
+            author:     entry.author,
+            date:       entry.date
+          });
+        }
+
+        const page = Math.max(1, parseInt(body.page, 10) || 1);
+        const totalResults = matches.length;
+        const totalPages = Math.max(1, Math.ceil(totalResults / SEARCH_PER_PG));
+        const curPage = Math.min(page, totalPages);
+        const start = (curPage - 1) * SEARCH_PER_PG;
+
+        return send(true, {
+          page: curPage,
+          totalPages,
+          totalResults,
+          sinceDate,
+          results: matches.slice(start, start + SEARCH_PER_PG)
+        });
+      }
+
       case 'post': {
         const code = String(body.code || '').toLowerCase();
         const title = cleanSingleLine(body.title, 60);
@@ -658,6 +838,17 @@ async function handleRequest(req, res, rawPayload, session) {
           await syncSave(`${FORUMS_DIR}/${code}/msg-${msgnum}-0.txt`, fileContent, viewer.username);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
+
+          insertSearchEntry({
+            code:      board.code,
+            msgnum:    msgnum,
+            idx:       0,
+            topic:     title,
+            author:    viewer.username,
+            authorKey: viewer.userKey,
+            date:      ts,
+            keywords:  extractKeywords(text)
+          });
 
           return send(true, { msgnum });
         });
@@ -709,6 +900,17 @@ async function handleRequest(req, res, rawPayload, session) {
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
 
+          insertSearchEntry({
+            code:      board.code,
+            msgnum:    msgnum,
+            idx:       nextReply,
+            topic:     thread.topic,
+            author:    viewer.username,
+            authorKey: viewer.userKey,
+            date:      ts,
+            keywords:  extractKeywords(text)
+          });
+
           return send(true, { replyIdx: nextReply, totalPages: Math.max(1, Math.ceil((nextReply + 1) / POSTS_PER_PG)) });
         });
       }
@@ -748,10 +950,22 @@ async function handleRequest(req, res, rawPayload, session) {
           }
 
           await syncSave(pathRel, `${title}\n${author}\n${date}\n${text}`, author);
-          if (idx === 0 && newTitle && newTitle !== thread.topic) {
+
+          const topicRenamed = (idx === 0 && newTitle && newTitle !== thread.topic);
+          if (topicRenamed) {
             thread.topic = newTitle;
             await saveBoardThreads(code, threads);
           }
+
+          const updatedKeywords = extractKeywords(text);
+          for (let i = 0; i < searchIndex.length; i++) {
+            const e = searchIndex[i];
+            if (e.code === code && e.msgnum === msgnum) {
+              if (topicRenamed) e.topic = newTitle;
+              if (e.idx === idx) e.keywords = updatedKeywords;
+            }
+          }
+
           return send(true, {});
         });
       }
@@ -785,6 +999,15 @@ async function handleRequest(req, res, rawPayload, session) {
           lib.replies = Math.max(0, (lib.replies || 0) - 1);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
+
+          searchIndex = searchIndex.filter(e => {
+            if (e.code === code && e.msgnum === msgnum) {
+              if (e.idx === idx) return false;
+              if (e.idx > idx) e.idx -= 1;
+            }
+            return true;
+          });
+
           return send(true, {});
         });
       }
@@ -808,6 +1031,9 @@ async function handleRequest(req, res, rawPayload, session) {
           lib.replies = Math.max(0, (lib.replies || 0) - removed.replies);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
+
+          searchIndex = searchIndex.filter(e => !(e.code === code && e.msgnum === msgnum));
+
           return send(true, {});
         });
       }
@@ -877,6 +1103,15 @@ async function handleRequest(req, res, rawPayload, session) {
           await saveBoardLib(srcCode, srcLib);
           await saveBoardThreads(destCode, destThreads);
           await saveBoardLib(destCode, destLib);
+
+          for (let i = 0; i < searchIndex.length; i++) {
+            const e = searchIndex[i];
+            if (e.code === srcCode && e.msgnum === msgnum) {
+              e.code = destCode;
+              e.msgnum = newMsgNum;
+            }
+          }
+
           return send(true, { destCode, msgnum: newMsgNum });
         });
       }
@@ -994,7 +1229,6 @@ async function handleRequest(req, res, rawPayload, session) {
           if (boards.some(b => b.code === code)) return send(false, { error: 'Board code already exists.' });
           boards.push({ catIdx, name, desc, code, readonly, openforum: 0, minrank: 0, membersonly });
           await saveBoards(boards);
-          await syncMkdir(`${FORUMS_DIR}/${code}`);
           await saveBoardLib(code, { topics: 0, replies: 0, lastdate: '', lastpost: '', nextmsg: 1 });
           await syncSave(`${FORUMS_DIR}/${code}.txt`, '', 'admin');
           return send(true, { code });
@@ -1063,6 +1297,9 @@ async function handleRequest(req, res, rawPayload, session) {
           await syncDelete(`${FORUMS_DIR}/${code}.lib`);
           boards.splice(idx, 1);
           await saveBoards(boards);
+
+          searchIndex = searchIndex.filter(e => e.code !== code);
+
           return send(true, {});
         });
       }

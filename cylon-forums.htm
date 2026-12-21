@@ -33,10 +33,13 @@
   }
 
   /* 812px landscape shell = 164px sidebar + 8px gap + 640px main */
-  #portal-header,
   #portal-body {
     width: 100%;
     max-width: 812px;
+    flex: 1 0 auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
   }
 
   /* ── Shared Modern Theme Box ──────────────────────────────────────── */
@@ -62,64 +65,6 @@
   .panel-box a:active,
   .panel-link:active { color: var(--html-active, #ff0000); }
 
-  /* ── Top Header Box ───────────────────────────────────────────────── */
-  #portal-header {
-    margin-bottom: 10px;
-  }
-
-  .header-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .brand-box {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .brand-icon {
-    width: 32px;
-    height: 32px;
-    image-rendering: pixelated;
-    flex: 0 0 auto;
-  }
-
-  .brand-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .brand-title {
-    font-size: 18px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: var(--menu-fg, #000080);
-    white-space: nowrap;
-  }
-
-  .forum-loc {
-    font-size: 12px;
-    color: var(--menu-fg, #000080);
-    opacity: 0.88;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* ── Two-Column Landscape Portal Body ─────────────────────────────── */
-  #portal-body {
-    flex: 1 0 auto;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-  }
-
   /* Left Sidebar sits on --bg-color and holds individual boxes */
   #portal-sidebar {
     flex: 0 0 164px;
@@ -129,7 +74,8 @@
     gap: 8px;
   }
 
-  #login-box {
+  #login-box,
+  #search-box {
     width: 100%;
     text-align: center;
     display: flex;
@@ -138,10 +84,22 @@
     gap: 6px;
   }
 
+  .sidebar-box-title {
+    font-size: 13px;
+    font-weight: bold;
+  }
+
+  .sidebar-search-links,
   .login-links {
     display: flex;
     flex-direction: column;
     align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    font-size: 13px;
+  }
+
+  .login-links {
     gap: 8px;
     padding: 4px 0;
     font-size: 14px;
@@ -158,6 +116,19 @@
     font-weight: bold;
     color: var(--menu-fg, #000080);
     opacity: 0.85;
+  }
+
+  .sidebar-logout-link {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+
+  .sidebar-guest-hat {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
   }
 
   /* Main 640px Forum Panel */
@@ -208,14 +179,29 @@
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   button:active { opacity: 0.75; }
 
+  /* Right-justified action bar with breadcrumbs directly underneath */
   #subbar {
     display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .subbar-actions {
+    display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 6px;
     flex-wrap: wrap;
-    padding-bottom: 8px;
-    border-bottom: 2px solid color-mix(in srgb, var(--case-fg, #6b441a) 45%, transparent);
+  }
+
+  .forum-loc {
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--menu-fg, #000080);
+    word-break: break-word;
+  }
+  .forum-loc .panel-link {
+    font-weight: normal;
   }
 
   /* Top-anchored Composer (stays visible above virtual keyboard) */
@@ -230,21 +216,19 @@
   }
   #composer.open { display: flex; }
 
-  .comp-head {
+  .comp-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-weight: bold;
-    color: var(--menu-fg, #000080);
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   #comp-subject {
     width: 100%;
-    max-width: 420px;
   }
 
-  input[type="text"], textarea {
+  input[type="text"], select, textarea {
     width: 100%;
     font-family: inherit;
     font-size: 14px;
@@ -261,6 +245,8 @@
   }
   textarea { resize: vertical; min-height: 92px; }
 
+  #status-area:empty { display: none; }
+
   /* ── Category Headers & Rows inside Main Box ──────────────────────── */
   .cat-header {
     background: var(--sel-bg, #004400);
@@ -270,7 +256,7 @@
     padding: 5px 10px;
     font-weight: bold;
     font-size: 13px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
 
   #content {
@@ -293,6 +279,10 @@
   .card.clickable:active {
     background: color-mix(in srgb, var(--menu-bg, #eebf60) 74%, #ffffff 26%);
     border-color: var(--case-fg, #6b441a);
+  }
+  .card.post-highlight {
+    border: 2px solid var(--sel-bg, #004400);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--sel-bg, #004400) 30%, transparent);
   }
 
   .card-top {
@@ -345,6 +335,34 @@
     border-color: var(--html-active, #ff0000);
   }
 
+  /* Advanced Search Form */
+  .search-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .search-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .search-field {
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .search-field label {
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .search-tips {
+    font-size: 12px;
+    opacity: 0.85;
+    line-height: 1.4;
+  }
+
   /* Post card with clean --bg-color backdrop + Queville Character Sprite */
   .post-row {
     display: flex;
@@ -362,6 +380,9 @@
     overflow: hidden;
     cursor: pointer;
     background: var(--bg-color, #006000);
+  }
+  .avatar-box.static {
+    cursor: default;
   }
 
   .avatar-char {
@@ -398,14 +419,19 @@
   }
   .post-author:hover { color: var(--html-hover, #cc0000); }
 
-  .post-snippet {
+  .message-body {
     white-space: normal;
     word-break: break-word;
-    line-height: 1.4;
+    line-height: 1.45;
     color: var(--menu-fg, #000080);
-    cursor: pointer;
-    max-height: 5.8em;
-    overflow: hidden;
+  }
+  .message-sig {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+    font-size: 12px;
+    opacity: 0.88;
+    word-break: break-word;
   }
   .post-actions {
     display: flex;
@@ -414,35 +440,54 @@
     margin-top: 4px;
   }
 
-  /* Full Single-Message View */
-  .message-header {
+  /* Profile Page */
+  .profile-header {
     display: flex;
-    justify-content: space-between;
     align-items: flex-start;
-    gap: 8px;
-    padding-bottom: 8px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 45%, transparent);
+    gap: 14px;
+    flex-wrap: wrap;
   }
-  .message-subject {
-    font-size: 16px;
+  .profile-stats {
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .profile-name {
+    font-size: 18px;
     font-weight: bold;
     color: var(--menu-fg, #000080);
     word-break: break-word;
+    margin-bottom: 2px;
   }
-  .message-body {
+  .profile-sig-section {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .profile-sig-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .profile-sig-body {
     white-space: normal;
     word-break: break-word;
     line-height: 1.45;
-    color: var(--menu-fg, #000080);
   }
-  .message-sig {
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+  .profile-sig-empty {
     font-size: 12px;
-    opacity: 0.88;
-    word-break: break-word;
+    opacity: 0.72;
+    font-style: italic;
   }
 
   /* BBCode Formatting */
@@ -487,9 +532,6 @@
     height: auto;
     border-radius: 3px;
     vertical-align: middle;
-  }
-  .post-snippet .bb-img {
-    max-height: 4.5em;
   }
   .bb-youtube {
     width: 100%;
@@ -542,7 +584,8 @@
       flex: 0 0 auto;
       align-items: center;
     }
-    #login-box {
+    #login-box,
+    #search-box {
       max-width: 240px;
     }
     #forum-main {
@@ -553,42 +596,30 @@
 </head>
 <body>
 <div id="app">
-  <header id="portal-header" class="panel-box">
-    <div class="header-inner">
-      <div class="brand-box">
-        <img id="brand-icon" class="brand-icon" alt="Forums">
-        <div class="brand-text">
-          <span class="brand-title">QANDY FORUMS</span>
-          <div class="forum-loc" id="forum-loc">Boards</div>
-        </div>
-      </div>
-    </div>
-  </header>
-
   <div id="portal-body">
     <!-- Left Sidebar sits on --bg-color and holds individual boxes -->
     <aside id="portal-sidebar" aria-label="Portal Sidebar">
       <div id="login-box" class="panel-box"></div>
-      <!-- Future sidebar boxes (menu, search, etc.) will go here -->
+      <div id="search-box" class="panel-box"></div>
     </aside>
 
     <!-- Main 640px Panel -->
     <main id="forum-main" class="panel-box">
-      <div id="subbar">
-        <div class="btn-group" id="nav-btns"></div>
-        <div class="btn-group" id="mod-btns"></div>
-      </div>
-
       <div id="composer">
-        <div class="comp-head">
-          <span id="comp-title">Compose</span>
-          <div class="btn-group">
-            <button type="button" class="primary" id="comp-submit-btn">Post</button>
-            <button type="button" id="comp-cancel-btn">Cancel</button>
-          </div>
-        </div>
         <input type="text" id="comp-subject" placeholder="Topic Title" maxlength="60">
         <textarea id="comp-body" placeholder="Write your message..." maxlength="8000"></textarea>
+        <div class="comp-actions">
+          <button type="button" class="primary" id="comp-submit-btn">Post</button>
+          <button type="button" id="comp-cancel-btn">Cancel</button>
+        </div>
+      </div>
+
+      <div id="subbar">
+        <div class="subbar-actions">
+          <div class="btn-group" id="mod-btns"></div>
+          <div class="btn-group" id="nav-btns"></div>
+        </div>
+        <div class="forum-loc" id="forum-loc"><strong>Boards</strong></div>
       </div>
 
       <div id="status-area"></div>
@@ -604,7 +635,7 @@
   'use strict';
 
   const STATE = {
-    view: 'index', // 'index' | 'board' | 'thread' | 'message'
+    view: 'index', // 'index' | 'board' | 'thread' | 'profile' | 'search'
     session: null,
     user: null,
     userAvatar: '',
@@ -619,8 +650,22 @@
     threadPage: 1,
     threadTotalPages: 1,
     posts: [],
-    curPostIdx: null,
-    composerMode: null, // 'post' | 'reply' | 'edit'
+    focusPostIdx: null,
+    curProfile: null,
+    curProfileUsername: '',
+    profileReturnView: 'index',
+    searchQuery: '',
+    searchBoard: '',
+    searchUser: '',
+    searchNewOnly: false,
+    searchRecentOnly: false,
+    searchPage: 1,
+    searchTotalPages: 1,
+    searchTotalResults: 0,
+    searchSinceDate: '',
+    searchResults: [],
+    searchExecuted: false,
+    composerMode: null, // 'post' | 'reply' | 'edit' | 'signature'
     editIdx: 0,
     submitting: false,
     hostBase: ''
@@ -641,7 +686,6 @@
 
   function endpointUrl() { return STATE.hostBase + '/qandyland.js'; }
   function charUrl(code) { return STATE.hostBase + '/c/' + encodeURIComponent(code) + '.png'; }
-  function iconUrl(code) { return STATE.hostBase + '/i/' + encodeURIComponent(code) + '.png'; }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
@@ -677,12 +721,8 @@
     if (!input) return '';
 
     const {
-      // recips = [],          // Legacy option (unused)
-      // renderAvatar = null,     // TODO: enable when backend supports [avatar]
-      // renderPollOption = null, // TODO: enable when backend supports [poll] / [a1]..[a8]
       linkProxy = '',
-      inPopup = false,
-      inSnippet = false
+      inPopup = false
     } = options;
 
     // 1. Escape raw HTML first
@@ -761,9 +801,6 @@
     // 6. YouTube (allow only valid video ID characters)
     html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, (_, id) => {
       const watchUrl = `https://www.youtube.com/watch?v=${id}`;
-      if (inSnippet) {
-        return `<a href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer">[YouTube Video]</a>`;
-      }
       if (inPopup) {
         return `<a href="gfx:url:${encodeURIComponent(watchUrl)}" style="color:inherit;text-decoration:underline;">[Watch on YouTube]</a>`;
       }
@@ -779,18 +816,6 @@
       if (next === html) break;
       html = next;
     }
-
-    // 8. [avatar=...] (disabled until backend support is ready)
-    // if (typeof renderAvatar === 'function') {
-    //   html = html.replace(/\[avatar=([^\]]+)\]/gi, (_, data) => renderAvatar(data));
-    // }
-
-    // 9. Poll choices [a1]...[/a1] through [a8]...[/a8] (disabled until backend support is ready)
-    // if (typeof renderPollOption === 'function') {
-    //   html = html.replace(/\[a([1-8])\]([\s\S]*?)\[\/a\1\]/gi, (_, num, label) => {
-    //     return renderPollOption(Number(num), label.trim());
-    //   });
-    // }
 
     return html;
   }
@@ -848,19 +873,8 @@
         ).join('')}</div>`
       : '';
     const clickAttr = username ? `data-profile-user="${esc(username)}"` : '';
-    return `<div class="avatar-box" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;">${charLayers}</div>`;
-  }
-
-  function popupAvatarHtml(sizePx, avatarStr) {
-    const bg = (window.parent && window.parent.CylonColors && window.parent.CylonColors.BackgroundColor) || '#006000';
-    const parts = extractAvatarPartCodes(avatarStr);
-    const charImgs = parts.map(p =>
-      `<img src="${esc(charUrl(p.code))}" style="position:absolute;left:25%;bottom:6%;width:50%;height:100%;object-fit:contain;image-rendering:pixelated;z-index:${p.z};pointer-events:none;">`
-    ).join('');
-    return `
-      <div style="position:relative;width:${sizePx}px;height:${sizePx}px;margin:0 auto;border:1px solid currentColor;border-radius:4px;background:${esc(bg)};overflow:hidden;">
-        ${charImgs}
-      </div>`;
+    const staticCls = username ? '' : ' static';
+    return `<div class="avatar-box${staticCls}" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;">${charLayers}</div>`;
   }
 
   // ── Network & Auth ─────────────────────────────────────────────────────────
@@ -898,6 +912,7 @@
     closeComposer();
     renderHeader();
     renderSidebar();
+    if (STATE.view === 'profile') renderContent();
     showStatus(msg || 'Your session was ended. Please log in again.');
   }
 
@@ -1012,6 +1027,7 @@
       if (res && res.ok && res.profile) {
         STATE.userAvatar = res.profile.avatar || '';
         STATE.userAvatarOwner = STATE.user.username;
+        STATE.user.signature = res.profile.signature || '';
         renderSidebar();
       }
     } catch (e) {}
@@ -1030,7 +1046,9 @@
       STATE.view = 'index';
       STATE.curBoard = null;
       STATE.curThread = null;
-      STATE.curPostIdx = null;
+      STATE.curProfile = null;
+      STATE.curProfileUsername = '';
+      STATE.focusPostIdx = null;
       closeComposer();
       renderAll();
       scrollPageTop();
@@ -1051,7 +1069,9 @@
       STATE.threads = data.threads || [];
       STATE.view = 'board';
       STATE.curThread = null;
-      STATE.curPostIdx = null;
+      STATE.curProfile = null;
+      STATE.curProfileUsername = '';
+      STATE.focusPostIdx = null;
       closeComposer();
       renderAll();
       scrollPageTop();
@@ -1060,7 +1080,7 @@
     }
   }
 
-  async function loadThread(code, msgnum, page) {
+  async function loadThread(code, msgnum, page, focusIdx) {
     try {
       const data = await forumCall({ action: 'thread', code, msgnum, page: page || 1 });
       if (!data.ok) { showStatus(data.error); return; }
@@ -1070,8 +1090,48 @@
       STATE.threadPage = data.page;
       STATE.threadTotalPages = data.totalPages;
       STATE.posts = data.posts || [];
+      STATE.focusPostIdx = (typeof focusIdx === 'number' && !isNaN(focusIdx)) ? focusIdx : null;
       STATE.view = 'thread';
-      STATE.curPostIdx = null;
+      STATE.curProfile = null;
+      STATE.curProfileUsername = '';
+      closeComposer();
+      renderAll();
+
+      if (STATE.focusPostIdx !== null) {
+        const targetCard = document.getElementById('post-' + STATE.focusPostIdx);
+        if (targetCard) {
+          targetCard.classList.add('post-highlight');
+          targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          scrollPageTop();
+        }
+      } else {
+        scrollPageTop();
+      }
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function loadProfile(username) {
+    try {
+      const res = await forumCall({ action: 'profile', username });
+      if (!res.ok) { showStatus(res.error); return; }
+      showStatus('');
+      if (STATE.view !== 'profile') {
+        STATE.profileReturnView = STATE.view;
+      }
+      STATE.curProfile = res.profile;
+      STATE.curProfileUsername = res.profile.username;
+      STATE.focusPostIdx = null;
+      STATE.view = 'profile';
+
+      if (STATE.user && STATE.user.username.toLowerCase() === res.profile.username.toLowerCase()) {
+        STATE.userAvatar = res.profile.avatar || '';
+        STATE.userAvatarOwner = STATE.user.username;
+        STATE.user.signature = res.profile.signature || '';
+      }
+
       closeComposer();
       renderAll();
       scrollPageTop();
@@ -1080,27 +1140,79 @@
     }
   }
 
-  function openMessagePage(idx) {
-    const post = STATE.posts.find(p => p.idx === idx);
-    if (!post) return;
-    STATE.curPostIdx = idx;
-    STATE.view = 'message';
+  function openAdvancedSearch(prefill) {
+    prefill = prefill || {};
+    showStatus('');
+    STATE.curBoard = null;
+    STATE.curThread = null;
+    STATE.curProfile = null;
+    STATE.curProfileUsername = '';
+    STATE.focusPostIdx = null;
+    STATE.searchQuery = prefill.q !== undefined ? prefill.q : STATE.searchQuery;
+    STATE.searchBoard = prefill.board !== undefined ? prefill.board : STATE.searchBoard;
+    STATE.searchUser = prefill.user !== undefined ? prefill.user : STATE.searchUser;
+    STATE.searchNewOnly = false;
+    STATE.searchRecentOnly = false;
+    STATE.searchExecuted = false;
+    STATE.searchResults = [];
+    STATE.view = 'search';
     closeComposer();
     renderAll();
     scrollPageTop();
   }
 
-  function backToThread() {
-    if (!STATE.curThread) {
-      if (STATE.curBoard) loadBoard(STATE.curBoard.code, STATE.boardPage);
-      else loadIndex();
-      return;
+  async function executeSearch(opts) {
+    opts = opts || {};
+    const q          = opts.q          !== undefined ? String(opts.q).trim()          : STATE.searchQuery;
+    const board      = opts.board      !== undefined ? String(opts.board).trim()      : STATE.searchBoard;
+    const user       = opts.user       !== undefined ? String(opts.user).trim()       : STATE.searchUser;
+    const newOnly    = opts.newOnly    !== undefined ? !!opts.newOnly                 : STATE.searchNewOnly;
+    const recentOnly = opts.recentOnly !== undefined ? !!opts.recentOnly              : STATE.searchRecentOnly;
+    const page       = opts.page       !== undefined ? (parseInt(opts.page, 10) || 1) : 1;
+
+    try {
+      const data = await forumCall({ action: 'search', q, board, user, newOnly, recentOnly, page });
+      if (!data.ok) {
+        STATE.curBoard = null;
+        STATE.curThread = null;
+        STATE.curProfile = null;
+        STATE.curProfileUsername = '';
+        STATE.focusPostIdx = null;
+        STATE.searchQuery = q;
+        STATE.searchBoard = board;
+        STATE.searchUser = user;
+        STATE.searchNewOnly = newOnly;
+        STATE.searchRecentOnly = recentOnly;
+        STATE.view = 'search';
+        renderAll();
+        showStatus(data.error);
+        return;
+      }
+
+      showStatus('');
+      STATE.curBoard = null;
+      STATE.curThread = null;
+      STATE.curProfile = null;
+      STATE.curProfileUsername = '';
+      STATE.focusPostIdx = null;
+      STATE.searchQuery = q;
+      STATE.searchBoard = board;
+      STATE.searchUser = user;
+      STATE.searchNewOnly = newOnly;
+      STATE.searchRecentOnly = recentOnly;
+      STATE.searchPage = data.page;
+      STATE.searchTotalPages = data.totalPages;
+      STATE.searchTotalResults = data.totalResults;
+      STATE.searchSinceDate = data.sinceDate || '';
+      STATE.searchResults = data.results || [];
+      STATE.searchExecuted = true;
+      STATE.view = 'search';
+      closeComposer();
+      renderAll();
+      scrollPageTop();
+    } catch (err) {
+      showStatus(err.message);
     }
-    STATE.view = 'thread';
-    STATE.curPostIdx = null;
-    closeComposer();
-    renderAll();
-    scrollPageTop();
   }
 
   async function refreshCurrentView() {
@@ -1111,26 +1223,13 @@
         STATE.categories = initData.categories || [];
         STATE.boards = initData.boards || [];
       }
-      if (STATE.view === 'board' && STATE.curBoard) {
+      if (STATE.view === 'profile' && STATE.curProfileUsername) {
+        await loadProfile(STATE.curProfileUsername);
+      } else if (STATE.view === 'search') {
+        if (STATE.searchExecuted) await executeSearch({ page: STATE.searchPage });
+        else renderAll();
+      } else if (STATE.view === 'board' && STATE.curBoard) {
         await loadBoard(STATE.curBoard.code, STATE.boardPage);
-      } else if (STATE.view === 'message' && STATE.curBoard && STATE.curThread) {
-        const keepIdx = STATE.curPostIdx;
-        const data = await forumCall({ action: 'thread', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, page: STATE.threadPage });
-        if (!data.ok) { showStatus(data.error); return; }
-        showStatus('');
-        STATE.curBoard = data.board;
-        STATE.curThread = data.thread;
-        STATE.threadPage = data.page;
-        STATE.threadTotalPages = data.totalPages;
-        STATE.posts = data.posts || [];
-        if (STATE.posts.some(p => p.idx === keepIdx)) {
-          STATE.view = 'message';
-          STATE.curPostIdx = keepIdx;
-        } else {
-          STATE.view = 'thread';
-          STATE.curPostIdx = null;
-        }
-        renderAll();
       } else if (STATE.view === 'thread' && STATE.curBoard && STATE.curThread) {
         await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
       } else {
@@ -1151,29 +1250,34 @@
     STATE.composerMode = mode;
     STATE.editIdx = opts.idx || 0;
 
-    const comp = document.getElementById('composer');
-    const titleEl = document.getElementById('comp-title');
-    const subjEl  = document.getElementById('comp-subject');
-    const bodyEl  = document.getElementById('comp-body');
-    const btnEl   = document.getElementById('comp-submit-btn');
+    const comp   = document.getElementById('composer');
+    const subjEl = document.getElementById('comp-subject');
+    const bodyEl = document.getElementById('comp-body');
+    const btnEl  = document.getElementById('comp-submit-btn');
+
+    bodyEl.maxLength = 8000;
+    bodyEl.placeholder = 'Write your message...';
 
     if (mode === 'post') {
-      titleEl.textContent = 'New Topic: ' + STATE.curBoard.name;
       subjEl.style.display = 'block';
       subjEl.value = '';
       bodyEl.value = '';
       btnEl.textContent = 'Post Topic';
     } else if (mode === 'reply') {
-      titleEl.textContent = 'Reply: ' + STATE.curThread.topic;
       subjEl.style.display = 'none';
       bodyEl.value = opts.prefill || '';
       btnEl.textContent = 'Post Reply';
     } else if (mode === 'edit') {
-      titleEl.textContent = 'Edit Post #' + (opts.idx + 1);
       subjEl.style.display = opts.idx === 0 ? 'block' : 'none';
       subjEl.value = opts.title || '';
       bodyEl.value = opts.body || '';
       btnEl.textContent = 'Save Edit';
+    } else if (mode === 'signature') {
+      subjEl.style.display = 'none';
+      bodyEl.maxLength = 255;
+      bodyEl.placeholder = 'Write your signature (max 255 chars)...';
+      bodyEl.value = opts.signature || '';
+      btnEl.textContent = 'Save Signature';
     }
 
     comp.classList.add('open');
@@ -1216,6 +1320,14 @@
         if (!res.ok) { showStatus(res.error); return; }
         showStatus('');
         await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+      } else if (STATE.composerMode === 'signature') {
+        const res = await forumCall({ action: 'savesig', signature: body });
+        if (!res.ok) { showStatus(res.error); return; }
+        showStatus('');
+        if (STATE.user) STATE.user.signature = body;
+        const targetUser = (STATE.curProfile && STATE.curProfile.username) || (STATE.user && STATE.user.username);
+        if (targetUser) await loadProfile(targetUser);
+        else closeComposer();
       }
     } catch (err) {
       showStatus(err.message);
@@ -1236,63 +1348,7 @@
     return true;
   }
 
-  // ── Popups (Profile, Confirm, Staff Admin) ─────────────────────────────────
-
-  async function openProfilePopup(username) {
-    try {
-      const res = await forumCall({ action: 'profile', username });
-      if (!res.ok) { showStatus(res.error); return; }
-      const p = res.profile;
-      const u = STATE.user;
-      const isSelf  = u && u.username.toLowerCase() === p.username.toLowerCase();
-      const isStaff = u && u.isStaff;
-      const isAdmin = u && u.isAdmin;
-
-      if (isSelf) {
-        STATE.userAvatar = p.avatar || '';
-        STATE.userAvatarOwner = u.username;
-      }
-
-      const linkCss = 'color:inherit;font-weight:bold;text-decoration:underline;';
-      const actions = [];
-      if (isSelf) {
-        actions.push(`<a href="gfx:editsig" style="${linkCss}margin-right:10px;">[Edit Signature]</a>`);
-        actions.push(`<a href="gfx:logout" style="${linkCss}margin-right:10px;">[Logout]</a>`);
-      }
-      if (isStaff && !isSelf && (p.rank !== 'Admin' || isAdmin)) {
-        const muteAct = p.statusType === 'mute' ? 'unmute' : 'mute';
-        const banAct  = p.statusType === 'ban'  ? 'unban'  : 'ban';
-        actions.push(`<a href="gfx:modstatus:${muteAct}:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[${muteAct === 'mute' ? 'Mute' : 'Unmute'}]</a>`);
-        actions.push(`<a href="gfx:modstatus:${banAct}:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[${banAct === 'ban' ? 'Ban' : 'Unban'}]</a>`);
-      }
-      if (isAdmin) {
-        actions.push(`<a href="gfx:setrank:${encodeURIComponent(p.username)}" style="${linkCss}margin-right:10px;">[Change Rank]</a>`);
-      }
-      actions.push(`<a href="gfx:hpop" style="${linkCss}">[Close]</a>`);
-
-      const sigHtml = p.signature
-        ? `<div style="margin-top:8px;padding:6px;border:1px solid currentColor;font-size:12px;word-break:break-word;">${parseBBCode(p.signature, { inPopup: true })}</div>`
-        : '';
-
-      const html = `
-        <div style="width:360px;max-width:100%;box-sizing:border-box;padding:10px;text-align:center;color:var(--menu-fg);">
-          <div style="font-size:16px;font-weight:bold;margin-bottom:8px;">${esc(p.username)}</div>
-          ${popupAvatarHtml(96, p.avatar)}
-          <div style="margin-top:8px;font-size:13px;">
-            <div><strong>Rank:</strong> ${esc(p.rank)}</div>
-            <div><strong>Status:</strong> ${esc(p.status)}</div>
-            ${p.lastLogin ? `<div><strong>Last Login:</strong> ${esc(fmtDate(p.lastLogin))}</div>` : ''}
-          </div>
-          ${sigHtml}
-          <div style="margin-top:12px;font-size:13px;">${actions.join('')}</div>
-        </div>`;
-
-      if (typeof window.setPopForce === 'function') window.setPopForce('visible');
-      window.popHtm(html, 'center');
-    } catch (err) {
-      showStatus(err.message);
-    }
-  }
+  // ── Popups (Confirm & Staff Admin) ─────────────────────────────────────────
 
   function openConfirmPopup(title, subtitle, yesLabel, onYes) {
     clearPopupForceAndHide();
@@ -1311,32 +1367,6 @@
       window.hpopInput();
       if (act === 'yes') {
         try { await onYes(); } catch (err) { showStatus(err.message); }
-      }
-    });
-  }
-
-  function openSignaturePopup() {
-    clearPopupForceAndHide();
-    const curSig = (STATE.user && STATE.user.signature) || '';
-    window.popInput({
-      id: 'forum-sig',
-      title: 'Edit Signature',
-      width: '300px',
-      force: true,
-      fields: [{ name: 'sig', label: 'Signature (max 255 chars)', type: 'textarea', value: curSig, maxLength: 255, autoFocus: true }],
-      actions: [
-        { label: 'Save', action: 'save', primary: true },
-        { label: 'Cancel', action: 'cancel', kind: 'link' }
-      ]
-    }, async (act, vals) => {
-      if (act === 'cancel') { window.hpopInput(); return; }
-      try {
-        const res = await forumCall({ action: 'savesig', signature: vals.sig || '' });
-        if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
-        window.hpopInput();
-        await refreshCurrentView();
-      } catch (err) {
-        window.updatePopInput({ message: err.message });
       }
     });
   }
@@ -1361,6 +1391,7 @@
         const res = await forumCall({ action: 'setstatus', username: targetUser, kind, duration: vals.duration || '' });
         if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
         window.hpopInput();
+        await refreshCurrentView();
         showStatus(targetUser + ' status updated to: ' + res.status);
       } catch (err) {
         window.updatePopInput({ message: err.message });
@@ -1368,30 +1399,42 @@
     });
   }
 
-  function openRankPopup(targetUser) {
+  function openRankPopup(targetUser, currentRank) {
     clearPopupForceAndHide();
     window.popInput({
       id: 'forum-rank',
-      title: 'Set Rank: ' + targetUser,
+      title: 'Change Rank: ' + targetUser,
       subtitle: 'Changing rank kicks the user session so they log back in with updated permissions.',
       align: 'center',
       width: '300px',
       force: true,
+      fields: [
+        {
+          name: 'rank',
+          label: 'Rank',
+          type: 'select',
+          value: currentRank || 'Qandy User',
+          autoFocus: true,
+          options: [
+            { label: 'Qandy User', value: 'Qandy User' },
+            { label: 'Moderator', value: 'Moderator' },
+            { label: 'DevTeam', value: 'DevTeam' },
+            { label: 'Admin', value: 'Admin' }
+          ]
+        }
+      ],
       actions: [
-        { label: 'Qandy User', action: 'Qandy User' },
-        { label: 'Moderator', action: 'Moderator' },
-        { label: 'DevTeam', action: 'DevTeam' },
-        { label: 'Admin', action: 'Admin', primary: true },
+        { label: 'Save', action: 'save', primary: true },
         { label: 'Cancel', action: 'cancel', kind: 'link' }
       ]
-    }, async (act) => {
-      if (act === 'cancel') { window.hpopInput(); return; }
+    }, async (act, vals) => {
+      if (act !== 'save') { window.hpopInput(); return; }
       try {
-        const res = await forumCall({ action: 'setrank', username: targetUser, rank: act });
+        const res = await forumCall({ action: 'setrank', username: targetUser, rank: vals.rank });
         if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
         window.hpopInput();
-        showStatus(targetUser + ' rank changed to ' + res.rank + ' (session kicked).');
         await refreshCurrentView();
+        showStatus(targetUser + ' rank changed to ' + res.rank + ' (session kicked).');
       } catch (err) {
         window.updatePopInput({ message: err.message });
       }
@@ -1487,37 +1530,92 @@
 
   function renderSidebar() {
     const loginBox = document.getElementById('login-box');
-    if (!loginBox) return;
+    if (loginBox) {
+      if (!STATE.user) {
+        loginBox.innerHTML = `
+          <div class="login-links">
+            <img src="${esc(STATE.hostBase + '/i/Lc.png')}" class="sidebar-guest-hat" alt="">
+            <a href="#" class="panel-link" id="side-login-link">Login</a>
+            <a href="#" class="panel-link" id="side-register-link">Register</a>
+          </div>`;
+        document.getElementById('side-login-link').onclick = (e) => {
+          e.preventDefault();
+          openAuthPopup('login', '');
+        };
+        document.getElementById('side-register-link').onclick = (e) => {
+          e.preventDefault();
+          openAuthPopup('register', '');
+        };
+      } else {
+        const uname = STATE.user.username;
+        loginBox.innerHTML = `
+          <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(uname)}</a>
+          ${avatarHtml(64, uname, STATE.userAvatar)}
+          <div class="sidebar-player-rank">${esc(STATE.user.rank)}</div>
+          <a href="#" class="panel-link sidebar-logout-link" id="side-logout-link">Logout</a>`;
 
-    if (!STATE.user) {
-      loginBox.innerHTML = `
-        <div class="login-links">
-          <a href="#" class="panel-link" id="side-login-link">Login</a>
-          <a href="#" class="panel-link" id="side-register-link">Register</a>
-        </div>`;
-      document.getElementById('side-login-link').onclick = (e) => {
-        e.preventDefault();
-        openAuthPopup('login', '');
-      };
-      document.getElementById('side-register-link').onclick = (e) => {
-        e.preventDefault();
-        openAuthPopup('register', '');
-      };
-      return;
+        document.getElementById('side-user-link').onclick = (e) => {
+          e.preventDefault();
+          loadProfile(uname);
+        };
+        const av = loginBox.querySelector('.avatar-box');
+        if (av) av.onclick = () => loadProfile(uname);
+        document.getElementById('side-logout-link').onclick = (e) => {
+          e.preventDefault();
+          doLogout();
+        };
+      }
     }
 
-    const uname = STATE.user.username;
-    loginBox.innerHTML = `
-      <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(uname)}</a>
-      ${avatarHtml(64, uname, STATE.userAvatar)}
-      <div class="sidebar-player-rank">${esc(STATE.user.rank)}</div>`;
+    const searchBox = document.getElementById('search-box');
+    if (searchBox) {
+      const myPostsHtml = STATE.user
+        ? `<a href="#" class="panel-link" id="side-myposts-link">My Posts</a>`
+        : '';
 
-    document.getElementById('side-user-link').onclick = (e) => {
-      e.preventDefault();
-      openProfilePopup(uname);
-    };
-    const av = loginBox.querySelector('.avatar-box');
-    if (av) av.onclick = () => openProfilePopup(uname);
+      searchBox.innerHTML = `
+        <div class="sidebar-box-title">Search</div>
+        <input type="text" id="side-search-q" placeholder="Keywords..." maxlength="80" value="${esc(STATE.searchQuery)}">
+        <button type="button" id="side-search-btn" class="primary">Search</button>
+        <div class="sidebar-search-links">
+          <a href="#" class="panel-link" id="side-adv-search-link">Advanced Search</a>
+          <a href="#" class="panel-link" id="side-newposts-link">New Posts</a>
+          ${myPostsHtml}
+        </div>`;
+
+      const qInput = document.getElementById('side-search-q');
+      const runQuick = () => {
+        const qVal = qInput.value.trim();
+        if (!qVal) {
+          openAdvancedSearch({ q: '' });
+          return;
+        }
+        executeSearch({ q: qVal, board: '', user: '', newOnly: false, recentOnly: false, page: 1 });
+      };
+
+      document.getElementById('side-search-btn').onclick = runQuick;
+      qInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runQuick();
+        }
+      });
+      document.getElementById('side-adv-search-link').onclick = (e) => {
+        e.preventDefault();
+        openAdvancedSearch({ q: qInput.value.trim() });
+      };
+      document.getElementById('side-newposts-link').onclick = (e) => {
+        e.preventDefault();
+        executeSearch({ q: '', board: '', user: '', newOnly: true, recentOnly: false, page: 1 });
+      };
+      const myLink = document.getElementById('side-myposts-link');
+      if (myLink) {
+        myLink.onclick = (e) => {
+          e.preventDefault();
+          executeSearch({ q: '', board: '', user: STATE.user.username, newOnly: false, recentOnly: false, page: 1 });
+        };
+      }
+    }
   }
 
   function renderHeader() {
@@ -1525,16 +1623,18 @@
     const navBtns = document.getElementById('nav-btns');
     const modBtns = document.getElementById('mod-btns');
 
-    let locHtml = `<span class="panel-link" data-nav="index">Boards</span>`;
-    if (STATE.curBoard) {
-      locHtml += ` &rsaquo; <span class="panel-link" data-nav="board">${esc(STATE.curBoard.name)}</span>`;
-    }
-    if (STATE.curThread) {
-      if (STATE.view === 'message' && STATE.curPostIdx !== null) {
-        locHtml += ` &rsaquo; <span class="panel-link" data-nav="thread">${esc(STATE.curThread.topic)}</span> &rsaquo; <span>#${STATE.curPostIdx + 1}</span>`;
-      } else {
-        locHtml += ` &rsaquo; <span>${esc(STATE.curThread.topic)}</span>`;
-      }
+    let locHtml = '';
+    if (STATE.view === 'profile' && STATE.curProfile) {
+      locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>Profile: ${esc(STATE.curProfile.username)}</strong>`;
+    } else if (STATE.view === 'search') {
+      const searchLabel = STATE.searchNewOnly ? 'New Posts' : (STATE.searchRecentOnly ? 'Recent Posts' : 'Search');
+      locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>${searchLabel}</strong>`;
+    } else if (!STATE.curBoard && !STATE.curThread) {
+      locHtml = `<strong>Boards</strong>`;
+    } else if (STATE.curBoard && !STATE.curThread) {
+      locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>${esc(STATE.curBoard.name)}</strong>`;
+    } else if (STATE.curBoard && STATE.curThread) {
+      locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <span class="panel-link" data-nav="board">${esc(STATE.curBoard.name)}</span> &rsaquo; <strong>${esc(STATE.curThread.topic)}</strong>`;
     }
     locEl.innerHTML = locHtml;
 
@@ -1548,7 +1648,7 @@
         nHtml += `<button type="button" class="primary" id="btn-new-topic">+ New Topic</button>`;
       }
     }
-    if ((STATE.view === 'thread' || STATE.view === 'message') && canUserReply()) {
+    if (STATE.view === 'thread' && canUserReply()) {
       nHtml += `<button type="button" class="primary" id="btn-reply-top">+ Reply</button>`;
     }
     if (STATE.view === 'index' && STATE.user && STATE.user.isAdmin) {
@@ -1557,20 +1657,43 @@
     navBtns.innerHTML = nHtml;
 
     let mHtml = '';
-    if ((STATE.view === 'thread' || STATE.view === 'message') && STATE.user && STATE.user.isStaff) {
+    if (STATE.view === 'thread' && STATE.user && STATE.user.isStaff) {
       mHtml += `
         <button type="button" id="btn-stick">${STATE.curThread.stick ? 'Unpin' : 'Pin'}</button>
         <button type="button" id="btn-lock">${STATE.curThread.lock ? 'Unlock' : 'Lock'}</button>
         <button type="button" id="btn-move">Move</button>
         <button type="button" class="danger" id="btn-del-thread">Del Thread</button>`;
+    } else if (STATE.view === 'profile' && STATE.curProfile && STATE.user) {
+      const p = STATE.curProfile;
+      const u = STATE.user;
+      const isSelf = u.username.toLowerCase() === p.username.toLowerCase();
+      if (u.isStaff && !isSelf && (p.rank !== 'Admin' || u.isAdmin)) {
+        const muteAct = p.statusType === 'mute' ? 'unmute' : 'mute';
+        const banAct  = p.statusType === 'ban'  ? 'unban'  : 'ban';
+        mHtml += `<button type="button" id="btn-prof-mute">${muteAct === 'mute' ? 'Mute' : 'Unmute'}</button>`;
+        mHtml += `<button type="button" class="danger" id="btn-prof-ban">${banAct === 'ban' ? 'Ban' : 'Unban'}</button>`;
+      }
+      if (u.isAdmin) {
+        mHtml += `<button type="button" id="btn-prof-rank">Change Rank</button>`;
+      }
     }
     modBtns.innerHTML = mHtml;
 
     if (document.getElementById('btn-back')) {
       document.getElementById('btn-back').onclick = () => {
-        if (STATE.view === 'message') backToThread();
-        else if (STATE.view === 'thread') loadBoard(STATE.curBoard.code, STATE.boardPage);
-        else loadIndex();
+        if (STATE.view === 'profile') {
+          if (STATE.profileReturnView === 'thread' && STATE.curBoard && STATE.curThread) {
+            loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+          } else if (STATE.profileReturnView === 'board' && STATE.curBoard) {
+            loadBoard(STATE.curBoard.code, STATE.boardPage);
+          } else {
+            loadIndex();
+          }
+        } else if (STATE.view === 'thread') {
+          loadBoard(STATE.curBoard.code, STATE.boardPage);
+        } else {
+          loadIndex();
+        }
       };
     }
     document.getElementById('btn-refresh').onclick = refreshCurrentView;
@@ -1600,11 +1723,188 @@
         });
       };
     }
+
+    if (document.getElementById('btn-prof-mute') && STATE.curProfile) {
+      const p = STATE.curProfile;
+      const muteAct = p.statusType === 'mute' ? 'unmute' : 'mute';
+      document.getElementById('btn-prof-mute').onclick = () => openModStatusPopup(muteAct, p.username);
+    }
+    if (document.getElementById('btn-prof-ban') && STATE.curProfile) {
+      const p = STATE.curProfile;
+      const banAct = p.statusType === 'ban' ? 'unban' : 'ban';
+      document.getElementById('btn-prof-ban').onclick = () => openModStatusPopup(banAct, p.username);
+    }
+    if (document.getElementById('btn-prof-rank') && STATE.curProfile) {
+      const p = STATE.curProfile;
+      document.getElementById('btn-prof-rank').onclick = () => openRankPopup(p.username, p.rank);
+    }
   }
 
   function renderContent() {
     const out = document.getElementById('content');
     const isAdmin = STATE.user && STATE.user.isAdmin;
+
+    if (STATE.view === 'search') {
+      const catByIdx = new Map();
+      for (const c of STATE.categories) catByIdx.set(c.idx, c.name);
+
+      let boardOpts = `<option value="">All Boards</option>`;
+      for (const b of STATE.boards) {
+        const catName = catByIdx.get(b.catIdx);
+        const label = catName ? `${catName} -> ${b.name}` : b.name;
+        const sel = (STATE.searchBoard === b.code) ? ' selected' : '';
+        boardOpts += `<option value="${esc(b.code)}"${sel}>${esc(label)}</option>`;
+      }
+
+      let html = `
+        <div class="card">
+          <div class="search-form">
+            <div class="search-row">
+              <div class="search-field">
+                <label for="adv-q">Keywords</label>
+                <input type="text" id="adv-q" placeholder="Words (3+ chars)..." maxlength="80" value="${esc(STATE.searchQuery)}">
+              </div>
+              <div class="search-field">
+                <label for="adv-user">By Username</label>
+                <input type="text" id="adv-user" placeholder="Exact username..." maxlength="20" value="${esc(STATE.searchUser)}">
+              </div>
+            </div>
+            <div class="search-row">
+              <div class="search-field">
+                <label for="adv-board">Board</label>
+                <select id="adv-board">${boardOpts}</select>
+              </div>
+            </div>
+            <div class="btn-group">
+              <button type="button" class="primary" id="adv-search-btn">Search</button>
+              <button type="button" id="adv-new-btn">New Posts</button>
+              <button type="button" id="adv-recent-btn">Recent Posts</button>
+            </div>
+            <div class="search-tips">
+              Only alphanumeric words with 3+ characters are indexed. All entered keywords must match.
+            </div>
+          </div>
+        </div>`;
+
+      if (STATE.searchExecuted) {
+        let heading = `Search Results (${STATE.searchTotalResults})`;
+        if (STATE.searchNewOnly) {
+          heading = STATE.searchSinceDate
+            ? `New Posts since ${fmtDate(STATE.searchSinceDate)} (${STATE.searchTotalResults})`
+            : `Latest Posts (${STATE.searchTotalResults})`;
+        } else if (STATE.searchRecentOnly) {
+          heading = `Recent Posts (${STATE.searchTotalResults})`;
+        }
+        html += `<div class="cat-header">${esc(heading)}</div>`;
+
+        if (!STATE.searchResults.length) {
+          const emptyMsg = (STATE.searchNewOnly && STATE.searchSinceDate)
+            ? 'No new posts since your previous login.'
+            : 'No matching posts found.';
+          const recentFallback = (STATE.searchNewOnly && STATE.searchSinceDate)
+            ? `<div style="margin-top:8px;"><button type="button" id="btn-show-recent">Browse Recent Posts</button></div>`
+            : '';
+          html += `<div class="empty-note">${esc(emptyMsg)}${recentFallback}</div>`;
+        } else {
+          for (const r of STATE.searchResults) {
+            const titleText = r.idx > 0 ? (`Re: ${r.topic}`) : r.topic;
+            html += `
+              <div class="card clickable" data-open-hit="${esc(r.code)}" data-hit-msg="${r.msgnum}" data-hit-pg="${r.threadPage}" data-hit-idx="${r.idx}">
+                <div class="card-title"><span class="badge">#${r.idx + 1}</span>${esc(titleText)}</div>
+                <div class="card-meta">
+                  <span>${esc(r.boardName)} &middot; By <span class="post-author" data-profile-user="${esc(r.author)}">${esc(r.author)}</span></span>
+                  <span>${esc(fmtDate(r.date))}</span>
+                </div>
+              </div>`;
+          }
+          if (STATE.searchTotalPages > 1) {
+            html += `<div class="pager">
+              <button type="button" data-spage="${STATE.searchPage - 1}" ${STATE.searchPage <= 1 ? 'disabled' : ''}>Prev</button>
+              <span>Page ${STATE.searchPage} / ${STATE.searchTotalPages}</span>
+              <button type="button" data-spage="${STATE.searchPage + 1}" ${STATE.searchPage >= STATE.searchTotalPages ? 'disabled' : ''}>Next</button>
+            </div>`;
+          }
+        }
+      }
+
+      out.innerHTML = html;
+
+      const advQ = document.getElementById('adv-q');
+      const advUser = document.getElementById('adv-user');
+      const advBoard = document.getElementById('adv-board');
+      const runAdv = () => executeSearch({
+        q: advQ.value.trim(),
+        user: advUser.value.trim(),
+        board: advBoard.value,
+        newOnly: false,
+        recentOnly: false,
+        page: 1
+      });
+      document.getElementById('adv-search-btn').onclick = runAdv;
+      document.getElementById('adv-new-btn').onclick = () => executeSearch({
+        q: advQ.value.trim(),
+        user: advUser.value.trim(),
+        board: advBoard.value,
+        newOnly: true,
+        recentOnly: false,
+        page: 1
+      });
+      document.getElementById('adv-recent-btn').onclick = () => executeSearch({
+        q: advQ.value.trim(),
+        user: advUser.value.trim(),
+        board: advBoard.value,
+        newOnly: false,
+        recentOnly: true,
+        page: 1
+      });
+      advQ.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runAdv(); } });
+      advUser.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runAdv(); } });
+
+      const showRecentBtn = document.getElementById('btn-show-recent');
+      if (showRecentBtn) {
+        showRecentBtn.onclick = () => executeSearch({ q: '', board: '', user: '', newOnly: false, recentOnly: true, page: 1 });
+      }
+      return;
+    }
+
+    if (STATE.view === 'profile' && STATE.curProfile) {
+      const p = STATE.curProfile;
+      const u = STATE.user;
+      const isSelf = u && u.username.toLowerCase() === p.username.toLowerCase();
+      const sigHtml = p.signature
+        ? `<div class="profile-sig-body">${parseBBCode(p.signature)}</div>`
+        : `<div class="profile-sig-empty">(No signature set)</div>`;
+
+      out.innerHTML = `
+        <div class="card">
+          <div class="profile-header">
+            ${avatarHtml(96, null, p.avatar)}
+            <div class="profile-stats">
+              <div class="profile-name">${esc(p.username)}</div>
+              <div><strong>Rank:</strong> ${esc(p.rank)}</div>
+              <div><strong>Status:</strong> ${esc(p.status)}</div>
+              <div><strong>Last Login:</strong> ${esc(p.lastLogin ? fmtDate(p.lastLogin) : 'Unknown')}</div>
+              <div style="margin-top:4px;"><button type="button" id="btn-prof-posts">View Posts</button></div>
+            </div>
+          </div>
+          <div class="profile-sig-section">
+            <div class="profile-sig-head">
+              <span>Signature</span>
+              ${isSelf ? `<button type="button" id="btn-edit-sig">Edit</button>` : ''}
+            </div>
+            ${sigHtml}
+          </div>
+        </div>`;
+
+      document.getElementById('btn-prof-posts').onclick = () => {
+        executeSearch({ q: '', board: '', user: p.username, newOnly: false, recentOnly: false, page: 1 });
+      };
+      const editBtn = document.getElementById('btn-edit-sig');
+      if (editBtn) {
+        editBtn.onclick = () => openComposer('signature', { signature: p.signature || '' });
+      }
+      return;
+    }
 
     if (STATE.view === 'index') {
       let html = '';
@@ -1678,8 +1978,9 @@
         const isAuthor = u && u.username.toLowerCase() === p.author.toLowerCase();
         const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
 
-        let acts = `<button type="button" data-read-post="${p.idx}">Read Full</button>`;
+        let acts = '';
         if (canReply) {
+          acts += `<button type="button" data-reply-post="${p.idx}">Reply</button>`;
           acts += `<button type="button" data-quote-post="${p.idx}">Quote</button>`;
         }
         if (canEdit) {
@@ -1689,8 +1990,12 @@
           acts += `<button type="button" class="danger" data-del-reply="${p.idx}">Del</button>`;
         }
 
+        const sigHtml = p.signature
+          ? `<div class="message-sig">${parseBBCode(p.signature)}</div>`
+          : '';
+
         html += `
-          <div class="card">
+          <div class="card" id="post-${p.idx}">
             <div class="post-row">
               ${avatarHtml(48, p.author, p.avatar)}
               <div class="post-main">
@@ -1701,8 +2006,9 @@
                   </span>
                   <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
                 </div>
-                <div class="post-snippet" data-read-post="${p.idx}">${parseBBCode(p.body, { inSnippet: true })}</div>
-                <div class="post-actions">${acts}</div>
+                <div class="message-body">${parseBBCode(p.body)}</div>
+                ${sigHtml}
+                ${acts ? `<div class="post-actions">${acts}</div>` : ''}
               </div>
             </div>
           </div>`;
@@ -1716,61 +2022,6 @@
         </div>`;
       }
       out.innerHTML = html;
-      return;
-    }
-
-    if (STATE.view === 'message') {
-      const p = STATE.posts.find(x => x.idx === STATE.curPostIdx);
-      if (!p) {
-        backToThread();
-        return;
-      }
-
-      const u = STATE.user;
-      const isStaff = u && u.isStaff;
-      const isAuthor = u && u.username.toLowerCase() === p.author.toLowerCase();
-      const canReply = canUserReply();
-      const canEdit  = u && !u.muted && (isStaff || (isAuthor && !STATE.curThread.lock));
-
-      let acts = `<button type="button" class="primary" data-back-thread="1">Back to Messages</button>`;
-      if (canReply) {
-        acts += `<button type="button" data-reply-post="1">Reply</button>`;
-        acts += `<button type="button" data-quote-post="${p.idx}">Quote</button>`;
-      }
-      if (canEdit) {
-        acts += `<button type="button" data-edit-post="${p.idx}">Edit</button>`;
-      }
-      if (isStaff && p.idx > 0) {
-        acts += `<button type="button" class="danger" data-del-reply="${p.idx}">Del</button>`;
-      }
-
-      const sigHtml = p.signature
-        ? `<div class="message-sig">${parseBBCode(p.signature)}</div>`
-        : '';
-
-      out.innerHTML = `
-        <div class="card">
-          <div class="message-header">
-            <div>
-              <div class="message-subject">${esc(p.title || STATE.curThread.topic)}</div>
-              <div class="card-meta">
-                <span>
-                  By <span class="post-author" data-profile-user="${esc(p.author)}">${esc(p.author)}</span>
-                  <span class="badge">${esc(p.rank)}</span>
-                </span>
-                <span>#${p.idx + 1} &middot; ${esc(fmtDate(p.date))}</span>
-              </div>
-            </div>
-          </div>
-          <div class="post-row">
-            ${avatarHtml(64, p.author, p.avatar)}
-            <div class="post-main">
-              <div class="message-body">${parseBBCode(p.body)}</div>
-              ${sigHtml}
-            </div>
-          </div>
-          <div class="post-actions">${acts}</div>
-        </div>`;
     }
   }
 
@@ -1788,10 +2039,12 @@
     const nav = link.getAttribute('data-nav');
     if (nav === 'index') loadIndex();
     else if (nav === 'board' && STATE.curBoard) loadBoard(STATE.curBoard.code, 1);
-    else if (nav === 'thread' && STATE.curThread) backToThread();
   });
 
   document.getElementById('content').addEventListener('click', async (e) => {
+    const profEl = e.target.closest('[data-profile-user]');
+    if (profEl) { e.stopPropagation(); loadProfile(profEl.getAttribute('data-profile-user')); return; }
+
     const bMove = e.target.closest('[data-bmove]');
     if (bMove) {
       e.stopPropagation();
@@ -1814,26 +2067,25 @@
     const openT = e.target.closest('[data-open-thread]');
     if (openT) { loadThread(STATE.curBoard.code, parseInt(openT.getAttribute('data-open-thread'), 10), 1); return; }
 
+    const openHit = e.target.closest('[data-open-hit]');
+    if (openHit) {
+      loadThread(
+        openHit.getAttribute('data-open-hit'),
+        parseInt(openHit.getAttribute('data-hit-msg'), 10),
+        parseInt(openHit.getAttribute('data-hit-pg'), 10) || 1,
+        parseInt(openHit.getAttribute('data-hit-idx'), 10)
+      );
+      return;
+    }
+
     const bPg = e.target.closest('[data-bpage]');
     if (bPg && !bPg.disabled) { loadBoard(STATE.curBoard.code, parseInt(bPg.getAttribute('data-bpage'), 10)); return; }
 
     const tPg = e.target.closest('[data-tpage]');
     if (tPg && !tPg.disabled) { loadThread(STATE.curBoard.code, STATE.curThread.msgnum, parseInt(tPg.getAttribute('data-tpage'), 10)); return; }
 
-    const profEl = e.target.closest('[data-profile-user]');
-    if (profEl) { openProfilePopup(profEl.getAttribute('data-profile-user')); return; }
-
-    const backThreadEl = e.target.closest('[data-back-thread]');
-    if (backThreadEl) { backToThread(); return; }
-
-    const replyPostEl = e.target.closest('[data-reply-post]');
-    if (replyPostEl) { openComposer('reply'); return; }
-
-    // Allow clicking links inside post snippets without jumping into the message page
-    if (e.target.closest('a')) return;
-
-    const readEl = e.target.closest('[data-read-post]');
-    if (readEl) { openMessagePage(parseInt(readEl.getAttribute('data-read-post'), 10)); return; }
+    const sPg = e.target.closest('[data-spage]');
+    if (sPg && !sPg.disabled) { executeSearch({ page: parseInt(sPg.getAttribute('data-spage'), 10) }); return; }
 
     const quoteEl = e.target.closest('[data-quote-post]');
     if (quoteEl) {
@@ -1880,29 +2132,17 @@
         window.open(targetUrl, '_blank', 'noopener,noreferrer');
       }
     } else if (cmd.startsWith('profile:')) {
-      openProfilePopup(decodeURIComponent(cmd.slice(8)));
-    } else if (cmd === 'logout') {
-      doLogout();
-    } else if (cmd === 'editsig') {
-      openSignaturePopup();
-    } else if (cmd.startsWith('modstatus:')) {
-      const parts = cmd.split(':');
-      openModStatusPopup(parts[1], decodeURIComponent(parts[2] || ''));
-    } else if (cmd.startsWith('setrank:')) {
-      openRankPopup(decodeURIComponent(cmd.slice(8)));
+      loadProfile(decodeURIComponent(cmd.slice(8)));
     }
   });
 
   window.keydown = function(key) {
-    if (key === 'Escape') {
-      if (STATE.composerMode) closeComposer();
-      else if (STATE.view === 'message') backToThread();
+    if (key === 'Escape' && STATE.composerMode) {
+      closeComposer();
     }
   };
 
   STATE.hostBase = resolveHostBase();
-  const brandIcon = document.getElementById('brand-icon');
-  if (brandIcon) brandIcon.src = iconUrl('Zf');
   loadIndex().catch(err => showStatus('Could not load forums: ' + err.message));
 })();
 </script>

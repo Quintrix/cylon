@@ -1,0 +1,408 @@
+{
+  "format": "qandy-ramdrive",
+  "version": 2,
+  "drive": "forums",
+  "created": "2026-12-21T00:48:04.583Z",
+  "entries": [
+    {
+      "name": "a",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxForumsSync",
+      "type": "file",
+      "content": "true",
+      "size": 4,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxIdleOff",
+      "type": "file",
+      "content": "86400000",
+      "size": 8,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxLazyProfile",
+      "type": "file",
+      "content": "false",
+      "size": 5,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxProfileArchive",
+      "type": "file",
+      "content": "false",
+      "size": 5,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxTickRate",
+      "type": "file",
+      "content": "0",
+      "size": 1,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "a/gfxWorld",
+      "type": "file",
+      "content": "false",
+      "size": 5,
+      "timestamp": "20261218000000",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/a",
+      "type": "file",
+      "content": "0|News and Announcements|Official posts about development of qandy.net|news|1|0|0|0\n1|Qandy Pocket Computer|Talk about the Qandy PC, Qandyland Server, and the UNIVAC emulator.|qandy|0|0|0|0\n0|Documentation|Official DevTeam documentation and how to guides for qandy.net|docs|1|0|0|0\n0|Beta Testing Reports|Report bugs and issues here|beta|0|0|0|0\n1|Queville|Talk about the game the Qandy was built to play|queville|0|0|0|0\n1|Music and Sound|Talk about making music and sound on the Qandy|music|0|0|0|0\n2|Anarchy Bunker|General off-topic, enter at your own risk: No politics, No religion!|anarchy|0|0|0|0\n2|Castle Courtyard|General talk for memembers only, posts are hidden from users that are not logged in.|castle|0|0|0|1\n",
+      "size": 722,
+      "timestamp": "20261220194734",
+      "owner": "admin",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/anarchy",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/anarchy.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"20261218220923\",\"lastpost\":\"Joe\",\"nextmsg\":2}",
+      "size": 81,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/anarchy.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/beta",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/beta.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"20261220003529\",\"lastpost\":\"Joe\",\"nextmsg\":2}",
+      "size": 81,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/beta.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/c",
+      "type": "file",
+      "content": "0|DevTeam\n1|General Discussions\n2|The Badlands!\n",
+      "size": 48,
+      "timestamp": "20261220194741",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/castle",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/castle.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"\",\"lastpost\":\"\",\"nextmsg\":1}",
+      "size": 64,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/castle.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/docs",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/docs.lib",
+      "type": "file",
+      "content": "{\"topics\":1,\"replies\":0,\"lastdate\":\"20261220004733\",\"lastpost\":\"Joe\",\"nextmsg\":2}",
+      "size": 81,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/docs.txt",
+      "type": "file",
+      "content": "0|20261220004733|BBCode|Joe|1|0|Joe|0\n",
+      "size": 38,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/docs/msg-1-0.txt",
+      "type": "file",
+      "content": "BBCode\nJoe\n20261220004733\n[h1][color=darkgreen]Text & Layout Formatting:[/color][/h1]\n[b]]text[[/b]] Bold\n[[i]]text[[/i]] Italic\n[[u]]text[[/u]] Underline\n[[strong]]text[[/strong]] Strong emphasis\n[[h1]]text[[/h1]] Headline, large bold heading\n[[center]]text[[/center]] Centered text\n[[right]]text[[/right]] Right-aligned text\n[[pre]]text[[/pre]] Preformatted text (preserves spacing)\n[[code]]text[[/code]] Styled code block\n[[color=COLORNAME]]text[[/color]] Colored text\n[[quote]]text[[/quote]] nested quote block\n\n[color=red][b]*[/b][/color]All URLs must begin with http:// or https:// and cannot contain spaces, quotes, `<`, `>`, or line breaks.)\n\n[[url]]https://example.com[[/url]] Clickable link showing the URL\n[[url=https://example.com]Link Text[[/url]] Clickable link with custom text\n[[img]]https://example.com/pic.png[[/img]] Embedded image\n[[youtube]]VIDEO_ID[[/youtube]] Embedded YouTube player\n\n[color=red][b]*[/b][/color]Future codes not implemented yet:\n\n[[avatar=...]] Inline avatar tag\n[[a1]label[[/a1-/a8]] Poll option tags (1–8)",
+      "size": 1049,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/music",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/music.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"\",\"lastpost\":\"\",\"nextmsg\":1}",
+      "size": 64,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/music.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/news",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/news.lib",
+      "type": "file",
+      "content": "{\"topics\":1,\"replies\":0,\"lastdate\":\"20261218214341\",\"lastpost\":\"Joe\",\"nextmsg\":3}",
+      "size": 81,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/news.txt",
+      "type": "file",
+      "content": "0|20261218000000|Welcome to Qandy Forums|Joe|1|0|Joe|0\n",
+      "size": 55,
+      "timestamp": "20261220192620",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/news/msg-1-0.txt",
+      "type": "file",
+      "content": "Welcome to Qandy Forums\nJoe\n20261218000000\nWelcome to the new Qandy Pocket Computer Forums!\n\nBrowse freely, register or log in to post and reply, and enjoy Qandyland.",
+      "size": 166,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/qandy",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/qandy.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"\",\"lastpost\":\"\",\"nextmsg\":1}",
+      "size": 64,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/qandy.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/queville",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/queville.lib",
+      "type": "file",
+      "content": "{\"topics\":0,\"replies\":0,\"lastdate\":\"\",\"lastpost\":\"\",\"nextmsg\":1}",
+      "size": 64,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "f/forums/queville.txt",
+      "type": "file",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184919",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "p",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "p/forums",
+      "type": "directory",
+      "content": "",
+      "size": 0,
+      "timestamp": "20261220184916",
+      "owner": "",
+      "session": "system",
+      "readOnly": false
+    },
+    {
+      "name": "p/forums/joe",
+      "type": "file",
+      "content": "{\n  \"username\": \"Joe\",\n  \"rank\": \"Admin\",\n  \"status\": \"player\",\n  \"avatar\": \"\",\n  \"signature\": \"http://qandy.net\",\n  \"created\": \"20261126130329\",\n  \"lastLogin\": \"20261220192612\",\n  \"item\": \"Sa\",\n  \"sector\": \"\",\n  \"z\": \"\",\n  \"server\": \"https://localhost:8080/qandyland.js\",\n  \"inventory\": \"\"\n}",
+      "size": 292,
+      "timestamp": "20261220192612",
+      "owner": "system",
+      "session": "system",
+      "readOnly": false
+    }
+  ]
+}

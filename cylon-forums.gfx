@@ -14,27 +14,6 @@
 
     { "name": "f", "type": "directory", "content": "", "size": 0, "timestamp": "20261218000000", "owner": "system", "session": "system", "readOnly": false },
     { "name": "f/forums", "type": "directory", "content": "", "size": 0, "timestamp": "20261218000000", "owner": "system", "session": "system", "readOnly": false },
-    {
-      "name": "f/forums/cats.txt",
-      "type": "file",
-      "content": "0|DevTeam\n1|General Discussions\n2|The Badlands!\n",
-      "size": 52,
-      "timestamp": "20261218000000",
-      "owner": "system",
-      "session": "system",
-      "readOnly": false
-    },
-    {
-      "name": "f/forums/list.txt",
-      "type": "file",
-      "content": "0|News and Announcements|Official posts about development of qandy.net|news|1|0|0|0\n0|Beta Testing Reports|Report bugs and issues here|beta|0|0|0|0\n1|Qandy Pocket Computer|Talk about the Qandy PC, Qandyland Search, and the UNIVAC emulator.|qandy|0|0|0|0\n1|Queville|Talk about the game the Qandy was built to play|queville|0|0|0|0\n1|Music and Sound|Talk about making music and sound on the Qandy|music|0|0|0|0\n2|Anarchy|No politics no religion, enter at your own risk!|anarchy|0|0|0|0\n",
-      "size": 491,
-      "timestamp": "20261218000000",
-      "owner": "system",
-      "session": "system",
-      "readOnly": false
-    },
-
     { "name": "f/forums/news", "type": "directory", "content": "", "size": 0, "timestamp": "20261218000000", "owner": "system", "session": "system", "readOnly": false },
     { "name": "f/forums/news.lib", "type": "file", "content": "{\"topics\":1,\"replies\":0,\"lastdate\":\"20261218000000\",\"lastpost\":\"Joe\",\"nextmsg\":2}", "size": 78, "timestamp": "20261218000000", "owner": "system", "session": "system", "readOnly": false },
     { "name": "f/forums/news.txt", "type": "file", "content": "1|20261218000000|Welcome to Qandy Forums|Joe|1|0|Joe|0\n", "size": 52, "timestamp": "20261218000000", "owner": "system", "session": "system", "readOnly": false },

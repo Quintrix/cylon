@@ -2511,6 +2511,56 @@ global.PageOpen = async function (filename, title) {
                     return cb;
                 }
 
+                if (rawType === 'select') {
+                    const sel = document.createElement('select');
+                    sel.id = 'qandy-pop-field-' + String(f.name || 'field').replace(/[^A-Za-z0-9_-]/g, '_');
+                    sel.name = String(f.name || 'field');
+                    const opts = Array.isArray(f.options) ? f.options : [];
+                    opts.forEach(opt => {
+                        const optEl = document.createElement('option');
+                        if (opt !== null && typeof opt === 'object') {
+                            optEl.value = opt.value !== undefined ? String(opt.value) : String(opt.label || '');
+                            optEl.textContent = opt.label !== undefined ? String(opt.label) : optEl.value;
+                        } else {
+                            optEl.value = String(opt == null ? '' : opt);
+                            optEl.textContent = optEl.value;
+                        }
+                        sel.appendChild(optEl);
+                    });
+                    if (f.value !== undefined && f.value !== null) {
+                        sel.value = String(f.value);
+                    }
+                    if (f.autoFocus) {
+                        inputState.autoFocusEl = sel;
+                    }
+                    sel.style.cssText = [
+                        'box-sizing: border-box',
+                        'padding: 4px 6px',
+                        'font-family: inherit',
+                        'font-size: 13px',
+                        'background: var(--input-bg, #000)',
+                        'color: var(--input-fg, #0f0)',
+                        'border: 1px solid var(--menu-fg, #444)',
+                        'border-radius: 3px',
+                        f.width ? ('width:' + sanitizeCssVal(f.width, '100%')) : (cfg.layout === 'grid' ? 'width:130px' : 'width:100%')
+                    ].filter(Boolean).join(';');
+
+                    sel.addEventListener('change', () => triggerChange(sel.name, sel));
+
+                    if (f.submitAction) {
+                        sel.addEventListener('keydown', (ev) => {
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                triggerAction(f.submitAction);
+                            }
+                        });
+                    }
+
+                    fieldEls[sel.name] = sel;
+                    return sel;
+                }
+
                 const fType = SAFE_PROXY_INPUT_TYPES.has(rawType) ? rawType : 'text';
                 const el = document.createElement(fType === 'textarea' ? 'textarea' : 'input');
                 if (fType !== 'textarea') el.type = fType;
@@ -2696,7 +2746,7 @@ global.PageOpen = async function (filename, title) {
 
             if (actions.length > 0) {
                 const actRow = document.createElement('div');
-                actRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;';
+                actRow.style.cssText = 'display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:2px;';
                 if (actions.length === 1) actRow.style.justifyContent = 'center';
 
                 actions.forEach(a => {
@@ -2764,8 +2814,13 @@ global.PageOpen = async function (filename, title) {
                 st.fragment = null;
                 this.mountPopNode(frag, st.pos);
                 this.syncGlobalsFromActive();
-                if (inputState.autoFocusEl && typeof window.activatePopProxyInput === 'function') {
-                    window.activatePopProxyInput(inputState.autoFocusEl);
+                if (inputState.autoFocusEl) {
+                    const handledByProxy = (typeof window.activatePopProxyInput === 'function')
+                        ? window.activatePopProxyInput(inputState.autoFocusEl)
+                        : false;
+                    if (!handledByProxy && typeof inputState.autoFocusEl.focus === 'function') {
+                        inputState.autoFocusEl.focus();
+                    }
                 }
             } else {
                 st.fragment = frag;
@@ -2799,6 +2854,27 @@ global.PageOpen = async function (filename, title) {
                 }
                 if (inputState.previewLblEl && Object.prototype.hasOwnProperty.call(patch.preview, 'label')) {
                     inputState.previewLblEl.textContent = String(patch.preview.label || '');
+                }
+            }
+            if (patch.options && typeof patch.options === 'object' && inputState.fieldEls) {
+                for (const name of Object.keys(patch.options)) {
+                    const el = inputState.fieldEls[name];
+                    if (el && el.tagName === 'SELECT' && Array.isArray(patch.options[name])) {
+                        const prevVal = el.value;
+                        el.innerHTML = '';
+                        patch.options[name].forEach(opt => {
+                            const optEl = document.createElement('option');
+                            if (opt !== null && typeof opt === 'object') {
+                                optEl.value = opt.value !== undefined ? String(opt.value) : String(opt.label || '');
+                                optEl.textContent = opt.label !== undefined ? String(opt.label) : optEl.value;
+                            } else {
+                                optEl.value = String(opt == null ? '' : opt);
+                                optEl.textContent = optEl.value;
+                            }
+                            el.appendChild(optEl);
+                        });
+                        if (prevVal) el.value = prevVal;
+                    }
                 }
             }
             if (patch.values && typeof patch.values === 'object' && inputState.fieldEls) {
