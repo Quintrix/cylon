@@ -11,7 +11,6 @@
 
 const Upstash = require('./qandyland-upstash.js');
 
-
 const FORUMS_DIR      = 'f/forums';
 const PROFILES_DIR    = 'p/forums';
 const TOS_FILE        = 'a/tos.txt';
@@ -22,6 +21,12 @@ const POSTS_PER_PG    = 10;
 const SEARCH_PER_PG   = 20;
 const VALID_RANKS     = ['Qandy User', 'Moderator', 'DevTeam', 'Admin'];
 const VALID_CODE_RE   = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const VALID_AVATAR_RE   = /^([A-P][a-z0-9]){1,12}$/;
+const VALID_BG_PRESETS  = new Set([
+  'grass', 'que1', 'que2', 'que3', 'que4', 'que5', 'que6',
+  'queQ', 'queR', 'queS', 'queT', 'queU', 'queV', 'queW', 'queX', 'queY', 'queZ'
+]);
+const VALID_BG_TILES_RE = /^([A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]){9}$/;
 
 let DOS = null;
 let getPlayerIndex   = () => new Map();
@@ -387,6 +392,7 @@ async function onPlayerLogin(player) {
     rank:      'Qandy User',
     status:    player.status || 'player',
     avatar:    player.avatar || '',
+    avatarBg:  player.avatarBg || '',
     signature: '',
     created:   player.created || DOS.timestamp(),
     lastLogin: DOS.timestamp(),
@@ -537,6 +543,7 @@ async function resolveViewer(session) {
       status: p.status || 'player',
       signature: '',
       avatar: '',
+      avatarBg: '',
       created: p.created || DOS.timestamp(),
       lastLogin: DOS.timestamp()
     };
@@ -569,6 +576,7 @@ async function resolveViewer(session) {
     banned:        false,
     signature:     prof.signature || '',
     avatar:        prof.avatar || '',
+    avatarBg:      prof.avatarBg || '',
     prevLastLogin: p.prevLastLogin || ''
   };
 }
@@ -632,7 +640,9 @@ async function handleRequest(req, res, rawPayload, session) {
             rank:     viewer.rank,
             muted:    viewer.muted,
             isStaff:  isStaffRank(viewer.rank),
-            isAdmin:  viewer.rank === 'Admin'
+            isAdmin:  viewer.rank === 'Admin',
+            avatar:   viewer.avatar || '',
+            avatarBg: viewer.avatarBg || ''
           } : null,
           categories: cats,
           boards: visibleBoards
@@ -699,8 +709,9 @@ async function handleRequest(req, res, rawPayload, session) {
             profileCache.set(aKey, prof ? {
               rank:      normalizeRank(prof.rank),
               signature: prof.signature || '',
-              avatar:    prof.avatar || ''
-            } : { rank: 'Qandy User', signature: '', avatar: '' });
+              avatar:    prof.avatar || '',
+              avatarBg:  prof.avatarBg || ''
+            } : { rank: 'Qandy User', signature: '', avatar: '', avatarBg: '' });
           }
           const aInfo = profileCache.get(aKey);
           posts.push({
@@ -711,7 +722,8 @@ async function handleRequest(req, res, rawPayload, session) {
             body: text,
             rank: aInfo.rank,
             signature: aInfo.signature,
-            avatar: aInfo.avatar
+            avatar: aInfo.avatar,
+            avatarBg: aInfo.avatarBg
           });
         }
 
@@ -735,6 +747,35 @@ async function handleRequest(req, res, rawPayload, session) {
           });
         }
         return send(true, { tos: String(tRes.content) });
+      }
+
+      case 'saveavatar': {
+        if (!viewer || !viewer.userKey) return send(false, { error: 'Login required.' });
+        if (viewer.muted) return send(false, { error: 'Muted users cannot update their avatar.' });
+        const prof = await loadProfile(viewer.userKey);
+        if (!prof) return send(false, { error: 'Profile not found.' });
+
+        if (body.avatar !== undefined) {
+          const av = String(body.avatar || '').split('-')[0].trim();
+          if (av !== '' && !VALID_AVATAR_RE.test(av)) {
+            return send(false, { error: 'Invalid avatar format.' });
+          }
+          prof.avatar = av;
+        }
+
+        if (body.avatarBg !== undefined) {
+          const bg = String(body.avatarBg || '').trim();
+          if (bg !== '' && !VALID_BG_PRESETS.has(bg) && !VALID_BG_TILES_RE.test(bg)) {
+            return send(false, { error: 'Invalid avatar background.' });
+          }
+          prof.avatarBg = bg;
+        }
+
+        await saveProfile(viewer.userKey, prof);
+        return send(true, {
+          avatar:   prof.avatar || '',
+          avatarBg: prof.avatarBg || ''
+        });
       }
 
       case 'search': {
@@ -1140,14 +1181,15 @@ async function handleRequest(req, res, rawPayload, session) {
         const st = parseStatusFn(prof.status);
         return send(true, {
           profile: {
-            username:  prof.username || targetName,
-            rank:      normalizeRank(prof.rank),
-            status:    st.expired ? 'player' : prof.status,
+            username:   prof.username || targetName,
+            rank:       normalizeRank(prof.rank),
+            status:     st.expired ? 'player' : prof.status,
             statusType: st.expired ? 'player' : st.type,
-            signature: prof.signature || '',
-            avatar:    prof.avatar || '',
-            created:   prof.created || '',
-            lastLogin: prof.lastLogin || ''
+            signature:  prof.signature || '',
+            avatar:     prof.avatar || '',
+            avatarBg:   prof.avatarBg || '',
+            created:    prof.created || '',
+            lastLogin:  prof.lastLogin || ''
           }
         });
       }

@@ -2513,6 +2513,91 @@ window.CylonGFX = {
     // SPRITE & AVATAR RENDERING
     // ========================================================================
 
+    defaultAvatarBg: 'GaGaGaGaGaGaGaGaGa',
+
+    avatarPresets: [
+        { id: 'grass', label: 'Grass (Default)', tiles: 'GaGaGaGaGaGaGaGaGa' },
+        { id: 'que1',  label: 'River',           tiles: 'A0A0A0G0G0G0B1B1B1' },
+        { id: 'que2',  label: 'Mountain',        tiles: 'I3I3I5I6K7I3K4K5K6' },
+        { id: 'que3',  label: 'House',           tiles: 'R2G0D8R0G0F1F1F1E5' },
+        { id: 'que4',  label: 'Mine',            tiles: 'K0Q2Q0K0C0C1K2K1K3' },
+        { id: 'que5',  label: 'City',            tiles: 'G1G1F4Y1Y0Y0Y5C0C0' },
+        { id: 'que6',  label: 'Farm',            tiles: 'C3C0C3G0B0G0X4B0X5' },
+        { id: 'queQ',  label: 'Combat Guild',    tiles: 'QrQsQtQuQvQwQxQyQz' },
+        { id: 'queR',  label: 'Magic Guild',     tiles: 'RrRsRtRuRvRwRxRyRz' },
+        { id: 'queS',  label: 'Range Guild',     tiles: 'SrSsStSuSvSwSxSySz' },
+        { id: 'queT',  label: 'PVP Guild',       tiles: 'TrTsTtTuTvTwTxTyTz' },
+        { id: 'queU',  label: 'Arson Guild',     tiles: 'UrUsUtUuUvUwUxUyUz' },
+        { id: 'queV',  label: 'Fishing Guild',   tiles: 'VrVsVtVuVvVwVxVyVz' },
+        { id: 'queW',  label: 'Cooking Guild',   tiles: 'WrWsWtWuWvWwWxWyWz' },
+        { id: 'queX',  label: 'Mining Guild',    tiles: 'XrXsXtXuXvXwXxXyXz' },
+        { id: 'queY',  label: 'Smithing Guild',  tiles: 'YrYsYtYuYvYwYxYyYz' },
+        { id: 'queZ',  label: 'Badlands',        tiles: 'ZrZsZtZuZvZwZxZyZz' }
+    ],
+
+    resolveAvatarBg: function(bg) {
+        const val = String(bg || '').trim();
+        if (!val) return this.defaultAvatarBg;
+        const preset = this.avatarPresets.find(p => p.id === val);
+        if (preset) return preset.tiles;
+        if (val.length === 18) return val;
+        return this.defaultAvatarBg;
+    },
+
+    renderAvatar: function(container, avatarStr, avatarBg, opts) {
+        if (!container) return;
+        opts = opts || {};
+        const tDir = opts.tileDir || this.gfxTileDir || 't/';
+        const cDir = opts.charDir || this.gfxCharDir || 'c/';
+
+        container.innerHTML = '';
+        if (!container.style.position) container.style.position = 'relative';
+        if (!container.style.overflow) container.style.overflow = 'hidden';
+
+        const tiles = this.resolveAvatarBg(avatarBg);
+        for (let i = 0; i < 9; i++) {
+            let code = tiles.substring(i * 2, i * 2 + 2);
+            if (!code || code === 'Za') code = 'Ga';
+            const x = i % 3;
+            const y = Math.floor(i / 3);
+
+            const tImg = document.createElement('img');
+            tImg.src = tDir + encodeURIComponent(code) + '.png';
+            tImg.alt = '';
+            tImg.onerror = function() { this.style.display = 'none'; };
+            tImg.style.position = 'absolute';
+            tImg.style.left = ((x * 100) / 3) + '%';
+            tImg.style.top = ((y * 100) / 3) + '%';
+            tImg.style.width = '33.5%';
+            tImg.style.height = '33.5%';
+            tImg.style.imageRendering = 'pixelated';
+            tImg.style.pointerEvents = 'none';
+            tImg.style.zIndex = '1';
+            container.appendChild(tImg);
+        }
+
+        const cleanChar = String(avatarStr || '').split('-')[0].trim();
+        if (cleanChar.length >= 2) {
+            const centerTile = document.createElement('div');
+            centerTile.style.position = 'absolute';
+            centerTile.style.left = '33.3333%';
+            centerTile.style.top = '33.3333%';
+            centerTile.style.width = '33.3333%';
+            centerTile.style.height = '33.3333%';
+            centerTile.style.pointerEvents = 'none';
+            centerTile.style.zIndex = '10';
+
+            const prevCharDir = this.gfxCharDir;
+            this.gfxCharDir = cDir;
+            try {
+                this.buildAvatarOrIcon(centerTile, 'Za', cleanChar);
+            } finally {
+                this.gfxCharDir = prevCharDir;
+            }
+            container.appendChild(centerTile);
+        }
+    },
+
     buildAvatarOrIcon: function(container, iconId, avatarStr) {
         let overlayId = null;
         let registerVal = null;
@@ -2585,6 +2670,7 @@ window.CylonGFX = {
             if (partCode) {
                 let el = document.createElement('img');
                 el.src = this.gfxCharDir + encodeURIComponent(partCode) + '.png';
+                el.onerror = function() { this.style.display = 'none'; };
                 el.style.position = 'absolute';
                 el.style.width = '100%';
                 el.style.height = '200%';

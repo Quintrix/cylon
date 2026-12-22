@@ -6,6 +6,7 @@
 <title>Qandy Forums</title>
 <link rel="icon" type="image/png" href="/i/Zf.png">
 <script src="cylon-sdk.js"></script>
+<script src="cylon-gfx.js"></script>
 <style>
   * { box-sizing: border-box; }
 
@@ -624,6 +625,20 @@
     background: var(--sel-bg, #004400);
   }
 
+  .profile-bg-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .profile-bg-row select {
+    flex: 1 1 150px;
+    width: auto;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
   .bottom-spacer {
     flex: 0 0 auto;
     height: 45vh;
@@ -695,6 +710,7 @@
     session: null,
     user: null,
     userAvatar: '',
+    userAvatarBg: '',
     userAvatarOwner: '',
     categories: [],
     boards: [],
@@ -744,7 +760,6 @@
   }
 
   function endpointUrl() { return STATE.hostBase + '/qandyland.js'; }
-  function charUrl(code) { return STATE.hostBase + '/c/' + encodeURIComponent(code) + '.png'; }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
@@ -895,61 +910,23 @@
     return html;
   }
 
-  // ── Queville Character Sprite Compositing (mirrors cylon-gfx.js) ───────────
+  // ── Queville Character Sprite Compositing (via cylon-gfx.js) ───────────────
 
-  const CHAR_TYPE_MAP = {
-    'A': 'head', 'B': 'head', 'E': 'head', 'F': 'head',
-    'C': 'body', 'D': 'body', 'G': 'body', 'H': 'body',
-    'I': 'hat',  'J': 'hat',  'K': 'hat',  'L': 'hat',
-    'M': 'sword', 'N': 'sword',
-    'O': 'shield', 'P': 'shield'
-  };
-  const CHAR_PART_ORDER = ['body', 'head', 'hat', 'sword', 'shield'];
-  const CHAR_WORN_MAP = {
-    'L': { type: 'hat',    left: 'I', right: 'J' },
-    'M': { type: 'sword',  left: 'M', right: 'N' },
-    'N': { type: 'shield', left: 'O', right: 'P' }
-  };
-
-  function extractAvatarPartCodes(avatarStr) {
-    let clean = String(avatarStr || '').split('-')[0].trim();
-    if (!clean || clean.length < 2) return [];
-    const facingLeft = /^[ACEG]/.test(clean);
-    const parts = Object.create(null);
-
-    for (let i = 0; i + 1 < clean.length; i += 2) {
-      let partCode = clean.substring(i, i + 2);
-      const c0 = partCode.charAt(0);
-      const c1 = partCode.charAt(1);
-      let type = CHAR_TYPE_MAP[c0];
-
-      if (CHAR_WORN_MAP[c0] && c1 >= 'a' && c1 <= 'z') {
-        const spec = CHAR_WORN_MAP[c0];
-        type = spec.type;
-        partCode = (facingLeft ? spec.left : spec.right) + c1;
-      }
-      if (type && !parts[type]) {
-        parts[type] = partCode;
-      }
-    }
-
-    const ordered = [];
-    CHAR_PART_ORDER.forEach((type, idx) => {
-      if (parts[type]) ordered.push({ code: parts[type], z: 10 + idx });
-    });
-    return ordered;
-  }
-
-  function avatarHtml(sizePx, username, avatarStr) {
-    const parts = extractAvatarPartCodes(avatarStr);
-    const charLayers = parts.length
-      ? `<div class="avatar-char">${parts.map(p =>
-          `<img src="${esc(charUrl(p.code))}" style="z-index:${p.z};" onerror="this.style.display='none';" alt="">`
-        ).join('')}</div>`
-      : '';
+  function avatarHtml(sizePx, username, avatarStr, avatarBg) {
     const clickAttr = username ? `data-profile-user="${esc(username)}"` : '';
     const staticCls = username ? '' : ' static';
-    return `<div class="avatar-box${staticCls}" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;">${charLayers}</div>`;
+    return `<div class="avatar-box${staticCls}" data-avatar-box="1" data-avatar="${esc(avatarStr || '')}" data-avatar-bg="${esc(avatarBg || '')}" ${clickAttr} style="width:${sizePx}px;height:${sizePx}px;"></div>`;
+  }
+
+  function hydrateAvatarBoxes(container) {
+    if (!container || !window.CylonGFX || typeof window.CylonGFX.renderAvatar !== 'function') return;
+    container.querySelectorAll('.avatar-box[data-avatar-box]').forEach(box => {
+      window.CylonGFX.renderAvatar(
+        box,
+        box.getAttribute('data-avatar') || '',
+        box.getAttribute('data-avatar-bg') || ''
+      );
+    });
   }
 
   // ── Network & Auth ─────────────────────────────────────────────────────────
@@ -983,6 +960,7 @@
     STATE.session = null;
     STATE.user = null;
     STATE.userAvatar = '';
+    STATE.userAvatarBg = '';
     STATE.userAvatarOwner = '';
     closeComposer();
     renderHeader();
@@ -1086,6 +1064,7 @@
     STATE.session = null;
     STATE.user = null;
     STATE.userAvatar = '';
+    STATE.userAvatarBg = '';
     STATE.userAvatarOwner = '';
     closeComposer();
     await loadIndex();
@@ -1094,6 +1073,7 @@
   async function syncLoggedInAvatar() {
     if (!STATE.user) {
       STATE.userAvatar = '';
+      STATE.userAvatarBg = '';
       STATE.userAvatarOwner = '';
       return;
     }
@@ -1102,11 +1082,63 @@
       const res = await forumCall({ action: 'profile', username: STATE.user.username });
       if (res && res.ok && res.profile) {
         STATE.userAvatar = res.profile.avatar || '';
+        STATE.userAvatarBg = res.profile.avatarBg || '';
         STATE.userAvatarOwner = STATE.user.username;
         STATE.user.signature = res.profile.signature || '';
         renderSidebar();
       }
     } catch (e) {}
+  }
+
+  async function checkForumAvatarSync() {
+    const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+    if (!dos || !STATE.user) return false;
+
+    try {
+      if (!(await dos.exists('cylon:/a/forumProfilePic'))) return false;
+      let raw = await dos.load('cylon:/a/forumProfilePic');
+      raw = raw ? raw.trim() : '';
+      if (!raw) return false;
+
+      let snap = null;
+      try { snap = JSON.parse(raw); } catch (e) { snap = null; }
+      if (!snap || !snap.username) {
+        await dos.save('cylon:/a/forumProfilePic', '');
+        return false;
+      }
+
+      if (snap.username.toLowerCase() !== STATE.user.username.toLowerCase()) {
+        return false;
+      }
+
+      const res = await forumCall({
+        action: 'saveavatar',
+        avatar: snap.avatar || '',
+        avatarBg: snap.avatarBg || ''
+      });
+      if (!res.ok) {
+        showStatus(res.error || 'Could not sync Queville Profile Pic.');
+        return false;
+      }
+
+      await dos.save('cylon:/a/forumProfilePic', '');
+      STATE.userAvatar = res.avatar || '';
+      STATE.userAvatarBg = res.avatarBg || '';
+      STATE.userAvatarOwner = STATE.user.username;
+      STATE.user.avatar = STATE.userAvatar;
+      STATE.user.avatarBg = STATE.userAvatarBg;
+      if (STATE.curProfile && STATE.curProfile.username.toLowerCase() === STATE.user.username.toLowerCase()) {
+        STATE.curProfile.avatar = STATE.userAvatar;
+        STATE.curProfile.avatarBg = STATE.userAvatarBg;
+      }
+      renderSidebar();
+      if (STATE.view === 'profile' || STATE.view === 'thread') renderContent();
+      showStatus('Synced Queville Profile Pic!');
+      return true;
+    } catch (err) {
+      console.warn('Could not process forumProfilePic', err);
+      return false;
+    }
   }
 
   // ── Data Loaders ───────────────────────────────────────────────────────────
@@ -1117,6 +1149,9 @@
       if (!data.ok) { showStatus(data.error); return; }
       showStatus('');
       STATE.user = data.user || null;
+      STATE.userAvatar = (STATE.user && STATE.user.avatar) || '';
+      STATE.userAvatarBg = (STATE.user && STATE.user.avatarBg) || '';
+      STATE.userAvatarOwner = STATE.user ? STATE.user.username : '';
       STATE.categories = data.categories || [];
       STATE.boards = data.boards || [];
       STATE.view = 'index';
@@ -1296,7 +1331,10 @@
 
       if (STATE.user && STATE.user.username.toLowerCase() === res.profile.username.toLowerCase()) {
         STATE.userAvatar = res.profile.avatar || '';
+        STATE.userAvatarBg = res.profile.avatarBg || '';
         STATE.userAvatarOwner = STATE.user.username;
+        STATE.user.avatar = STATE.userAvatar;
+        STATE.user.avatarBg = STATE.userAvatarBg;
         STATE.user.signature = res.profile.signature || '';
       }
 
@@ -1388,9 +1426,14 @@
       const initData = await forumCall({ action: 'init' });
       if (initData.ok) {
         STATE.user = initData.user || null;
+        STATE.userAvatar = (STATE.user && STATE.user.avatar) || '';
+        STATE.userAvatarBg = (STATE.user && STATE.user.avatarBg) || '';
+        STATE.userAvatarOwner = STATE.user ? STATE.user.username : '';
         STATE.categories = initData.categories || [];
         STATE.boards = initData.boards || [];
       }
+      await checkForumAvatarSync();
+
       if (STATE.view === 'profile' && STATE.curProfileUsername) {
         await loadProfile(STATE.curProfileUsername);
       } else if (STATE.view === 'register') {
@@ -1720,9 +1763,10 @@
         const uname = STATE.user.username;
         loginBox.innerHTML = `
           <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(uname)}</a>
-          ${avatarHtml(64, uname, STATE.userAvatar)}
+          ${avatarHtml(64, uname, STATE.userAvatar, STATE.userAvatarBg)}
           <div class="sidebar-player-rank">${esc(STATE.user.rank)}</div>
           <a href="#" class="panel-link sidebar-logout-link" id="side-logout-link">Logout</a>`;
+        hydrateAvatarBoxes(loginBox);
 
         document.getElementById('side-user-link').onclick = (e) => {
           e.preventDefault();
@@ -2112,15 +2156,39 @@
         ? `<div class="profile-sig-body">${parseBBCode(p.signature)}</div>`
         : `<div class="profile-sig-empty">(No signature set)</div>`;
 
+      const presets = (window.CylonGFX && Array.isArray(window.CylonGFX.avatarPresets))
+        ? window.CylonGFX.avatarPresets
+        : [];
+      const curBg = p.avatarBg || 'GaGaGaGaGaGaGaGaGa';
+      const matchedPreset = presets.find(pr => pr.id === curBg || pr.tiles === curBg);
+      let bgSelectHtml = '';
+      if (isSelf && presets.length) {
+        let opts = '';
+        if (!matchedPreset && curBg) {
+          opts += `<option value="${esc(curBg)}" selected>In-Game Snapshot</option>`;
+        }
+        for (const pr of presets) {
+          const sel = (matchedPreset && matchedPreset.id === pr.id) ? ' selected' : '';
+          opts += `<option value="${esc(pr.id)}"${sel}>${esc(pr.label)}</option>`;
+        }
+        bgSelectHtml = `
+          <div class="profile-bg-row">
+            <label for="prof-bg-select"><strong>Background:</strong></label>
+            <select id="prof-bg-select">${opts}</select>
+            <button type="button" id="btn-save-bg">Save</button>
+          </div>`;
+      }
+
       out.innerHTML = `
         <div class="card">
           <div class="profile-header">
-            ${avatarHtml(96, null, p.avatar)}
+            ${avatarHtml(96, null, p.avatar, p.avatarBg)}
             <div class="profile-stats">
               <div class="profile-name">${esc(p.username)}</div>
               <div><strong>Rank:</strong> ${esc(p.rank)}</div>
               <div><strong>Status:</strong> ${esc(p.status)}</div>
               <div><strong>Last Login:</strong> ${esc(p.lastLogin ? fmtDate(p.lastLogin) : 'Unknown')}</div>
+              ${bgSelectHtml}
               <div style="margin-top:4px;"><button type="button" id="btn-prof-posts">View Posts</button></div>
             </div>
           </div>
@@ -2132,6 +2200,35 @@
             ${sigHtml}
           </div>
         </div>`;
+
+      hydrateAvatarBoxes(out);
+
+      const bgSelect = document.getElementById('prof-bg-select');
+      const saveBgBtn = document.getElementById('btn-save-bg');
+      if (bgSelect && saveBgBtn) {
+        bgSelect.addEventListener('change', () => {
+          const box = out.querySelector('.avatar-box');
+          if (box && window.CylonGFX) {
+            window.CylonGFX.renderAvatar(box, p.avatar || '', bgSelect.value);
+          }
+        });
+        saveBgBtn.onclick = async () => {
+          saveBgBtn.disabled = true;
+          try {
+            const res = await forumCall({ action: 'saveavatar', avatarBg: bgSelect.value });
+            if (!res.ok) { showStatus(res.error); return; }
+            p.avatarBg = res.avatarBg || '';
+            STATE.userAvatarBg = p.avatarBg;
+            if (STATE.user) STATE.user.avatarBg = p.avatarBg;
+            renderSidebar();
+            showStatus('Avatar background saved!');
+          } catch (err) {
+            showStatus(err.message);
+          } finally {
+            saveBgBtn.disabled = false;
+          }
+        };
+      }
 
       document.getElementById('btn-prof-posts').onclick = () => {
         executeSearch({ q: '', board: '', user: p.username, newOnly: false, recentOnly: false, page: 1 });
@@ -2234,7 +2331,7 @@
         html += `
           <div class="card" id="post-${p.idx}">
             <div class="post-row">
-              ${avatarHtml(48, p.author, p.avatar)}
+              ${avatarHtml(48, p.author, p.avatar, p.avatarBg)}
               <div class="post-main">
                 <div class="card-meta">
                   <span>
@@ -2259,6 +2356,7 @@
         </div>`;
       }
       out.innerHTML = html;
+      hydrateAvatarBoxes(out);
     }
   }
 
@@ -2337,6 +2435,12 @@
     const sPg = e.target.closest('[data-spage]');
     if (sPg && !sPg.disabled) { executeSearch({ page: parseInt(sPg.getAttribute('data-spage'), 10) }); return; }
 
+    const replyEl = e.target.closest('[data-reply-post]');
+    if (replyEl) {
+      openComposer('reply');
+      return;
+    }
+
     const quoteEl = e.target.closest('[data-quote-post]');
     if (quoteEl) {
       const p = STATE.posts.find(x => x.idx === parseInt(quoteEl.getAttribute('data-quote-post'), 10));
@@ -2395,7 +2499,13 @@
   };
 
   STATE.hostBase = resolveHostBase();
-  loadIndex().catch(err => showStatus('Could not load forums: ' + err.message));
+  if (window.CylonGFX) {
+    window.CylonGFX.gfxTileDir = STATE.hostBase + '/t/';
+    window.CylonGFX.gfxCharDir = STATE.hostBase + '/c/';
+  }
+  loadIndex()
+    .then(() => checkForumAvatarSync())
+    .catch(err => showStatus('Could not load forums: ' + err.message));
 })();
 </script>
 </body>

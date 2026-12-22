@@ -1674,6 +1674,19 @@ function gfxClick(bytecode) {
     const type = bytecode.substring(0, 2);
     const data = bytecode.substring(2);
 
+    if (bytecode === 'PIC') {
+        saveForumProfilePic();
+        return;
+    }
+    if (bytecode === 'FORUMS') {
+        if (typeof setPopForce === 'function') setPopForce('hidden');
+        if (typeof hpop === 'function') hpop();
+        if (window.parent && typeof window.parent.PageOpen === 'function') {
+            window.parent.PageOpen('cylon-forums.htm');
+        }
+        return;
+    }
+
     switch (type) {
         case 'LO':
             clearToDo();
@@ -2618,12 +2631,115 @@ window.renderInventory = function(invenStr) {
     renderPlayerStats(wzValue, wRegisters);
 };
 
+async function captureSnapshotBg() {
+    const gfx = window.CylonGFX;
+    const cols = (gfx && gfx.gridWide) || 14;
+    const rows = (gfx && gfx.gridTall) || 10;
+    const curSector = window.map || 'Bc';
+    const curZ = Number.isFinite(window.playerZ) ? window.playerZ : 0;
+    const px = curZ % cols;
+    const py = Math.floor(curZ / cols);
+    const maxBounds = (gfx && gfx.gfxLowerBound) || 'Hh';
+    const roundWorld = !!(gfx && gfx.gfxRoundWorld);
+
+    if (gfx && typeof gfx.ensureSectorCached === 'function') {
+        await gfx.ensureSectorCached(curSector);
+    }
+
+    async function getTileAtOffset(dx, dy) {
+        let sec = curSector;
+        let tx = px + dx;
+        let ty = py + dy;
+
+        while (tx < 0) {
+            sec = sec ? gfx.calculateTargetSector(sec, 'W', maxBounds, roundWorld) : null;
+            tx += cols;
+        }
+        while (tx >= cols) {
+            sec = sec ? gfx.calculateTargetSector(sec, 'E', maxBounds, roundWorld) : null;
+            tx -= cols;
+        }
+        while (ty < 0) {
+            sec = sec ? gfx.calculateTargetSector(sec, 'N', maxBounds, roundWorld) : null;
+            ty += rows;
+        }
+        while (ty >= rows) {
+            sec = sec ? gfx.calculateTargetSector(sec, 'S', maxBounds, roundWorld) : null;
+            ty -= rows;
+        }
+
+        if (!sec) return 'Ga';
+        if (gfx && !gfx.mapTiles[sec] && typeof gfx.ensureSectorCached === 'function') {
+            await gfx.ensureSectorCached(sec);
+        }
+        const tData = (gfx && gfx.mapTiles && gfx.mapTiles[sec]) || '';
+        const tz = ty * cols + tx;
+        const code = tData.substring(tz * 2, tz * 2 + 2);
+        return (!code || code === 'Za') ? 'Ga' : code;
+    }
+
+    let bg = '';
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            bg += await getTileAtOffset(dx, dy);
+        }
+    }
+    return bg;
+}
+
+async function saveForumProfilePic() {
+    if (!loggedInUser || loggedInUser.startsWith('guest')) {
+        const html = `<div style="padding:10px 14px; text-align:center;">Create/login to a player account to save a Forum Profile Pic.</div>`;
+        if (typeof pop === 'function') pop(html, getMapPopupPos());
+        return;
+    }
+
+    const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+    if (!dos) return;
+
+    const cleanAvatar = String(window.playerAvatar || '').split('-')[0].trim();
+    const bg = await captureSnapshotBg();
+
+    if (!(await dos.exists('cylon:/a'))) {
+        await dos.mkdir('cylon:/a');
+    }
+    await dos.save('cylon:/a/forumProfilePic', JSON.stringify({
+        username: loggedInUser,
+        avatar: cleanAvatar,
+        avatarBg: bg
+    }));
+
+    let previewHtml = '';
+    if (window.CylonGFX && typeof window.CylonGFX.renderAvatar === 'function') {
+        const box = document.createElement('div');
+        box.style.cssText = 'position:relative; width:96px; height:96px; margin:0 auto 8px auto; border:2px solid var(--fg-color,#0f0); border-radius:4px; overflow:hidden;';
+        window.CylonGFX.renderAvatar(box, cleanAvatar, bg);
+        previewHtml = box.outerHTML;
+    }
+
+    const html =
+        `<div style="padding:10px 14px; text-align:center; font-family:var(--font-face,monospace); line-height:1.5;">` +
+        `<div style="font-weight:bold; margin-bottom:6px;">Forum Profile Pic Saved!</div>` +
+        previewHtml +
+        `<div style="font-size:12px; margin-bottom:8px;">Snapshot captured for <strong>${escapeAttr(loggedInUser)}</strong>.</div>` +
+        `<div><a href="gfx:FORUMS">Open Forums</a></div>` +
+        `</div>`;
+
+    if (typeof setPopForce === 'function') setPopForce('hidden');
+    if (typeof pop === 'function') pop(html, getMapPopupPos());
+}
+
 function showProfilePopup() {
     const name = escapeAttr(loggedInUser || '(unknown)');
     const sector = escapeAttr(window.map || '??');
     const zNum = Number.isFinite(window.playerZ) ? window.playerZ : 0;
     const zCode = escapeAttr(encodeTileZ(zNum));
     const avatar = escapeAttr(window.playerAvatar || '(none)');
+    const isGuest = !loggedInUser || loggedInUser.startsWith('guest');
+
+    const picLink = isGuest
+        ? ''
+        : `<a href="gfx:PIC">Profile Pic</a> &nbsp; `;
 
     const html =
         `<div style="padding:10px 14px; font-family:var(--font-face,monospace); line-height:1.5; text-align:left;">` +
@@ -2632,7 +2748,7 @@ function showProfilePopup() {
         `<div>Sector: <strong>${sector}</strong></div>` +
         `<div>Z-Location: <strong>${zNum}</strong> (${zCode})</div>` +
         `<div>Avatar: <code>${avatar}</code></div>` +
-        `<div style="margin-top:8px; text-align:center;"><a href="gfx:LO">Logout</a></div>` +
+        `<div style="margin-top:8px; text-align:center;">${picLink}<a href="gfx:LO">Logout</a></div>` +
         `</div>`;
 
     if (typeof setPopForce === 'function') setPopForce('hidden');
