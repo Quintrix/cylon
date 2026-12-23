@@ -670,9 +670,11 @@ window.CylonGFX = {
 
         let res = await fetch(window.remoteQandylandUrl, {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: formData.toString()
         });
+
         if (!res.ok) throw new Error('Server error: ' + res.status);
         return await res.text();
     },
@@ -735,14 +737,15 @@ window.CylonGFX = {
         }
     },
 
-    registerRemoteDrive: function() {
+    registerRemoteDrive: function(isGuest) {
         let p = (window.parent && window.parent !== window) ? window.parent : window;
         if (!p.CylonRemoteDrives) p.CylonRemoteDrives = {};
         if (window.desktopDrive && window.remoteQandylandUrl && window.cylonGfxSession) {
             p.CylonRemoteDrives[window.desktopDrive] = {
                 remoteUrl: window.remoteQandylandUrl,
                 remoteDrive: window.gfxDrive || window.desktopDrive,
-                session: window.cylonGfxSession
+                session: window.cylonGfxSession,
+                isGuest: !!isGuest
             };
         }
     },
@@ -813,7 +816,9 @@ window.CylonGFX = {
                 if (sPlugs.indexOf('LO--') !== -1) {
                     this.resetSession();
                 } else if (sPlugs.startsWith('LI') && sPlugs.indexOf('--') !== -1) {
-                    this.registerRemoteDrive();
+                    this.registerRemoteDrive(false);
+                } else if (sPlugs.startsWith('LG') && sPlugs.indexOf('--') !== -1) {
+                    this.registerRemoteDrive(true);
                 }
                 sPlugsBuffer += sPlugs;
             } else if (cmd === 'PI') {
@@ -1795,6 +1800,19 @@ window.CylonGFX = {
                 break;
             }
 
+            case 'cookielogin': {
+                if (!window.remoteQandylandUrl) {
+                    if (window.parent && window.parent.print) window.parent.print(`[.4]GFX Error: Not connected to a Qandyland server.[.]\n`);
+                    break;
+                }
+                await this.ensureSession();
+                if (window.gfxDo === 'RF') window.gfxDo = '';
+                window.gfxDo += 'LK';
+                if (!this.networkInterval) this.startNetworkTick();
+                else if (!this.isSyncing) await this.networkTick();
+                break;
+            }
+
             case 'logout': {
                 if (!window.remoteQandylandUrl) {
                     if (window.parent && window.parent.print) window.parent.print(`[.4]GFX Error: Not connected to a Qandyland server.[.]\n`);
@@ -2012,8 +2030,37 @@ window.CylonGFX = {
                 break;
             }
 
-            case 'save': {
+            case 'lmsg':
+            case 'smsg': {
+                if (!window.remoteQandylandUrl) {
+                    this.printTerminal(`[.4]gfx ${cmd} is only available in remote server mode.[.]`);
+                    break;
+                }
+                let arg = String(data == null ? '' : data).trim();
+                let res = await this.sendRemoteGfxCommand(arg ? `${cmd} ${arg}` : cmd);
+                if (res && res.ok && !this.isSyncing) {
+                    await this.networkTick();
+                }
+                break;
+            }
 
+            case 'drop':
+            case 'lmsg':
+            case 'smsg': {
+                if (!window.remoteQandylandUrl) {
+                    this.printTerminal(`[.4]gfx ${cmd} is only available in remote server mode.[.]`);
+                    break;
+                }
+                let arg = String(data == null ? '' : data).trim();
+                let res = await this.sendRemoteGfxCommand(arg ? `${cmd} ${arg}` : cmd);
+                if (res && res.ok && !this.isSyncing) {
+                    if (cmd === 'drop') this.lastRenderedItems = null;
+                    await this.networkTick();
+                }
+                break;
+            }
+
+            case 'save': {
                 let targetSectorArg = data ? data.trim() : '';
                 let res = await this.sendRemoteGfxCommand(targetSectorArg ? ('save ' + targetSectorArg) : 'save');
                 if (!res || !res.ok || !res.sector || !res.files) break;
@@ -2482,7 +2529,9 @@ window.CylonGFX = {
                 break;
             }
 
-            case 'say': {
+            case 'say':
+            case 'global':
+            case 'team': {
                 if (!window.remoteQandylandUrl) {
                     if (window.parent && window.parent.print) window.parent.print(`[.4]GFX Error: Not connected to a Qandyland server.[.]\n`);
                     break;
@@ -2491,6 +2540,7 @@ window.CylonGFX = {
                     .replace(/[\x00-\x1f\x7f]/g, ' ')
                     .replace(/~/g, '-')
                     .replace(/--/g, '-')
+                    .replace(/\^S/g, '^s')
                     .trim()
                     .slice(0, 80);
                 if (!msg) break;
@@ -2498,14 +2548,13 @@ window.CylonGFX = {
                     if (window.parent && window.parent.print) window.parent.print(`[.4]Login first before chatting.[.]\n`);
                     break;
                 }
+                let verb = (cmd === 'global') ? 'VG' : (cmd === 'team' ? 'VT' : 'Vb');
                 if (window.gfxDo === 'RF') window.gfxDo = '';
-                window.gfxDo += 'Vb' + msg + '--';
+                window.gfxDo += verb + msg + '--';
                 if (!this.networkInterval) this.startNetworkTick();
                 else if (!this.isSyncing) await this.networkTick();
                 break;
             }
-
-
         }
     },
 
@@ -2645,8 +2694,9 @@ window.CylonGFX = {
         const facingLeft = /^[ACEG]/.test(avatarStr);
         const wornMap = {
             'L': { type: 'hat',    left: 'I', right: 'J' },
-            'M': { type: 'sword',  left: 'M', right: 'N' },
-            'N': { type: 'shield', left: 'O', right: 'P' }
+            'M': { type: 'hat',    left: 'K', right: 'L' },
+            'N': { type: 'sword',  left: 'M', right: 'N' },
+            'O': { type: 'shield', left: 'O', right: 'P' }
         };
 
         for (let i = 0; i < avatarStr.length; i += 2) {
@@ -2655,7 +2705,7 @@ window.CylonGFX = {
             const c1 = partCode.charAt(1);
 
             let type = typeMap[c0];
-            if (wornMap[c0] && c1 >= 'a' && c1 <= 'z') {
+            if (wornMap[c0] && ((c1 >= 'a' && c1 <= 'z') || QANDY_SYM.indexOf(c1) !== -1)) {
                 const spec = wornMap[c0];
                 type = spec.type;
                 partCode = (facingLeft ? spec.left : spec.right) + c1;
@@ -2929,9 +2979,9 @@ window.CylonGFX = {
     syncChatBubbles: function(bubbles) {
         const iconsLayer = document.getElementById('icons-layer');
         if (!iconsLayer) return;
-        bubbles = bubbles || [];
+        const mapBubbles = (bubbles || []).filter(b => b && b.z >= 0 && (!b.scope || b.scope === 'sector'));
 
-        let wantKeys = new Set(bubbles.map(b => `${b.z}|${b.pubId}|${b.text}`));
+        let wantKeys = new Set(mapBubbles.map(b => `${b.z}|${b.pubId}|${b.text}`));
         let haveKeys = new Set();
         iconsLayer.querySelectorAll('.chat-bubble').forEach(el => {
             let k = `${el.getAttribute('data-z')}|${el.getAttribute('data-pubid')}|${el.getAttribute('data-text')}`;
@@ -2939,7 +2989,7 @@ window.CylonGFX = {
             else haveKeys.add(k);
         });
 
-        let fresh = bubbles.filter(b => !haveKeys.has(`${b.z}|${b.pubId}|${b.text}`));
+        let fresh = mapBubbles.filter(b => !haveKeys.has(`${b.z}|${b.pubId}|${b.text}`));
         this.renderChatBubbles(fresh);
     },
 

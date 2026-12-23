@@ -1,5 +1,7 @@
 /* --- QANDY POCKET COMPUTER SDK: UI & VIDEO BINDINGS --- */
 (function() {
+window.CylonSDK = window.CylonSDK || {};
+
 // ========================================================================
 // 0. OS TERMINAL BRIDGING
 // ========================================================================
@@ -1081,6 +1083,21 @@ window.addEventListener('message', (e) => {
         }
     }
 
+    if (e.data.type === 'QANDY_AUTH_RES' && e.data.requestId) {
+        const cb = authCallbacks.get(e.data.requestId);
+        if (cb) {
+            authCallbacks.delete(e.data.requestId);
+            cb.resolve(e.data.result);
+        }
+        return;
+    }
+    if (e.data.type === 'QANDY_AUTH_CHANGED') {
+        authListeners.forEach(fn => {
+            try { fn(e.data.user || null); } catch (err) {}
+        });
+        return;
+    }
+
     if (e.data.type === 'CYLON_POP_INPUT_EVENT' && e.data.requestId) {
         const entry = popInputCallbacks.get(e.data.requestId);
         if (entry && entry.onAction) entry.onAction(e.data.action, e.data.values || {});
@@ -1205,10 +1222,70 @@ window.addEventListener('message', (e) => {
 });
 
 // ========================================================================
+// 1.5 LOGIN COOKIE SUPPORT
+// ========================================================================
+
+const authCallbacks = new Map();
+const authListeners = new Set();
+let authSeq = 0;
+
+function sendAuthReq(action, payload) {
+    if (window.parent === window) {
+        // Standalone fallback outside cylon.htm
+        const actMap = { getUser: 'status', login: 'login', register: 'register', logout: 'logout' };
+        const body = new URLSearchParams();
+        body.append('c', 'AUTH:' + JSON.stringify(Object.assign({ action: actMap[action] || action }, payload || {})));
+        return fetch('/qandyland.js', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString()
+        }).then(r => r.json()).then(res => {
+            if (action === 'login' && res && res.ok && res.user) {
+                authListeners.forEach(fn => { try { fn(res.user); } catch (e) {} });
+            } else if (action === 'logout') {
+                authListeners.forEach(fn => { try { fn(null); } catch (e) {} });
+            }
+            return res;
+        });
+    }
+    return new Promise((resolve) => {
+        const requestId = 'au_' + (++authSeq);
+        authCallbacks.set(requestId, { resolve });
+        window.parent.postMessage({
+            type: 'QANDY_AUTH_REQ',
+            requestId: requestId,
+            action: action,
+            payload: payload || {}
+        }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    });
+}
+
+window.CylonSDK.auth = {
+    getUser: async function(force) {
+        const res = await sendAuthReq('getUser', { force: !!force });
+        return (res && res.ok) ? (res.user || null) : null;
+    },
+    login: async function(username, password) {
+        return await sendAuthReq('login', { username, password });
+    },
+    register: async function(payload) {
+        return await sendAuthReq('register', payload || {});
+    },
+    logout: async function() {
+        return await sendAuthReq('logout', {});
+    },
+    onChange: function(fn) {
+        if (typeof fn !== 'function') return function() {};
+        authListeners.add(fn);
+        return function() { authListeners.delete(fn); };
+    }
+};
+
+// ========================================================================
 // 2. GRAPHICS & DESKTOP RENDERING LIBRARY
 // ========================================================================
 
-window.CylonSDK = window.CylonSDK || {};
 window.CylonSDK.focusInput = activateProxyInput;
 window.CylonSDK.apps = {};
 window.CylonSDK.INPUT_TYPES = INPUT_TYPES;

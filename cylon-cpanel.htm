@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/i/Zd.png">
+<title>Control Panel</title>
+<script src="cylon-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
+    font-size: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .topbar {
+    background-color: var(--case-bg, #2b1a08);
+    color: var(--case-fg, #eebf60);
+    border-bottom: 2px solid var(--case-fg, #6b441a);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .topbar-title {
+    font-weight: bold;
+    font-size: 15px;
+    color: var(--fg-color, #fff8dc);
+    margin-right: auto;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border-bottom: 2px solid var(--case-fg, #6b441a);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .tab-btn {
+    padding: 5px 12px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 75%, #ffffff 25%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  .tab-btn.active {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+
+  #scroll-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 820px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .card {
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+  }
+
+  .card h3 {
+    margin: 0;
+    font-size: 14px;
+    border-bottom: 1px dashed var(--case-fg, #6b441a);
+    padding-bottom: 4px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 8px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .field label {
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .hint {
+    font-size: 11px;
+    opacity: 0.8;
+    line-height: 1.3;
+  }
+
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 13px;
+    padding: 5px 7px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  textarea { resize: vertical; min-height: 70px; }
+
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 75%, #ffffff 25%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+    touch-action: manipulation;
+  }
+  button.primary {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+  button.danger {
+    background: #990000;
+    color: #ffffff;
+    border-color: #ff6666;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+
+  #status-bar {
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+    display: none;
+  }
+  #status-bar.error {
+    background: #990000;
+    color: #ffffff;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    text-align: left;
+    padding: 4px 6px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
+  }
+  pre.box-out {
+    margin: 0;
+    padding: 6px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .panel-section { display: none; flex-direction: column; gap: 10px; }
+  .panel-section.active { display: flex; }
+
+  .bottom-spacer { height: 42vh; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-title">Cylon Control Panel</div>
+  <span id="auth-label" class="badge">Not logged in</span>
+  <button type="button" id="auth-btn">Login</button>
+</div>
+
+<div class="tabs">
+  <button type="button" class="tab-btn active" data-tab="local">Local OS</button>
+  <button type="button" class="tab-btn" id="tab-btn-world" data-tab="world" style="display:none;">World</button>
+  <button type="button" class="tab-btn" id="tab-btn-admin" data-tab="admin" style="display:none;">Admin</button>
+</div>
+
+<div id="scroll-body">
+  <div id="status-bar"></div>
+
+  <!-- TAB 1: LOCAL OS -->
+  <div id="sec-local" class="panel-section active">
+    <div class="card">
+      <h3>Cylon OS &amp; Desktop Config (cylon:/a/)</h3>
+      <div class="grid-2">
+        <div class="field">
+          <div class="field-head">
+            <label for="loc-desktop">cylonDesktop</label>
+            <span id="loc-desktop-mode" class="badge">Saved: Local</span>
+          </div>
+          <input type="text" id="loc-desktop" placeholder="cylon-desktop.gfx or host//file.gfx">
+          <div class="row">
+            <button type="button" id="btn-desktop-local" onclick="setDesktopPreset('local')">Local</button>
+            <button type="button" id="btn-desktop-remote" onclick="setDesktopPreset('remote')">Remote</button>
+          </div>
+          <div class="hint">Re-open Desktop tab to apply target changes.</div>
+        </div>
+        <div class="field">
+          <label for="loc-origin">cylonHostOrigin</label>
+          <input type="text" id="loc-origin" placeholder="https://qandy.onrender.com">
+          <div class="hint">Base Qandyland server URL used by Cylon &amp; apps.</div>
+        </div>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="loc-vkb"> Enable Virtual Keyboard (keysVirtual)</label>
+      </div>
+    </div>
+
+    <div class="card" id="loc-dt-card">
+      <h3>Local Desktop Switches (desktop:/a/)</h3>
+      <div id="loc-dt-note" class="hint"></div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="dt-tilesize">gfxTileSize (px)</label>
+          <input type="number" id="dt-tilesize" min="16" max="128" value="32">
+        </div>
+        <div class="field">
+          <label>Options</label>
+          <label><input type="checkbox" id="dt-stretch"> gfxGridStretch</label>
+          <label><input type="checkbox" id="dt-scroll"> gfxScroll</label>
+          <label><input type="checkbox" id="dt-airlock"> gfxAirLock</label>
+          <label><input type="checkbox" id="dt-cmdlog"> gfxCommandLog</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button type="button" class="primary" onclick="saveLocalSettings()">Save Local Settings</button>
+        <button type="button" onclick="loadLocalSettings()">Reload</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: WORLD SWITCHES -->
+  <div id="sec-world" class="panel-section">
+    <div class="card">
+      <div class="row">
+        <label for="world-drive-sel"><strong>Drive:</strong></label>
+        <select id="world-drive-sel" style="width:auto; min-width:140px;"></select>
+        <button type="button" onclick="loadWorldDrive()">Refresh</button>
+        <button type="button" id="btn-world-upstash" onclick="saveWorldUpstashOnly()">Save to Upstash</button>
+        <span id="world-online-badge" class="badge">0 online</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Random Drops (a/gfxRandomDrop &amp; a/gfxRandomDropRate)</h3>
+      <div id="rdrop-status" class="hint">Status: loading...</div>
+      <div class="field">
+        <label for="w-rdrop">Drop Entries (one per line: &lt;2-char item&gt; [server message])</label>
+        <textarea id="w-rdrop" placeholder="Lm Merry Christmas!"></textarea>
+        <div class="hint">Picks one line at random each trigger. Example: Lm Merry Christmas! (Lm = Santy Hat)</div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="w-rdroprate">Interval (gfxRandomDropRate)</label>
+          <input type="text" id="w-rdroprate" placeholder="5m-15m">
+          <div class="row">
+            <button type="button" onclick="setRatePreset('5m-15m')">5m-15m</button>
+            <button type="button" onclick="setRatePreset('10m')">10m</button>
+            <button type="button" onclick="setRatePreset('30m')">30m</button>
+            <button type="button" onclick="setRatePreset('off')">off</button>
+          </div>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <div class="row">
+            <button type="button" class="primary" onclick="triggerDropNow()">Drop Now</button>
+          </div>
+          <div class="hint">Immediately drops using a random line above.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Server Broadcasts</h3>
+      <div class="grid-2">
+        <div class="field">
+          <label for="w-lmsg">a/gfxLoginMsg (first line of sector chat)</label>
+          <input type="text" id="w-lmsg" maxlength="160" placeholder="(none)">
+        </div>
+        <div class="field">
+          <label for="w-smsg">a/gfxServerMsg (1-minute alert)</label>
+          <input type="text" id="w-smsg" maxlength="160" placeholder="(none)">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>World Engine Switches (/a/)</h3>
+      <div class="grid-2">
+        <div class="field"><label for="w-autosave">gfxAutoSave</label><input type="text" id="w-autosave" placeholder="false / true / ms"></div>
+        <div class="field"><label for="w-cycle">gfxCycle (sec)</label><input type="text" id="w-cycle" placeholder="0.2"></div>
+        <div class="field"><label for="w-tickrate">gfxTickRate (ms)</label><input type="text" id="w-tickrate" placeholder="1000"></div>
+        <div class="field"><label for="w-idleoff">gfxIdleOff (ms)</label><input type="text" id="w-idleoff" placeholder="60000"></div>
+        <div class="field"><label for="w-round">gfxRoundWorld</label><input type="text" id="w-round" placeholder="true / false"></div>
+        <div class="field"><label for="w-bound">gfxLowerBound</label><input type="text" id="w-bound" maxlength="2" placeholder="Hh"></div>
+        <div class="field"><label for="w-spawn">gfxSpawn</label><input type="text" id="w-spawn" maxlength="2" placeholder="Bc"></div>
+        <div class="field"><label for="w-spawnz">gfxSpawnZ</label><input type="text" id="w-spawnz" placeholder="0 or 2-char Z"></div>
+      </div>
+      <div class="field" id="w-devteam-wrap" style="display:none;">
+        <label for="w-devteam">a/playerDevTeam (Admin only — one username per line)</label>
+        <textarea id="w-devteam" placeholder="username"></textarea>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" onclick="saveWorldDrive()">Save World Switches</button>
+        <label id="w-upstash-chk-wrap"><input type="checkbox" id="w-upstash-sync" checked> Also sync to Upstash</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: ADMIN -->
+  <div id="sec-admin" class="panel-section">
+    <div class="card">
+      <div class="row">
+        <h3 style="border:none; padding:0; margin-right:auto;">Online Players</h3>
+        <button type="button" onclick="loadAdminOverview()">Refresh</button>
+      </div>
+      <div id="adm-players">Loading...</div>
+    </div>
+
+    <div class="card">
+      <h3>Player Lookup &amp; Moderation</h3>
+      <div class="row">
+        <select id="adm-drive-sel" style="width:auto; min-width:120px;"></select>
+        <input type="text" id="adm-user" placeholder="Username" style="flex:1; min-width:130px;">
+        <button type="button" onclick="admPlayerAction('view')">View</button>
+        <button type="button" onclick="admPlayerAction('mute')">Mute</button>
+        <button type="button" onclick="admPlayerAction('unmute')">Unmute</button>
+        <button type="button" class="danger" onclick="admPlayerAction('ban')">Ban</button>
+        <button type="button" onclick="admPlayerAction('unban')">Unban</button>
+        <button type="button" class="danger" onclick="admPlayerAction('del')">Delete</button>
+      </div>
+      <pre id="adm-player-out" class="box-out" style="display:none;"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Active Krystals</h3>
+      <div id="adm-krystals" class="hint">None</div>
+    </div>
+
+    <div class="card">
+      <h3>Terms of Service (a/tos.txt)</h3>
+      <textarea id="adm-tos" style="min-height:110px;"></textarea>
+      <div class="row">
+        <button type="button" class="primary" onclick="saveTos()">Save ToS</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-spacer"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const STATE = {
+    user: null,
+    isAdmin: false,
+    devDrives: [],
+    activeTab: 'local',
+    hostBase: '',
+    upstashEnabled: false,
+    savedDesktopVal: 'cylon-desktop.gfx'
+  };
+
+  function getDos() {
+    try { return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS; }
+    catch (e) { return null; }
+  }
+
+  function resolveHostBase() {
+    try {
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      const p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[c]));
+  }
+
+  function setStatus(msg, isError) {
+    const el = document.getElementById('status-bar');
+    if (!msg) {
+      el.style.display = 'none';
+      el.textContent = '';
+      el.classList.remove('error');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle('error', !!isError);
+    el.style.display = 'block';
+  }
+
+  function notifyPopup(title, msg, isError) {
+    setStatus(msg, isError);
+    if (!msg) return;
+    if (typeof window.popInput === 'function') {
+      window.popInput({
+        id: 'cpanel-notify',
+        title: title || (isError ? 'Error' : 'Saved'),
+        subtitle: isError ? '' : msg,
+        message: isError ? msg : '',
+        align: 'center',
+        width: '300px',
+        force: false,
+        actions: [
+          { label: 'OK', action: 'ok', primary: true }
+        ]
+      }, () => {
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+      });
+    } else if (typeof window.pop === 'function') {
+      window.pop(`<div style="padding:10px 14px; text-align:center;"><strong>${esc(title || '')}</strong><div>${esc(msg)}</div></div>`, 'center');
+    }
+  }
+
+  async function applyExtendedTheme() {
+    if (window.CylonSDK && window.parent && window.parent.CylonColors) {
+      window.CylonSDK.applyColors(window.parent.CylonColors);
+    }
+    const dos = getDos();
+    if (!dos) return;
+    try {
+      const savedOrigin = await dos.load('cylon:/a/cylonHostOrigin');
+      if (savedOrigin && savedOrigin.trim()) {
+        STATE.hostBase = savedOrigin.trim().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+  }
+
+  async function cpanelCall(payload) {
+    const url = (STATE.hostBase || resolveHostBase()) + '/qandyland.js';
+    const body = new URLSearchParams();
+    body.append('c', 'CPANEL:' + JSON.stringify(payload));
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function switchTab(tab) {
+    if (tab === 'world' && !STATE.devDrives.length) tab = 'local';
+    if (tab === 'admin' && !STATE.isAdmin) tab = 'local';
+    STATE.activeTab = tab;
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+    });
+    document.querySelectorAll('.panel-section').forEach(s => {
+      s.classList.toggle('active', s.id === 'sec-' + tab);
+    });
+
+    if (tab === 'world' && STATE.devDrives.length) loadWorldDrive();
+    if (tab === 'admin' && STATE.isAdmin) loadAdminOverview();
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.addEventListener('click', () => switchTab(b.getAttribute('data-tab')));
+  });
+
+  window.openApp = function(file, title) {
+    if (window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen(file, title);
+    }
+  };
+
+  // ── Auth Bar ───────────────────────────────────────────────────────────────
+
+  function renderAuthBar() {
+    const lbl = document.getElementById('auth-label');
+    const btn = document.getElementById('auth-btn');
+    const wTab = document.getElementById('tab-btn-world');
+    const aTab = document.getElementById('tab-btn-admin');
+
+    if (STATE.user) {
+      const role = STATE.isAdmin ? 'Admin' : (STATE.devDrives.length ? 'DevTeam' : 'User');
+      lbl.textContent = `${STATE.user.username} (${role})`;
+      btn.textContent = 'Logout';
+      btn.onclick = async () => {
+        await window.CylonSDK.auth.logout();
+        await refreshAuthStatus();
+      };
+    } else {
+      lbl.textContent = 'Not logged in';
+      btn.textContent = 'Login';
+      btn.onclick = openLoginPopup;
+    }
+
+    wTab.style.display = STATE.devDrives.length ? '' : 'none';
+    aTab.style.display = STATE.isAdmin ? '' : 'none';
+
+    const worldSel = document.getElementById('world-drive-sel');
+    const admSel   = document.getElementById('adm-drive-sel');
+    const prevW = worldSel.value;
+    worldSel.innerHTML = '';
+    admSel.innerHTML = '';
+    STATE.devDrives.forEach(d => {
+      const o1 = document.createElement('option');
+      o1.value = d; o1.textContent = d + ':/';
+      worldSel.appendChild(o1);
+      const o2 = document.createElement('option');
+      o2.value = d; o2.textContent = d + ':/';
+      admSel.appendChild(o2);
+    });
+    if (prevW && STATE.devDrives.includes(prevW)) worldSel.value = prevW;
+
+    if ((STATE.activeTab === 'world' && !STATE.devDrives.length) ||
+        (STATE.activeTab === 'admin' && !STATE.isAdmin)) {
+      switchTab('local');
+    }
+  }
+
+  function openLoginPopup() {
+    if (typeof window.popInput !== 'function') {
+      window.openApp('qandy-login.htm', 'qandy.net Account');
+      return;
+    }
+    window.popInput({
+      id: 'cpanel-login',
+      title: 'qandy.net Login',
+      width: '290px',
+      force: true,
+      fields: [
+        { name: 'username', label: 'Username', type: 'text', maxLength: 15, autoFocus: true },
+        { name: 'password', label: 'Password', type: 'password', submitAction: 'login' }
+      ],
+      actions: [
+        { label: 'Login', action: 'login', primary: true },
+        { label: 'Register', action: 'register', kind: 'link' },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (action, vals) => {
+      if (action === 'cancel') { window.hpopInput(); return; }
+      if (action === 'register') { window.hpopInput(); window.openApp('qandy-login.htm', 'qandy.net Account'); return; }
+      if (action === 'login') {
+        const u = (vals.username || '').trim();
+        const p = vals.password || '';
+        if (!u || !p) { window.updatePopInput({ message: 'Enter username and password.' }); return; }
+        window.updatePopInput({ message: 'Logging in...' });
+        const res = await window.CylonSDK.auth.login(u, p);
+        if (!res || !res.ok) {
+          window.updatePopInput({ message: (res && res.error) || 'Login failed.' });
+          return;
+        }
+        window.hpopInput();
+        await refreshAuthStatus();
+      }
+    });
+  }
+
+  async function refreshAuthStatus() {
+    try {
+      const res = await cpanelCall({ action: 'cpanel_status' });
+      STATE.user      = res.user || null;
+      STATE.isAdmin   = !!res.isAdmin;
+      STATE.devDrives = Array.isArray(res.devDrives) ? res.devDrives : [];
+      renderAuthBar();
+      if (STATE.activeTab === 'world' && STATE.devDrives.length) await loadWorldDrive();
+      if (STATE.activeTab === 'admin' && STATE.isAdmin) await loadAdminOverview();
+    } catch (err) {
+      STATE.user = null;
+      STATE.isAdmin = false;
+      STATE.devDrives = [];
+      renderAuthBar();
+    }
+  }
+
+  // ── Local OS Tab ───────────────────────────────────────────────────────────
+
+  async function safeLoad(dos, path, fallback) {
+    try {
+      if (await dos.exists(path)) {
+        const v = await dos.load(path);
+        return v == null ? fallback : String(v).trim();
+      }
+    } catch (e) {}
+    return fallback;
+  }
+
+  function detectDesktopMode(rawValue) {
+    const raw = String(rawValue == null ? '' : rawValue).trim();
+    if (!raw) return 'local';
+    const schemeMatch = raw.match(/^(https?:\/\/)/i);
+    const schemeLen = schemeMatch ? schemeMatch[1].length : 0;
+    const sepIdx = raw.lastIndexOf('//');
+    return (sepIdx !== -1 && sepIdx >= schemeLen) ? 'remote' : 'local';
+  }
+
+  function extractDesktopFilename(rawValue) {
+    const raw = String(rawValue == null ? '' : rawValue).trim();
+    if (!raw) return 'cylon-desktop.gfx';
+    const schemeMatch = raw.match(/^(https?:\/\/)/i);
+    const schemeLen = schemeMatch ? schemeMatch[1].length : 0;
+    const sepIdx = raw.lastIndexOf('//');
+    const candidate = (sepIdx !== -1 && sepIdx >= schemeLen) ? raw.slice(sepIdx + 2).trim() : raw;
+    return /^[A-Za-z0-9_.-]+\.gfx$/i.test(candidate) ? candidate : 'cylon-desktop.gfx';
+  }
+
+  function updateDesktopModeUI() {
+    const inp = document.getElementById('loc-desktop');
+    const badge = document.getElementById('loc-desktop-mode');
+    const btnLocal = document.getElementById('btn-desktop-local');
+    const btnRemote = document.getElementById('btn-desktop-remote');
+    if (!inp || !badge || !btnLocal || !btnRemote) return;
+
+    const currentVal = inp.value.trim() || 'cylon-desktop.gfx';
+    const inputMode = detectDesktopMode(currentVal);
+    const savedMode = detectDesktopMode(STATE.savedDesktopVal);
+    const isDirty = (currentVal !== (STATE.savedDesktopVal || 'cylon-desktop.gfx'));
+
+    btnLocal.classList.toggle('primary', inputMode === 'local');
+    btnRemote.classList.toggle('primary', inputMode === 'remote');
+    btnLocal.setAttribute('aria-pressed', String(inputMode === 'local'));
+    btnRemote.setAttribute('aria-pressed', String(inputMode === 'remote'));
+
+    const savedLabel = savedMode === 'remote' ? 'Remote' : 'Local';
+    const inputLabel = inputMode === 'remote' ? 'Remote' : 'Local';
+    badge.textContent = isDirty
+      ? `Saved: ${savedLabel} -> ${inputLabel}*`
+      : `Saved: ${savedLabel}`;
+  }
+
+  window.setDesktopPreset = function(mode) {
+    const inp = document.getElementById('loc-desktop');
+    const filePart = extractDesktopFilename(inp.value);
+    if (mode === 'remote') {
+      const base = (document.getElementById('loc-origin').value.trim() || STATE.hostBase || resolveHostBase()).replace(/\/+$/, '');
+      inp.value = base + '//' + filePart;
+    } else if (mode === 'local') {
+      inp.value = filePart;
+    } else {
+      inp.value = mode;
+    }
+    updateDesktopModeUI();
+  };
+
+  document.getElementById('loc-desktop').addEventListener('input', updateDesktopModeUI);
+  document.getElementById('loc-desktop').addEventListener('change', updateDesktopModeUI);
+
+  window.loadLocalSettings = async function() {
+    const dos = getDos();
+    if (!dos) {
+      setStatus('CylonDOS is not available.', true);
+      return;
+    }
+
+    const mnts = await dos.mounts();
+    const hasCylon   = mnts.some(m => m.name === 'cylon');
+    const hasDesktop = mnts.some(m => m.name === 'desktop');
+    const osPrefix   = hasCylon ? 'cylon:/a/' : '/a/';
+
+    const desktopVal = await safeLoad(dos, osPrefix + 'cylonDesktop', 'cylon-desktop.gfx') || 'cylon-desktop.gfx';
+    STATE.savedDesktopVal = desktopVal;
+    document.getElementById('loc-desktop').value = desktopVal;
+    updateDesktopModeUI();
+
+    document.getElementById('loc-origin').value  = await safeLoad(dos, osPrefix + 'cylonHostOrigin', resolveHostBase());
+    const vkb = await safeLoad(dos, osPrefix + 'keysVirtual', 'true');
+    document.getElementById('loc-vkb').checked = (vkb.toLowerCase() !== 'false');
+
+    const dtNote = document.getElementById('loc-dt-note');
+    const dtIds = ['dt-tilesize', 'dt-stretch', 'dt-scroll', 'dt-airlock', 'dt-cmdlog'];
+    dtIds.forEach(id => { document.getElementById(id).disabled = !hasDesktop; });
+
+    if (hasDesktop) {
+      dtNote.textContent = '';
+      document.getElementById('dt-tilesize').value   = await safeLoad(dos, 'desktop:/a/gfxTileSize', '32');
+      document.getElementById('dt-stretch').checked  = (await safeLoad(dos, 'desktop:/a/gfxGridStretch', 'true')).toLowerCase() !== 'false';
+      document.getElementById('dt-scroll').checked   = (await safeLoad(dos, 'desktop:/a/gfxScroll', 'true')).toLowerCase() !== 'false';
+      document.getElementById('dt-airlock').checked  = (await safeLoad(dos, 'desktop:/a/gfxAirLock', 'false')).toLowerCase() === 'true';
+      document.getElementById('dt-cmdlog').checked   = (await safeLoad(dos, 'desktop:/a/gfxCommandLog', 'false')).toLowerCase() === 'true';
+    } else {
+      dtNote.textContent = 'Mount or open Desktop first to edit desktop:/a/ switches.';
+    }
+  };
+
+  window.saveLocalSettings = async function() {
+    const dos = getDos();
+    if (!dos) return;
+    try {
+      const mnts = await dos.mounts();
+      const hasCylon   = mnts.some(m => m.name === 'cylon');
+      const hasDesktop = mnts.some(m => m.name === 'desktop');
+      const osDir      = hasCylon ? 'cylon:/a' : '/a';
+
+      if (!(await dos.exists(osDir))) await dos.mkdir(osDir);
+
+      const desktopVal = document.getElementById('loc-desktop').value.trim() || 'cylon-desktop.gfx';
+      const originVal  = document.getElementById('loc-origin').value.trim();
+      const vkbVal     = document.getElementById('loc-vkb').checked ? 'true' : 'false';
+
+      await dos.save(osDir + '/cylonDesktop', desktopVal);
+      if (originVal) {
+        await dos.save(osDir + '/cylonHostOrigin', originVal);
+        STATE.hostBase = originVal.replace(/\/+$/, '');
+      }
+      await dos.save(osDir + '/keysVirtual', vkbVal);
+
+      if (hasDesktop) {
+        if (!(await dos.exists('desktop:/a'))) await dos.mkdir('desktop:/a');
+        const ts = Math.max(16, Math.min(128, parseInt(document.getElementById('dt-tilesize').value, 10) || 32));
+        await dos.save('desktop:/a/gfxTileSize', String(ts));
+        await dos.save('desktop:/a/gfxGridStretch', document.getElementById('dt-stretch').checked ? 'true' : 'false');
+        await dos.save('desktop:/a/gfxScroll', document.getElementById('dt-scroll').checked ? 'true' : 'false');
+        await dos.save('desktop:/a/gfxAirLock', document.getElementById('dt-airlock').checked ? 'true' : 'false');
+        await dos.save('desktop:/a/gfxCommandLog', document.getElementById('dt-cmdlog').checked ? 'true' : 'false');
+      }
+
+      if (window.parent && typeof window.parent.applyThemeFromAlpha === 'function') {
+        await window.parent.applyThemeFromAlpha();
+      }
+
+      STATE.savedDesktopVal = desktopVal;
+      document.getElementById('loc-desktop').value = desktopVal;
+      updateDesktopModeUI();
+
+      const modeLabel = detectDesktopMode(desktopVal) === 'remote' ? 'Remote' : 'Local';
+      notifyPopup('Local Settings Saved', `Saved local OS settings (Desktop: ${modeLabel}).`, false);
+    } catch (err) {
+      notifyPopup('Save Error', 'Error saving local settings: ' + err.message, true);
+    }
+  };
+
+  // ── World Tab ──────────────────────────────────────────────────────────────
+
+  function formatDropStatus(st) {
+    if (!st) return 'Status: unknown';
+    if (!st.active) {
+      return st.entryCount === 0
+        ? 'Scheduler: inactive (no entries in a/gfxRandomDrop)'
+        : `Scheduler: disabled (rate = ${st.rateLabel})`;
+    }
+    const secLeft = st.nextAt ? Math.max(0, Math.round((st.nextAt - Date.now()) / 1000)) : 0;
+    const minLeft = Math.floor(secLeft / 60);
+    const remSec  = secLeft % 60;
+    const etaStr  = minLeft > 0 ? `${minLeft}m ${remSec}s` : `${remSec}s`;
+    let txt = `Scheduler: ACTIVE (${st.entryCount} entry/entries, rate ${st.rateLabel}, next check in ~${etaStr})`;
+    if (st.lastResult) txt += ` — Last: ${st.lastResult}`;
+    return txt;
+  }
+
+  function parseDropEntriesFromTextarea(rawText) {
+    const validItemRe = /^[A-P][a-z0-9_,\-+=;'()[\]@%{}^]$/;
+    const entries = [];
+    const errors = [];
+    const lines = String(rawText == null ? '' : rawText).split(/\r?\n/);
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith('//') || line.startsWith(';') || line.startsWith('#')) continue;
+      const m = line.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+      if (!m) continue;
+      const item = m[1];
+      if (!validItemRe.test(item)) {
+        errors.push(`Line ${i + 1}: invalid item ID "${item}" (expected A-P + valid 2nd char)`);
+        continue;
+      }
+      let msg = m[2] ? m[2].trim() : '';
+      if (msg.length >= 2 &&
+          ((msg[0] === '"' && msg[msg.length - 1] === '"') ||
+           (msg[0] === "'" && msg[msg.length - 1] === "'"))) {
+        msg = msg.slice(1, -1);
+      }
+      entries.push({ item, message: msg });
+    }
+    return { entries, errors };
+  }
+
+  window.setRatePreset = function(val) {
+    document.getElementById('w-rdroprate').value = val;
+  };
+
+  document.getElementById('world-drive-sel').addEventListener('change', () => loadWorldDrive());
+
+  window.loadWorldDrive = async function() {
+    const drive = document.getElementById('world-drive-sel').value;
+    if (!drive) return;
+    try {
+      const res = await cpanelCall({ action: 'get_drive', drive });
+      if (!res.ok) { notifyPopup('Load Error', res.error, true); return; }
+
+      STATE.upstashEnabled = !!res.upstashEnabled;
+      document.getElementById('world-online-badge').textContent = `${res.onlineCount || 0} online`;
+      document.getElementById('btn-world-upstash').disabled = !STATE.upstashEnabled;
+      document.getElementById('w-upstash-chk-wrap').style.display = STATE.upstashEnabled ? '' : 'none';
+      document.getElementById('w-upstash-sync').checked = STATE.upstashEnabled;
+
+      const f = res.files || {};
+      document.getElementById('w-rdrop').value     = f.gfxRandomDrop || '';
+      document.getElementById('w-rdroprate').value = f.gfxRandomDropRate || '';
+      document.getElementById('w-lmsg').value      = f.gfxLoginMsg || '';
+      document.getElementById('w-smsg').value      = f.gfxServerMsg || '';
+      document.getElementById('w-autosave').value  = f.gfxAutoSave || '';
+      document.getElementById('w-cycle').value     = f.gfxCycle || '';
+      document.getElementById('w-tickrate').value  = f.gfxTickRate || '';
+      document.getElementById('w-idleoff').value   = f.gfxIdleOff || '';
+      document.getElementById('w-round').value     = f.gfxRoundWorld || '';
+      document.getElementById('w-bound').value     = f.gfxLowerBound || '';
+      document.getElementById('w-spawn').value     = f.gfxSpawn || '';
+      document.getElementById('w-spawnz').value    = f.gfxSpawnZ || '';
+
+      const devWrap = document.getElementById('w-devteam-wrap');
+      if (res.isAdmin) {
+        devWrap.style.display = '';
+        document.getElementById('w-devteam').value = f.playerDevTeam || '';
+      } else {
+        devWrap.style.display = 'none';
+      }
+
+      document.getElementById('rdrop-status').textContent = formatDropStatus(res.randomDropStatus);
+      setStatus('');
+    } catch (err) {
+      notifyPopup('Load Error', 'Failed to load drive: ' + err.message, true);
+    }
+  };
+
+  window.saveWorldDrive = async function() {
+    const drive = document.getElementById('world-drive-sel').value;
+    if (!drive) return;
+
+    const files = {
+      gfxRandomDrop:     document.getElementById('w-rdrop').value,
+      gfxRandomDropRate: document.getElementById('w-rdroprate').value,
+      gfxLoginMsg:       document.getElementById('w-lmsg').value,
+      gfxServerMsg:      document.getElementById('w-smsg').value,
+      gfxAutoSave:       document.getElementById('w-autosave').value,
+      gfxCycle:          document.getElementById('w-cycle').value,
+      gfxTickRate:       document.getElementById('w-tickrate').value,
+      gfxIdleOff:        document.getElementById('w-idleoff').value,
+      gfxRoundWorld:     document.getElementById('w-round').value,
+      gfxLowerBound:     document.getElementById('w-bound').value,
+      gfxSpawn:          document.getElementById('w-spawn').value,
+      gfxSpawnZ:         document.getElementById('w-spawnz').value
+    };
+    if (STATE.isAdmin && document.getElementById('w-devteam-wrap').style.display !== 'none') {
+      files.playerDevTeam = document.getElementById('w-devteam').value;
+    }
+
+    const saveUpstash = STATE.upstashEnabled && document.getElementById('w-upstash-sync').checked;
+
+    try {
+      const res = await cpanelCall({ action: 'save_drive', drive, files, saveUpstash });
+      if (!res.ok) { notifyPopup('Save Error', res.error, true); return; }
+
+      document.getElementById('rdrop-status').textContent = formatDropStatus(res.randomDropStatus);
+      let msg = `Saved ${drive}:/ switches.`;
+      if (saveUpstash) {
+        msg += res.upstashSaved ? ' Synced to Upstash.' : ` (Upstash sync error: ${res.upstashError})`;
+      }
+      notifyPopup(res.upstashError ? 'Saved with Warning' : 'World Switches Saved', msg, !!res.upstashError);
+    } catch (err) {
+      notifyPopup('Save Error', 'Save error: ' + err.message, true);
+    }
+  };
+
+  window.triggerDropNow = async function() {
+    const drive = document.getElementById('world-drive-sel').value;
+    if (!drive) return;
+
+    const rawDrops = document.getElementById('w-rdrop').value;
+    const parsed = parseDropEntriesFromTextarea(rawDrops);
+    if (parsed.errors.length > 0) {
+      notifyPopup('Drop Entry Error', parsed.errors[0], true);
+      return;
+    }
+
+    const payload = { action: 'drop_now', drive };
+    if (parsed.entries.length > 0) {
+      const pick = parsed.entries[Math.floor(Math.random() * parsed.entries.length)];
+      payload.item = pick.item;
+      payload.message = pick.message;
+    }
+
+    try {
+      const res = await cpanelCall(payload);
+      if (!res.ok) { notifyPopup('Drop Error', res.error, true); return; }
+
+      document.getElementById('rdrop-status').textContent = formatDropStatus(res.randomDropStatus);
+      if (res.message) {
+        document.getElementById('w-smsg').value = res.message;
+      }
+
+      const summary = `Dropped ${res.count}x ${res.item} across ${res.sectors} sector(s)!` +
+        (res.message ? `\nServer message: ${res.message}` : '\n(No server message set on this entry)');
+      notifyPopup('Random Drop Triggered', summary, false);
+    } catch (err) {
+      notifyPopup('Drop Error', 'Drop error: ' + err.message, true);
+    }
+  };
+
+  window.saveWorldUpstashOnly = async function() {
+    const drive = document.getElementById('world-drive-sel').value;
+    if (!drive) return;
+    try {
+      const res = await cpanelCall({ action: 'save_upstash', drive });
+      if (!res.ok) { notifyPopup('Upstash Error', res.error, true); return; }
+      notifyPopup('Saved to Upstash', `Saved ${res.gfx} to Upstash (${res.count} entries).`, false);
+    } catch (err) {
+      notifyPopup('Upstash Error', 'Upstash save error: ' + err.message, true);
+    }
+  };
+
+  // ── Admin Tab ──────────────────────────────────────────────────────────────
+
+  window.loadAdminOverview = async function() {
+    if (!STATE.isAdmin) return;
+    try {
+      const res = await cpanelCall({ action: 'admin_overview' });
+      if (!res.ok) { notifyPopup('Admin Error', res.error, true); return; }
+
+      const pBox = document.getElementById('adm-players');
+      if (!res.players || !res.players.length) {
+        pBox.innerHTML = '<div class="hint">No active player sessions.</div>';
+      } else {
+        let html = '<table><tr><th>User</th><th>Drive</th><th>Sector</th><th>Z</th><th>Idle</th></tr>';
+        for (const p of res.players) {
+          html += `<tr><td>${esc(p.username)}</td><td>${esc(p.drive)}</td><td>${esc(p.map)}</td><td>${esc(p.z)}</td><td>${p.idleSec}s</td></tr>`;
+        }
+        html += '</table>';
+        pBox.innerHTML = html;
+      }
+
+      const kBox = document.getElementById('adm-krystals');
+      if (!res.krystals || !res.krystals.length) {
+        kBox.textContent = 'No public krystals transmitting.';
+      } else {
+        kBox.innerHTML = res.krystals.map(k =>
+          `<code>${esc(k.frequency)}</code> (${esc(k.device)}${k.secure ? ', PIN' : ''})`
+        ).join(' &middot; ');
+      }
+
+      document.getElementById('adm-tos').value = res.tos || '';
+    } catch (err) {
+      notifyPopup('Admin Error', 'Admin load error: ' + err.message, true);
+    }
+  };
+
+  window.admPlayerAction = async function(op) {
+    const drive = document.getElementById('adm-drive-sel').value;
+    const username = document.getElementById('adm-user').value.trim();
+    const out = document.getElementById('adm-player-out');
+    if (!drive || !username) { notifyPopup('Player Lookup', 'Select a drive and enter a username.', true); return; }
+
+    const run = async (duration) => {
+      const res = await cpanelCall({ action: 'admin_player_action', drive, username, op, duration: duration || '' });
+      if (!res.ok) { notifyPopup('Player Action Failed', res.error, true); return; }
+      if (op === 'view' && res.record) {
+        out.textContent = JSON.stringify(res.record, null, 2);
+        out.style.display = 'block';
+        setStatus(`Loaded player record for ${username}.`, false);
+      } else {
+        out.style.display = 'none';
+        notifyPopup('Player Updated', `Player action "${op}" applied to ${username}.`, false);
+        loadAdminOverview();
+      }
+    };
+
+    if (op === 'del') {
+      if (typeof window.popInput === 'function') {
+        window.popInput({
+          title: `Delete ${username}?`,
+          subtitle: `Permanently delete ${username} from ${drive} storage?`,
+          actions: [
+            { label: 'Delete', action: 'yes', primary: true },
+            { label: 'Cancel', action: 'no', kind: 'link' }
+          ]
+        }, async (act) => {
+          window.hpopInput();
+          if (act === 'yes') await run();
+        });
+        return;
+      }
+    }
+
+    if ((op === 'mute' || op === 'ban') && typeof window.popInput === 'function') {
+      window.popInput({
+        title: `${op.toUpperCase()} ${username}`,
+        subtitle: 'Duration: 30m, 2h, 7d, or blank for permanent.',
+        fields: [{ name: 'duration', label: 'Duration', type: 'text', placeholder: 'e.g. 2h or blank', autoFocus: true, submitAction: 'go' }],
+        actions: [
+          { label: 'Apply', action: 'go', primary: true },
+          { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ]
+      }, async (act, vals) => {
+        window.hpopInput();
+        if (act === 'go') await run(vals.duration || '');
+      });
+      return;
+    }
+
+    await run('');
+  };
+
+  window.saveTos = async function() {
+    try {
+      const res = await cpanelCall({ action: 'admin_save_tos', tos: document.getElementById('adm-tos').value });
+      if (!res.ok) { notifyPopup('Save Error', res.error, true); return; }
+      notifyPopup('ToS Saved', 'Terms of Service saved.', false);
+    } catch (err) {
+      notifyPopup('Save Error', 'Error saving ToS: ' + err.message, true);
+    }
+  };
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
+  window.addEventListener('message', async (e) => {
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      await applyExtendedTheme();
+      await loadLocalSettings();
+      await refreshAuthStatus();
+    }
+  });
+
+  if (window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange(() => refreshAuthStatus());
+  }
+
+  window.onload = async function() {
+    STATE.hostBase = resolveHostBase();
+    await applyExtendedTheme();
+    await loadLocalSettings();
+    await refreshAuthStatus();
+  };
+})();
+</script>
+</body>
+</html>

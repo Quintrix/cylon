@@ -180,6 +180,7 @@ const LIVECD = Object.freeze(new Set([
     'cylon.cfg',
     'cylon-theme.htm',
     'cylon-sdk.js',
+    'cylon-cpanel.htm',
     'cylon-desktop.htm',
     'cylon-desktop.gfx',
     'cylon-files.gfx',
@@ -191,18 +192,17 @@ const LIVECD = Object.freeze(new Set([
     'cylon-queville.htm',
     'cylon-queville.b64',
     'cylon-forums.htm',
+    'qandy-login.htm',
     'a/',
     'cylon-theme/',
 ]));
 
 const PAGES = Object.freeze(new Set([
     'cylon.cfg',
+    'cylon-cpanel.htm',
     'cylon-theme.htm',
     'cylon-files.htm',
     'cylon-desktop.htm',
-    'cylon-desktop.gfx',
-    'cylon-desktop-pc.gfx',
-    'cylon-desktop-tv.gfx',
     'cylon-drives.htm',
     'cylon-calc.htm',
     'cylon-piano.htm',
@@ -210,15 +210,15 @@ const PAGES = Object.freeze(new Set([
     'cylon-gfx-create.htm',
     'cylon-gfx-compiler.htm',
     'cylon-gfx-tileset.htm',
+    'cylon-gfx-worldmap.htm',
     'cylon-capflag.htm',
     'cylon-capflag.gfx',
-    'cylon-qandy.gfx',
     'cylon-queville.gfx',
     'cylon-queville.htm',
     'cylon-queville.b64',
     'gfx-tileset.htm',
     'cylon-forums.htm',
-    'cylon-forums.gfx'
+    'qandy-login.htm',
 ]));
 
 // ============================================================================
@@ -405,6 +405,74 @@ function updatePrompt() {
 }
 
 window.updatePrompt = updatePrompt; // Expose globally for the virtual keyboard
+
+window.CylonAuth = {
+    user: null,
+    _initPromise: null,
+
+    _post: async function(payload) {
+        var url = (typeof window.getHostBasePath === 'function' ? window.getHostBasePath() : '') + '/qandyland.js';
+        var body = new URLSearchParams();
+        body.append('c', 'AUTH:' + JSON.stringify(payload));
+        var res = await fetch(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString()
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+    },
+     _broadcast: function() {
+        var origin = (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*");
+        var u = this.user ? Object.assign({}, this.user) : null;
+        document.querySelectorAll('iframe.page-frame').forEach(function(frame) {
+            if (frame.contentWindow) {
+                frame.contentWindow.postMessage({ type: 'QANDY_AUTH_CHANGED', user: u }, origin);
+            }
+        });
+    },
+    getUser: async function(force) {
+        if (!force && this._initPromise) {
+            await this._initPromise;
+            return this.user;
+        }
+        var self = this;
+        this._initPromise = (async function() {
+            var prevKey = self.user ? self.user.username.toLowerCase() : '';
+            try {
+                var res = await self._post({ action: 'status' });
+                self.user = (res && res.ok && res.user) ? res.user : null;
+            } catch (e) {
+                if (force) self.user = null;
+            }
+            var nextKey = self.user ? self.user.username.toLowerCase() : '';
+            if (force && prevKey !== nextKey) self._broadcast();
+        })();
+        await this._initPromise;
+        return this.user;
+    },
+
+    login: async function(username, password) {
+        var res = await this._post({ action: 'login', username: username, password: password });
+        if (res && res.ok && res.user) {
+            this.user = res.user;
+            this._initPromise = Promise.resolve();
+            this._broadcast();
+        }
+        return res;
+    },
+    register: async function(payload) {
+        return await this._post(Object.assign({ action: 'register' }, payload || {}));
+    },
+    logout: async function() {
+        try { await this._post({ action: 'logout' }); } catch (e) {}
+        this.user = null;
+        this._initPromise = Promise.resolve();
+        this._broadcast();
+        return { ok: true, user: null };
+    }
+};
 
 // ==== STATE & VIRTUAL KEY DISPATCH ====
 window.proxyInputMetrics = null;
@@ -822,6 +890,35 @@ window.addEventListener('message', function(e) {
             window.setOSMode('app');
             if (typeof window.hideFullKeyboard === 'function') window.hideFullKeyboard();
         }
+    } else if (e.data.type === 'QANDY_AUTH_REQ' && e.data.requestId) {
+       (async function() {
+           var res;
+           try {
+               var act = e.data.action;
+               var p = e.data.payload || {};
+               if (act === 'getUser') {
+                   var u = await window.CylonAuth.getUser(!!p.force);
+                   res = { ok: true, user: u };
+               } else if (act === 'login') {
+                   res = await window.CylonAuth.login(p.username, p.password);
+               } else if (act === 'register') {
+                   res = await window.CylonAuth.register(p);
+               } else if (act === 'logout') {
+                   res = await window.CylonAuth.logout();
+               } else {
+                   res = { ok: false, error: 'Unknown auth action' };
+               }
+           } catch (err) {
+               res = { ok: false, error: err && err.message ? err.message : String(err) };
+           }
+           if (e.source && typeof e.source.postMessage === 'function') {
+               e.source.postMessage({
+                   type: 'QANDY_AUTH_RES',
+                   requestId: e.data.requestId,
+                   result: res
+               }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+           }
+       })();
     } else if (e.data.type === 'QANDY_TAB') {
         if (window.press) window.press({ id: 'tab', shift: !!e.data.shift });
     } else if (e.data.type === 'QANDY_TAB_TO_CLI') {
@@ -1318,6 +1415,8 @@ function loadNext() {
     // Assuming this function is defined elsewhere from your external scripts
     if (typeof keyboard === 'function') keyboard();
     
+    if (window.CylonAuth) { window.CylonAuth.getUser(false); }
+
     var promptEl = document.getElementById('kb-prompt');
     if (promptEl) promptEl.textContent = sysPrompt;
 
@@ -1331,7 +1430,7 @@ function loadNext() {
         printDOS("Error: [.4]" + (err.message || String(err))+"[.]");
     });
 
-    printDOS("\n[.1]2029 Qandy Pocket Computer v.4d - Quintrix and Crew Software[.]\n");
+    printDOS("\n[.1]2029 Qandy Pocket Computer v.4f - Quintrix and Crew Software[.]\n");
     printDOS("[.2]Alpha Testing Prototype Release - Free Public Domain Software[.]\n");
 
     if (typeof window.flushBootErrors === 'function') { window.flushBootErrors(); }

@@ -247,61 +247,6 @@
   }
   textarea { resize: vertical; min-height: 92px; }
 
-  /* Register Page */
-  .reg-form {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .reg-row {
-    display: flex;
-    gap: 8px;
-    flex-wrap: nowrap;
-  }
-  .reg-field {
-    flex: 1 1 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .reg-field label {
-    font-size: 12px;
-    font-weight: bold;
-  }
-  .reg-notice {
-    font-size: 12px;
-    line-height: 1.4;
-    padding: 6px 8px;
-    border: 1px dashed var(--case-fg, #6b441a);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--menu-bg, #eebf60) 76%, #ffffff 24%);
-  }
-  .reg-tos-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 6px 8px;
-    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--menu-bg, #eebf60) 84%, #ffffff 16%);
-  }
-  .reg-tos-row input[type="checkbox"] {
-    flex: 0 0 auto;
-    width: 16px;
-    height: 16px;
-    margin: 2px 0 0 0;
-    cursor: pointer;
-    accent-color: var(--sel-bg, #004400);
-  }
-  .reg-tos-text {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 13px;
-    line-height: 1.4;
-    word-break: break-word;
-  }
-
   #status-area:empty { display: none; }
 
   /* ── Category Headers & Rows inside Main Box ──────────────────────── */
@@ -706,7 +651,7 @@
   'use strict';
 
   const STATE = {
-    view: 'index', // 'index' | 'board' | 'thread' | 'profile' | 'search' | 'register'
+    view: 'index', // 'index' | 'board' | 'thread' | 'profile' | 'search'
     session: null,
     user: null,
     userAvatar: '',
@@ -727,8 +672,6 @@
     curProfileUsername: '',
     profileReturnView: 'index',
     threadReturnView: 'board',
-    tosText: '',
-    regDraft: { user: '', pass: '', confirm: '', agree: false },
     searchQuery: '',
     searchBoard: '',
     searchUser: '',
@@ -940,6 +883,7 @@
     const res = await fetch(endpointUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      credentials: 'include',
       body: body.toString()
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -950,6 +894,7 @@
     const txt = await postRaw('FORUM:' + JSON.stringify(payloadObj));
     let data;
     try { data = JSON.parse(txt); } catch (e) { throw new Error('Invalid server response'); }
+    if (data && data.session) STATE.session = data.session;
     if (data && data.kicked) {
       handleSessionKicked(data.error || 'Session ended. Please log in again.');
     }
@@ -967,6 +912,9 @@
     renderSidebar();
     if (STATE.view === 'profile') renderContent();
     showStatus(msg || 'Your session was ended. Please log in again.');
+    if (window.CylonSDK && window.CylonSDK.auth) {
+      window.CylonSDK.auth.getUser(true);
+    }
   }
 
   const AUTH_ERRORS = {
@@ -1012,9 +960,29 @@
     return { ok: false, error: 'Unexpected auth response.' };
   }
 
+  async function openCPanelRegister() {
+    clearPopupForceAndHide();
+    const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+    if (dos) {
+      try {
+        if (!(await dos.exists('cylon:/a'))) await dos.mkdir('cylon:/a');
+        await dos.save('cylon:/a/cpanelHandoff', JSON.stringify({
+          action: 'register',
+          returnApp: 'cylon-forums.htm',
+          returnTitle: 'Forums'
+        }));
+      } catch (e) {}
+    }
+    if (window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen('qandy-login.htm', 'qandy.net Account');
+    } else {
+      showStatus('Open qandy-login.htm to create a new account.');
+    }
+  }
+
   function openAuthPopup(mode, msg, prefillUser) {
     if (mode === 'register') {
-      openRegisterView();
+      openCPanelRegister();
       return;
     }
     clearPopupForceAndHide();
@@ -1038,17 +1006,15 @@
       ]
     }, async (action, values) => {
       if (action === 'cancel') { window.hpopInput(); return; }
-      if (action === 'toggle') { window.hpopInput(); openRegisterView(); return; }
+      if (action === 'toggle') { window.hpopInput(); openCPanelRegister(); return; }
       if (action === 'submit') {
         const u = String(values.user || '').trim();
         const p = String(values.pass || '');
         if (!u || !p) { window.updatePopInput({ message: 'Enter username and password.' }); return; }
         try {
           window.updatePopInput({ message: 'Logging in...' });
-          await ensureSession();
-          const pong = await postRaw(`LI${u}--${p}--`);
-          const parsed = parseAuthPong(pong);
-          if (!parsed.ok) { window.updatePopInput({ message: parsed.error }); return; }
+          const res = await window.CylonSDK.auth.login(u, p);
+          if (!res || !res.ok) { window.updatePopInput({ message: (res && res.error) || 'Login failed.' }); return; }
           window.hpopInput();
           showStatus('');
           await refreshCurrentView();
@@ -1060,7 +1026,13 @@
   }
 
   async function doLogout() {
-    try { if (STATE.session) await postRaw('LO'); } catch (e) {}
+    try {
+      if (window.CylonSDK && window.CylonSDK.auth) {
+        await window.CylonSDK.auth.logout();
+      } else if (STATE.session) {
+        await postRaw('LO');
+      }
+    } catch (e) {}
     STATE.session = null;
     STATE.user = null;
     STATE.userAvatar = '';
@@ -1225,83 +1197,6 @@
     }
   }
 
-  function resetRegDraft() {
-    STATE.regDraft = { user: '', pass: '', confirm: '', agree: false };
-  }
-
-  async function openRegisterView(opts) {
-    opts = opts || {};
-    clearPopupForceAndHide();
-    if (!opts.preserveDraft) {
-      resetRegDraft();
-    }
-    showStatus('');
-    STATE.curBoard = null;
-    STATE.curThread = null;
-    STATE.curProfile = null;
-    STATE.curProfileUsername = '';
-    STATE.focusPostIdx = null;
-    STATE.view = 'register';
-    closeComposer();
-
-    if (!STATE.tosText || opts.forceReloadTos) {
-      try {
-        const res = await forumCall({ action: 'tos' });
-        STATE.tosText = (res && res.ok && res.tos) ? res.tos : 'tos.txt';
-      } catch (err) {
-        STATE.tosText = 'tos.txt';
-      }
-    }
-
-    renderAll();
-    scrollPageTop();
-  }
-
-  async function submitRegister() {
-    if (STATE.submitting) return;
-    const u = String(STATE.regDraft.user || '').trim();
-    const p = String(STATE.regDraft.pass || '');
-    const c = String(STATE.regDraft.confirm || '');
-    const agreed = !!STATE.regDraft.agree;
-
-    if (!u || !p || !c) { showStatus('Enter username, password, and confirm password.'); return; }
-    if (!/^[A-Z]/.test(u)) { showStatus(AUTH_ERRORS['16']); return; }
-    if (u.length < 3) { showStatus(AUTH_ERRORS['04']); return; }
-    if (u.length >= 16) { showStatus(AUTH_ERRORS['05']); return; }
-    if (!/^[A-Za-z0-9]+$/.test(u)) { showStatus(AUTH_ERRORS['03']); return; }
-    if (/^guest/i.test(u)) { showStatus(AUTH_ERRORS['17']); return; }
-    if (p.length < 4) { showStatus(AUTH_ERRORS['08']); return; }
-    if (/[\r\n]/.test(p) || p.indexOf('--') !== -1) { showStatus(AUTH_ERRORS['07']); return; }
-    if (p !== c) { showStatus('Passwords do not match.'); return; }
-    if (!agreed) { showStatus('You must check the Terms of Service agreement box.'); return; }
-
-    const btnEl = document.getElementById('reg-submit-btn');
-    STATE.submitting = true;
-    if (btnEl) btnEl.disabled = true;
-
-    try {
-      showStatus('Creating account...');
-      await ensureSession();
-      const pong = await postRaw(`LC${u}--${p}--`);
-      const parsed = parseAuthPong(pong);
-      if (!parsed.ok) {
-        showStatus(parsed.error);
-        return;
-      }
-      if (parsed.created) {
-        resetRegDraft();
-        await loadIndex();
-        openAuthPopup('login', 'Account created! Please log in now to verify your password works.', u);
-        return;
-      }
-    } catch (err) {
-      showStatus(err.message);
-    } finally {
-      STATE.submitting = false;
-      if (btnEl) btnEl.disabled = !STATE.regDraft.agree;
-    }
-  }
-
   function openMsgRef(ref) {
     const m = /^([a-z0-9][a-z0-9_-]*)-(\d+)-(\d+)$/i.exec(String(ref || '').trim());
     if (!m) {
@@ -1312,7 +1207,7 @@
     const msgnum = parseInt(m[2], 10);
     const idx = parseInt(m[3], 10);
     const page = Math.floor(idx / 10) + 1;
-    STATE.threadReturnView = (STATE.view === 'register') ? 'register' : 'board';
+    STATE.threadReturnView = 'board';
     loadThread(code, msgnum, page, idx);
   }
 
@@ -1436,8 +1331,6 @@
 
       if (STATE.view === 'profile' && STATE.curProfileUsername) {
         await loadProfile(STATE.curProfileUsername);
-      } else if (STATE.view === 'register') {
-        await openRegisterView({ preserveDraft: true, forceReloadTos: true });
       } else if (STATE.view === 'search') {
         if (STATE.searchExecuted) await executeSearch({ page: STATE.searchPage });
         else renderAll();
@@ -1757,7 +1650,7 @@
         };
         document.getElementById('side-register-link').onclick = (e) => {
           e.preventDefault();
-          openRegisterView();
+          openCPanelRegister();
         };
       } else {
         const uname = STATE.user.username;
@@ -1840,8 +1733,6 @@
     let locHtml = '';
     if (STATE.view === 'profile' && STATE.curProfile) {
       locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>Profile: ${esc(STATE.curProfile.username)}</strong>`;
-    } else if (STATE.view === 'register') {
-      locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>Register</strong>`;
     } else if (STATE.view === 'search') {
       const searchLabel = STATE.searchNewOnly ? 'New Posts' : (STATE.searchRecentOnly ? 'Recent Posts' : 'Search');
       locHtml = `<span class="panel-link" data-nav="index">Boards</span> &rsaquo; <strong>${searchLabel}</strong>`;
@@ -1906,11 +1797,7 @@
             loadIndex();
           }
         } else if (STATE.view === 'thread') {
-          if (STATE.threadReturnView === 'register') {
-            openRegisterView({ preserveDraft: true });
-          } else {
-            loadBoard(STATE.curBoard.code, STATE.boardPage);
-          }
+          loadBoard(STATE.curBoard.code, STATE.boardPage);
         } else {
           loadIndex();
         }
@@ -1963,67 +1850,6 @@
   function renderContent() {
     const out = document.getElementById('content');
     const isAdmin = STATE.user && STATE.user.isAdmin;
-
-    if (STATE.view === 'register') {
-      const d = STATE.regDraft;
-      out.innerHTML = `
-        <div class="card">
-          <div class="reg-form">
-            <div class="reg-row">
-              <div class="reg-field">
-                <label for="reg-user">Username</label>
-                <input type="text" id="reg-user" placeholder="A-Z, 3-15 chars" maxlength="15" value="${esc(d.user)}">
-              </div>
-              <div class="reg-field">
-                <label for="reg-pass">Password</label>
-                <input type="password" id="reg-pass" placeholder="4+ chars" value="${esc(d.pass)}">
-              </div>
-            </div>
-            <div class="reg-field">
-              <label for="reg-confirm">Confirm Password</label>
-              <input type="password" id="reg-confirm" placeholder="Confirm password" value="${esc(d.confirm)}">
-            </div>
-            <div class="reg-notice">
-              NOTICE: qandy.net is to be a sandbox inside a firewall to prevent corporate tracking, using their email services would be a violation of our objective. There is no 'forgot password' option, if you lose your password you lose access to your account!
-            </div>
-            <div class="reg-tos-row">
-              <input type="checkbox" id="reg-tos-agree" ${d.agree ? 'checked' : ''}>
-              <div class="reg-tos-text">${parseBBCode(STATE.tosText || 'tos.txt', { allowMsg: true })}</div>
-            </div>
-            <div class="btn-group">
-              <button type="button" class="primary" id="reg-submit-btn" ${d.agree ? '' : 'disabled'}>Register</button>
-              <button type="button" id="reg-cancel-btn">Cancel</button>
-            </div>
-          </div>
-        </div>`;
-
-      const uEl = document.getElementById('reg-user');
-      const pEl = document.getElementById('reg-pass');
-      const cEl = document.getElementById('reg-confirm');
-      const aEl = document.getElementById('reg-tos-agree');
-      const sBtn = document.getElementById('reg-submit-btn');
-
-      uEl.addEventListener('input', () => { STATE.regDraft.user = uEl.value; });
-      pEl.addEventListener('input', () => { STATE.regDraft.pass = pEl.value; });
-      cEl.addEventListener('input', () => { STATE.regDraft.confirm = cEl.value; });
-      aEl.addEventListener('change', () => {
-        STATE.regDraft.agree = !!aEl.checked;
-        sBtn.disabled = !STATE.regDraft.agree;
-      });
-      cEl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          submitRegister();
-        }
-      });
-
-      sBtn.onclick = submitRegister;
-      document.getElementById('reg-cancel-btn').onclick = () => {
-        resetRegDraft();
-        loadIndex();
-      };
-      return;
-    }
 
     if (STATE.view === 'search') {
       const catByIdx = new Map();
@@ -2469,11 +2295,27 @@
   document.getElementById('comp-submit-btn').onclick = submitComposer;
   document.getElementById('comp-cancel-btn').onclick = closeComposer;
 
-  window.addEventListener('message', (e) => {
+  window.addEventListener('message', async (e) => {
     if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
-      if (!STATE.composerMode) refreshCurrentView();
+      if (!STATE.composerMode) {
+        await refreshCurrentView();
+        const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+        if (dos && !STATE.user) {
+          try {
+            if (await dos.exists('cylon:/a/cpanelAccountCreated')) {
+              const raw = (await dos.load('cylon:/a/cpanelAccountCreated') || '').trim();
+              await dos.save('cylon:/a/cpanelAccountCreated', '');
+              let info = null;
+              try { info = JSON.parse(raw); } catch (err) {}
+              if (info && info.username && info.returnApp === 'cylon-forums.htm') {
+                openAuthPopup('login', 'Log in with your new Qandy account.', info.username);
+              }
+            }
+          } catch (err) {}
+        }
+      }
       return;
     }
     if (e.data.type !== 'gfx') return;
@@ -2502,6 +2344,22 @@
   if (window.CylonGFX) {
     window.CylonGFX.gfxTileDir = STATE.hostBase + '/t/';
     window.CylonGFX.gfxCharDir = STATE.hostBase + '/c/';
+  }
+  if (window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange((masterUser) => {
+      if (!masterUser && STATE.user) {
+        STATE.session = null;
+        STATE.user = null;
+        STATE.userAvatar = '';
+        STATE.userAvatarBg = '';
+        STATE.userAvatarOwner = '';
+        closeComposer();
+        loadIndex();
+      } else if (masterUser && (!STATE.user || STATE.user.username.toLowerCase() !== masterUser.username.toLowerCase())) {
+        STATE.session = null;
+        refreshCurrentView();
+      }
+    });
   }
   loadIndex()
     .then(() => checkForumAvatarSync())

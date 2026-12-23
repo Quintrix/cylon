@@ -83,6 +83,20 @@
             display: flex;
         }
 
+        .qtab-btn.unread {
+            background: var(--sel-bg, #333);
+            color: var(--text-fg2, #ffe066);
+            border-color: var(--text-fg2, #ffe066);
+            box-shadow: 0 0 6px rgba(255, 224, 102, 0.45);
+        }
+        .qtab-btn.alert-smsg,
+        .qtab-btn.active.alert-smsg {
+            background: #990000;
+            color: #ffffff;
+            border-color: var(--text-fg4, #ff6666);
+            box-shadow: 0 0 6px rgba(255, 102, 102, 0.6);
+        }
+
         /* --- Bottom Tab Buttons: [Inven] [Chat] [Keys] --- */
         #qhud-tabs {
             display: flex;
@@ -312,6 +326,7 @@
             display: flex;
             flex-direction: column;
             gap: 3px;
+            margin-top: auto;
         }
         .qchat-empty {
             color: var(--text-fg1, #777);
@@ -319,11 +334,17 @@
             font-size: clamp(14px, 2.7vh, 12px);
         }
         .qchat-line {
-            color: var(--fg-color, #0f0);
+            color: var(--text-fg1, var(--fg-color, #ccffcc));
+        }
+        .qchat-line.lmsg {
+            color: var(--text-fg2, var(--fg-color, #ffe066));
+        }
+        .qchat-line.smsg {
+            color: var(--text-fg4, var(--fg-color, #ff6666));
         }
         .qchat-sender {
             font-weight: bold;
-            color: var(--menu-fg, #aaa);
+            color: inherit;
         }
         .qchat-sender.self {
             color: var(--sel-fg, #0f0);
@@ -573,7 +594,7 @@
                 </div>
             </div>
 
-            <!-- [Chat] / [Who] Panel: Sector Chat or Online Players -->
+            <!-- [Chat] / [Who] Panel: Sector Log + Input + ENTER -->
             <div id="qtab-chat" class="qtab-panel active">
                 <div id="qchat-log">
                     <div id="qchat-messages"></div>
@@ -588,6 +609,7 @@
                     <button id="qwho-refresh" type="button">REFRESH</button>
                 </div>
             </div>
+
             <!-- [Keys] Panel: Room above + Thumbpad -->
             <div id="qtab-keys" class="qtab-panel">
                 <div id="qkeys-extra"></div>
@@ -615,8 +637,6 @@
 
 <script>
 const SERVER_DRIVE = 'queville.gfx';
-const SERVER_RENDER = 'https://cylon.onrender.com/qandyland.js';
-const SERVER_LOCAL  = 'http://localhost:8080/qandyland.js';
 const SERVER_MESSAGE = 'v.3c Alpha Test Release';
 
 const DEFAULT_INVEN_SLOTS = 16;
@@ -635,14 +655,14 @@ async function resolveServerFromOrigin() {
         } catch (e) {}
     }
 
-    if (/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(hostOrigin)) {
-        return SERVER_LOCAL;
+    if (hostOrigin) {
+        return hostOrigin.replace(/\/+$/, '') + '/qandyland.js';
     }
-    if (/^https:\/\//i.test(hostOrigin)) {
-        return SERVER_RENDER;
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+        const p = window.location.pathname;
+        return window.location.origin + p.substring(0, p.lastIndexOf('/')) + '/qandyland.js';
     }
-
-    return SERVER_RENDER;
+    return 'https://qandy.onrender.com/qandyland.js';
 }
 
 function showConnectErrorPopup(errMsg) {
@@ -758,7 +778,9 @@ function getWearMatchCodes(itemId) {
 function getWearSlotVerb(itemId, isWorn) {
     const c0 = itemId.charAt(0);
     if (isWorn) return 'Remove';
-    if (c0 === 'M') return 'Wield';
+    if (c0 === 'L') return 'Wear';
+    if (c0 === 'M') return 'Wear';
+    if (c0 === 'N') return 'Weild';
     return 'Wear';
 }
 
@@ -783,6 +805,14 @@ function getInventoryActions(itemId, clientX, clientY) {
     }
 
     if (itemId === DEVTEAM_HAT_ID) {
+        actions.push({
+            label: 'Login Message',
+            action: () => showLoginMessagePopup()
+        });
+        actions.push({
+            label: 'Server Message',
+            action: () => showServerMessagePopup()
+        });
         actions.push({
             label: 'Save Options',
             action: () => showSaveOptionsMenu(clientX, clientY)
@@ -964,7 +994,15 @@ async function selectServer(serverUrl) {
         window.CylonGFX.renderSectorStaticObjects(startSector);
         fitDesktopToScreen();
 
-        await showSplashPopup();
+        currentMasterUser = (window.CylonSDK && window.CylonSDK.auth)
+            ? await window.CylonSDK.auth.getUser()
+            : null;
+
+        if (currentMasterUser) {
+            await window.CylonGFX.handleGfxCommand('cookielogin', '');
+        } else {
+            await showSplashPopup();
+        }
     } catch (err) {
         const errMsg = `Error: ${err && err.message ? err.message : String(err)}`;
         if (typeof print === 'function') print(errMsg + '\n');
@@ -993,6 +1031,63 @@ let activeChatKeys = new Set();
 let clearChatInputUntil = 0;
 let whoPlayers = [];
 let whoLoading = false;
+let loginMessage = '';
+let serverMessage = '';
+let serverMessageTimer = null;
+let hasUnreadChat = false;
+let hasUnreadSmsg = false;
+
+function updateChatTabHighlight() {
+    const chatBtn = document.querySelector('#qhud-tabs .qtab-btn[data-tab="chat"]');
+    if (!chatBtn) return;
+    chatBtn.classList.toggle('alert-smsg', hasUnreadSmsg && activeSidebarTab !== 'chat');
+    chatBtn.classList.toggle('unread', hasUnreadChat && activeSidebarTab !== 'chat');
+}
+
+function setLoginMessage(msg) {
+    loginMessage = String(msg || '').trim();
+    chatMessages = chatMessages.filter(m => m.kind !== 'lmsg');
+    if (loginMessage) {
+        chatMessages.unshift({
+            kind: 'lmsg',
+            sender: 'S',
+            text: loginMessage,
+            expiresAt: Infinity
+        });
+    }
+    renderChatMessages(true);
+}
+
+function setServerMessage(msg) {
+    const nextMsg = String(msg || '').trim();
+    const changed = (nextMsg !== serverMessage);
+    serverMessage = nextMsg;
+    clearTimeout(serverMessageTimer);
+    serverMessageTimer = null;
+
+    if (!serverMessage) {
+        hasUnreadSmsg = false;
+        const before = chatMessages.length;
+        chatMessages = chatMessages.filter(m => m.kind !== 'smsg');
+        if (chatMessages.length !== before) renderChatMessages();
+    } else {
+        if (changed) {
+            chatMessages = chatMessages.filter(m => m.kind !== 'smsg');
+            chatMessages.push({
+                kind: 'smsg',
+                sender: 'S',
+                text: serverMessage,
+                expiresAt: Date.now() + CHAT_TTL_MS
+            });
+            if (activeSidebarTab !== 'chat') {
+                hasUnreadSmsg = true;
+            }
+            renderChatMessages(true);
+        }
+        serverMessageTimer = setTimeout(() => setServerMessage(''), CHAT_TTL_MS);
+    }
+    updateChatTabHighlight();
+}
 
 function setSidebarTab(tabName) {
     if (tabName !== 'inven' && tabName !== 'chat' && tabName !== 'who' && tabName !== 'keys') return;
@@ -1013,12 +1108,15 @@ function setSidebarTab(tabName) {
     }
 
     if (tabName === 'chat') {
+        hasUnreadChat = false;
+        hasUnreadSmsg = false;
         const logEl = document.getElementById('qchat-log');
         if (logEl) logEl.scrollTop = logEl.scrollHeight;
     } else if (tabName === 'who') {
         renderWhoList();
         requestWhoList();
     }
+    updateChatTabHighlight();
 }
 
 function renderWhoList() {
@@ -1098,9 +1196,22 @@ async function requestWhoList() {
 
 function resetSectorChat(newSector) {
     chatSector = newSector || null;
+    const now = Date.now();
+    const preserved = chatMessages.filter(m =>
+        (m.kind === 'smsg' || m.kind === 'global' || m.kind === 'team') && m.expiresAt > now
+    );
     chatMessages = [];
-    activeChatKeys = new Set();
-    renderChatMessages();
+    if (loginMessage) {
+        chatMessages.push({
+            id: '__lmsg__',
+            kind: 'lmsg',
+            text: loginMessage,
+            expiresAt: Infinity
+        });
+    }
+    chatMessages.push(...preserved);
+    activeChatKeys = new Set(preserved.map(m => m.id).filter(Boolean));
+    renderChatMessages(true);
 }
 
 function pruneExpiredChatMessages(now) {
@@ -1114,31 +1225,44 @@ function pruneExpiredChatMessages(now) {
 
 function ingestChatBubbles(bubbles) {
     const now = Date.now();
-    const nextKeys = new Set();
     let added = false;
+    let addedServer = false;
 
     if (Array.isArray(bubbles)) {
         for (const b of bubbles) {
-            if (!b || !b.pubId || !b.text) continue;
-            const key = `${b.pubId}|${b.text}`;
-            nextKeys.add(key);
-            if (!activeChatKeys.has(key)) {
-                chatMessages.push({
-                    pubId: b.pubId,
-                    text: b.text,
-                    expiresAt: now + CHAT_TTL_MS
-                });
-                added = true;
-            }
+            if (!b || !b.text) continue;
+            const key = b.id || `${b.scope || 'sector'}|${b.pubId || ''}|${b.text}`;
+            if (activeChatKeys.has(key)) continue;
+            activeChatKeys.add(key);
+
+            const kind = (b.scope === 'server') ? 'smsg'
+                       : (b.scope === 'global') ? 'global'
+                       : (b.scope === 'team') ? 'team'
+                       : 'sector';
+
+            chatMessages.push({
+                id: key,
+                kind: kind,
+                pubId: b.pubId || '',
+                text: b.text,
+                expiresAt: now + CHAT_TTL_MS
+            });
+            added = true;
+            if (kind === 'smsg') addedServer = true;
         }
     }
 
-    activeChatKeys = nextKeys;
     const before = chatMessages.length;
     chatMessages = chatMessages.filter(m => m.expiresAt > now);
 
     if (added || chatMessages.length !== before) {
         renderChatMessages(added);
+    }
+
+    if (added && activeSidebarTab !== 'chat') {
+        if (addedServer) hasUnreadSmsg = true;
+        else hasUnreadChat = true;
+        updateChatTabHighlight();
     }
 }
 
@@ -1163,17 +1287,33 @@ function renderChatMessages(scrollToBottom) {
 
     for (const msg of chatMessages) {
         const row = document.createElement('div');
-        row.className = 'qchat-line';
+        const kindClass = (msg.kind === 'lmsg' || msg.kind === 'smsg' || msg.kind === 'global' || msg.kind === 'team')
+            ? (' ' + msg.kind)
+            : '';
+        row.className = 'qchat-line' + kindClass;
 
-        const sender = document.createElement('span');
-        sender.className = 'qchat-sender' + (window.playerId && msg.pubId === window.playerId ? ' self' : '');
-        sender.textContent = `${msg.pubId}: `;
-
-        const body = document.createElement('span');
-        body.textContent = msg.text;
-
-        row.appendChild(sender);
-        row.appendChild(body);
+        if (msg.kind === 'lmsg') {
+            const sender = document.createElement('span');
+            sender.className = 'qchat-sender';
+            sender.textContent = 'S: ';
+            const body = document.createElement('span');
+            body.textContent = msg.text;
+            row.appendChild(sender);
+            row.appendChild(body);
+        } else {
+            const sep = msg.text.indexOf(': ');
+            if (sep > 0 && sep <= 32) {
+                const sender = document.createElement('span');
+                sender.className = 'qchat-sender' + (msg.kind === 'sector' && window.playerId && msg.pubId === window.playerId ? ' self' : '');
+                sender.textContent = msg.text.slice(0, sep + 2);
+                const body = document.createElement('span');
+                body.textContent = msg.text.slice(sep + 2);
+                row.appendChild(sender);
+                row.appendChild(body);
+            } else {
+                row.textContent = msg.text;
+            }
+        }
         listEl.appendChild(row);
     }
 
@@ -1199,13 +1339,22 @@ function submitChatInput() {
         return;
     }
 
+    let gfxCmd = 'say';
+    let payload = msg;
+    const slashMatch = /^\/(g|global|t|team)\s+([\s\S]+)$/i.exec(msg);
+    if (slashMatch) {
+        const sub = slashMatch[1].toLowerCase();
+        gfxCmd = (sub === 'g' || sub === 'global') ? 'global' : 'team';
+        payload = slashMatch[2].trim();
+        if (!payload) return;
+    }
+
     if (typeof window.CylonCommand === 'function') {
-        window.CylonCommand(`gfx say ${msg}`);
+        window.CylonCommand(`gfx ${gfxCmd} ${payload}`);
     } else if (window.CylonGFX) {
-        window.CylonGFX.handleGfxCommand('say', msg);
+        window.CylonGFX.handleGfxCommand(gfxCmd, payload);
     }
 }
-
 
 function initSidebarControls() {
     document.querySelectorAll('#qhud-tabs .qtab-btn').forEach(btn => {
@@ -1290,6 +1439,34 @@ window.onload = async function() {
     initQuevilleControls();
     setSidebarLoggedIn(false);
 
+    if (window.CylonSDK && window.CylonSDK.auth) {
+        window.CylonSDK.auth.onChange((masterUser) => {
+            currentMasterUser = masterUser || null;
+            if (!masterUser) {
+                if (loggedInUser && !loggedInUser.startsWith('guest')) {
+                    window.CylonGFX.handleGfxCommand('logout', '');
+                } else if (activePopInputId === 'splash') {
+                    showSplashPopup('');
+                }
+            } else {
+                if (loggedInUser && loggedInUser.toLowerCase() === masterUser.username.toLowerCase()) {
+                    return;
+                }
+                if (loggedInUser && loggedInUser.startsWith('guest')) {
+                    pendingAutoCookieLogin = true;
+                    window.CylonGFX.handleGfxCommand('logout', '');
+                } else if (selectedServerUrl) {
+                    if (activePopInputId === 'splash' && typeof window.hpopInput === 'function') {
+                        activePopInputId = null;
+                        if (typeof setPopForce === 'function') setPopForce('hidden');
+                        window.hpopInput();
+                    }
+                    window.CylonGFX.handleGfxCommand('cookielogin', '');
+                }
+            }
+        });
+    }
+
     // Hook tile clicks, sector chatrooms & sizing
     window.CylonGFX.showTargetMenu = handleTileClick;
     window.zdown = handleTileClick;
@@ -1331,9 +1508,27 @@ function clearToDo() {
 }
 
 // Handle popup <a href="gfx:..."> clicks forwarded from Cylon OS
-window.addEventListener('message', function(e) {
+window.addEventListener('message', async function(e) {
     if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
     if (e.source !== window && e.source !== window.parent) return;
+    if (e.data && e.data.type === 'QANDY_PAGE_ACTIVATED') {
+        const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+        if (dos) {
+            try {
+                if (await dos.exists('cylon:/a/cpanelAccountCreated')) {
+                    const raw = (await dos.load('cylon:/a/cpanelAccountCreated') || '').trim();
+                    await dos.save('cylon:/a/cpanelAccountCreated', '');
+                    if (raw && loggedInUser && loggedInUser.startsWith('guest')) {
+                        let info = null;
+                        try { info = JSON.parse(raw); } catch (err) {}
+                        pendingNewUser = (info && info.username) ? info.username : null;
+                        gfxClick('LO');
+                    }
+                }
+            } catch (err) {}
+        }
+        return;
+    }
     if (e.data && e.data.type === 'gfx' && e.data.cmd) {
         gfxClick(String(e.data.cmd).trim());
     }
@@ -1498,6 +1693,80 @@ function getExportGfxFilename() {
     let name = (window.gfxDrive || window.desktopDrive || 'cylon-queville.gfx').trim();
     if (!/\.gfx$/i.test(name)) name += '.gfx';
     return name;
+}
+
+function showLoginMessagePopup() {
+    if (!loggedInUser || !window.playerAvatar || typeof window.popInput !== 'function') return;
+    activePopInputId = 'lmsg';
+    window.popInput({
+        id: 'lmsg',
+        title: 'Login Message',
+        subtitle: 'First line of chat in every sector.',
+        position: 'topcenter',
+        force: true,
+        fields: [
+            {
+                name: 'message',
+                label: 'Message:',
+                type: 'text',
+                maxLength: 160,
+                value: loginMessage || '',
+                autoFocus: true,
+                submitAction: 'save'
+            }
+        ],
+        actions: [
+            { label: 'Save', action: 'save', primary: true },
+            { label: 'Clear', action: 'clear' },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ],
+        onClose: () => {
+            if (activePopInputId === 'lmsg') activePopInputId = null;
+        }
+    }, (action, values) => {
+        activePopInputId = null;
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+        if (action === 'cancel') return;
+        const msg = action === 'clear' ? '' : String(values.message || '').trim();
+        window.CylonCommand(msg ? `gfx lmsg ${msg}` : 'gfx lmsg ""');
+    });
+}
+
+function showServerMessagePopup() {
+    if (!loggedInUser || !window.playerAvatar || typeof window.popInput !== 'function') return;
+    activePopInputId = 'smsg';
+    window.popInput({
+        id: 'smsg',
+        title: 'Server Message',
+        subtitle: 'Shown in danger colors for 1 minute.',
+        position: 'topcenter',
+        force: true,
+        fields: [
+            {
+                name: 'message',
+                label: 'Message:',
+                type: 'text',
+                maxLength: 160,
+                value: serverMessage || '',
+                autoFocus: true,
+                submitAction: 'send'
+            }
+        ],
+        actions: [
+            { label: 'Send', action: 'send', primary: true },
+            { label: 'Clear', action: 'clear' },
+            { label: 'Cancel', action: 'cancel', kind: 'link' }
+        ],
+        onClose: () => {
+            if (activePopInputId === 'smsg') activePopInputId = null;
+        }
+    }, (action, values) => {
+        activePopInputId = null;
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+        if (action === 'cancel') return;
+        const msg = action === 'clear' ? '' : String(values.message || '').trim();
+        window.CylonCommand(msg ? `gfx smsg ${msg}` : 'gfx smsg ""');
+    });
 }
 
 function showAddObjectPopup() {
@@ -1678,6 +1947,14 @@ function gfxClick(bytecode) {
         saveForumProfilePic();
         return;
     }
+    if (bytecode === 'CPANEL') {
+        if (typeof setPopForce === 'function') setPopForce('hidden');
+        if (typeof hpop === 'function') hpop();
+        if (window.parent && typeof window.parent.PageOpen === 'function') {
+            window.parent.PageOpen('cylon-cpanel.htm', 'Control Panel');
+        }
+        return;
+    }
     if (bytecode === 'FORUMS') {
         if (typeof setPopForce === 'function') setPopForce('hidden');
         if (typeof hpop === 'function') hpop();
@@ -1690,7 +1967,11 @@ function gfxClick(bytecode) {
     switch (type) {
         case 'LO':
             clearToDo();
-            window.CylonGFX.handleGfxCommand('logout', '');
+            if (loggedInUser && !loggedInUser.startsWith('guest') && window.CylonSDK && window.CylonSDK.auth) {
+                window.CylonSDK.auth.logout();
+            } else {
+                window.CylonGFX.handleGfxCommand('logout', '');
+            }
             break;
         case 'ZD':
             walkToTile(decodeTileZ(data));
@@ -1958,6 +2239,11 @@ window.serverdown = function(code) {
             continue;
         }
         if (verb === 'LI' || verb === 'LG' || verb === 'LC') {
+
+            if ((verb === 'LI' || verb === 'LG') && window.CylonGFX && typeof window.CylonGFX.registerRemoteDrive === 'function') {
+                window.CylonGFX.registerRemoteDrive(verb === 'LG');
+            }
+
             const endIdx = code.indexOf('--', col);
             const name = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
@@ -2021,6 +2307,11 @@ window.serverdown = function(code) {
                 window.CylonGFX.resetSession();
             }
             resetSectorChat(null);
+            hasUnreadChat = false;
+            hasUnreadSmsg = false;
+            setLoginMessage('');
+            setServerMessage('');
+
             const iconsLayer = document.getElementById('icons-layer');
             if (iconsLayer) {
                 iconsLayer.querySelectorAll('.dyn-sprite, .chat-bubble, #gfx-sys-cursor').forEach(el => el.remove());
@@ -2048,10 +2339,19 @@ window.serverdown = function(code) {
                 if (typeof print === 'function') print('Logged out.\n');
                 pendingLogoutSplash = { msg: 'Logged out.', user: '' };
             }
+
+            if (pendingAutoCookieLogin && currentMasterUser) {
+                pendingAutoCookieLogin = false;
+                pendingLogoutSplash = null;
+                window.CylonGFX.handleGfxCommand('cookielogin', '');
+            }
         } else if (verb === 'LE') {
             clearToDo();
             const errCode = code.substring(col, col + 2);
             col += 2;
+            if (errCode === '22' && window.CylonSDK && window.CylonSDK.auth) {
+                window.CylonSDK.auth.getUser(true);
+            }
             const msg = LOGIN_ERRORS[errCode] || ('Login error (' + errCode + ').');
             if (typeof print === 'function') print(`Error: ${msg}\n`);
 
@@ -2068,6 +2368,16 @@ window.serverdown = function(code) {
                 setSidebarLoggedIn(false);
                 showSplashPopup(msg);
             }
+        } else if (verb === 'LM') {
+            const endIdx = code.indexOf('--', col);
+            const msg = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+            setLoginMessage(msg);
+        } else if (verb === 'SM') {
+            const endIdx = code.indexOf('--', col);
+            const msg = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+            setServerMessage(msg);
         } else if (verb === 'Vh') {
             popNot = false;
             const endIdx = code.indexOf('--', col);
@@ -2120,6 +2430,16 @@ window.serverdown = function(code) {
                 const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
                 dialogParts.push(`<a href="gfx:${target}" title="${label}" style="display:inline-block; vertical-align:middle; text-decoration:none; padding:2px; cursor:pointer;"><img src="${iconDir}${escapeAttr(itemCode)}.png" width="32" height="32" alt="${label}" style="display:block; image-rendering:pixelated;"></a> `);
             }
+        } else if (verb === 'VC') {
+            const endIdx = code.indexOf('--', col);
+            const rawJson = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
+            col = endIdx < 0 ? code.length : endIdx + 2;
+            try {
+                const list = JSON.parse(rawJson);
+                if (window.CylonGFX && typeof window.CylonGFX.syncChatBubbles === 'function') {
+                    window.CylonGFX.syncChatBubbles(Array.isArray(list) ? list : []);
+                }
+            } catch (err) {}
         } else if (verb === 'Vi') {
             const endIdx = code.indexOf('--', col);
             const inv = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
@@ -2137,7 +2457,7 @@ window.serverdown = function(code) {
             col += 4;
             removeObjectFromDOM(objId, objZStr);
         } else if (verb === 'Vg') {
-            showJoinModalPopup();
+            openCPanelRegister();
         } else if (verb === 'Vq') {
             repeatLast = true;
         }
@@ -2145,7 +2465,7 @@ window.serverdown = function(code) {
     }
 
     if (repeatLast && lastDo) { window.toDo = lastDo; }
-    if (pendingLogoutSplash) { showSplashPopup(pendingLogoutSplash.msg, pendingLogoutSplash.user);     }
+    if (pendingLogoutSplash) { showSplashPopup(pendingLogoutSplash.msg, pendingLogoutSplash.user); }
 
     if (dialogParts.length > 0) {
         const bodyHtml = dialogParts.join('').replace(/ +$/, '');
@@ -2362,49 +2682,8 @@ function showAvatarHeadPopup(sex) {
 }
 
 let pendingNewUser = null;
-
-function showJoinModalPopup() {
-    if (typeof window.popInput !== 'function') return;
-    activePopInputId = 'join';
-    window.popInput({
-        id: 'join',
-        title: 'Save Player Account',
-        position: 'center',
-        force: true,
-        width: '230px',
-        fields: [
-            { name: 'username', type: 'text', maxLength: 15, placeholder: 'Player Name' },
-            { name: 'password', type: 'password', maxLength: 32, placeholder: 'Password' },
-            { name: 'confirm', type: 'password', maxLength: 32, placeholder: 'Confirm Password', submitAction: 'save' }
-        ],
-        actions: [
-            { label: 'Save', action: 'save', kind: 'button', primary: true },
-            { label: 'Cancel', action: 'cancel', kind: 'link' }
-        ],
-        onClose: () => {
-            if (activePopInputId === 'join') activePopInputId = null;
-        }
-    }, (action, values) => {
-        if (action === 'cancel') {
-            activePopInputId = null;
-            if (typeof window.hpopInput === 'function') window.hpopInput();
-            return;
-        }
-        const u = (values.username || '').trim();
-        const p = values.password || '';
-        const c = values.confirm || '';
-        if (!u || !p || !c) {
-            if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'All fields are required.' });
-            return;
-        }
-        if (p !== c) {
-            if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'Passwords do not match.' });
-            return;
-        }
-        if (typeof window.updatePopInput === 'function') window.updatePopInput({ message: 'Saving...' });
-        window.CylonGFX.handleGfxCommand('new', { user: u, pass: p });
-    });
-}
+let currentMasterUser = null;
+let pendingAutoCookieLogin = false;
 
 function triggerCylonPress(keyId) {
     if (window.parent && window.parent !== window && typeof window.parent.press === 'function') {
@@ -2791,8 +3070,40 @@ async function loadLogoImageInfo() {
     });
 }
 
+async function openCPanelRegister() {
+    clearToDo();
+    activePopInputId = null;
+    if (typeof setPopForce === 'function') setPopForce('hidden');
+    if (typeof hpop === 'function') hpop();
+
+    const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
+    if (dos) {
+        try {
+            if (!(await dos.exists('cylon:/a'))) await dos.mkdir('cylon:/a');
+            await dos.save('cylon:/a/cpanelHandoff', JSON.stringify({
+                action: 'register',
+                returnApp: 'cylon-queville.htm',
+                returnTitle: 'Queville',
+                guestSession: window.cylonGfxSession || '',
+                serverUrl: window.remoteQandylandUrl || '',
+                drive: window.gfxDrive || window.desktopDrive || ''
+            }));
+        } catch (e) {}
+    }
+
+    if (window.parent && typeof window.parent.PageOpen === 'function') {
+        window.parent.PageOpen('qandy-login.htm', 'qandy.net Account');
+    } else if (typeof print === 'function') {
+        print('Open qandy-login.htm to create an account.\n');
+    }
+}
+
 async function showSplashPopup(statusMsg, prefillUser) {
     if (typeof window.popInput !== 'function') return;
+
+    if (window.CylonSDK && window.CylonSDK.auth) {
+        currentMasterUser = await window.CylonSDK.auth.getUser();
+    }
 
     const logo = await loadLogoImageInfo();
     let imageCfg = null;
@@ -2811,6 +3122,34 @@ async function showSplashPopup(statusMsg, prefillUser) {
     }
 
     activePopInputId = 'splash';
+
+    if (currentMasterUser) {
+        window.popInput({
+            id: 'splash',
+            subtitle: 'An epic tale of Romance and Adventure...',
+            image: imageCfg,
+            message: statusMsg || ('Logged into qandy.net as ' + currentMasterUser.username),
+            align: 'center',
+            position: getMapPopupPos(),
+            force: true,
+            actions: [
+                { label: 'PLAY AS ' + currentMasterUser.username.toUpperCase(), action: 'cookie_login', primary: true },
+                { label: 'Logout of qandy.net', action: 'master_logout', kind: 'link' }
+            ],
+            onClose: () => {
+                if (activePopInputId === 'splash') activePopInputId = null;
+            }
+        }, async (action) => {
+            if (action === 'cookie_login') {
+                window.updatePopInput({ message: 'Entering Queville...' });
+                await window.CylonGFX.handleGfxCommand('cookielogin', '');
+            } else if (action === 'master_logout') {
+                await window.CylonSDK.auth.logout();
+            }
+        });
+        return;
+    }
+
     window.popInput({
         id: 'splash',
         subtitle: 'An epic tale of Romance and Adventure...',
@@ -2825,44 +3164,41 @@ async function showSplashPopup(statusMsg, prefillUser) {
         force: true,
         fields: [
             { name: 'username', label: 'Username:', type: 'text', maxLength: 15, value: prefillUser || '', width: '130px', submitAction: 'enter_username' },
-            { name: 'password', label: 'Password:', type: 'password', maxLength: 32, width: '130px', submitAction: 'login' },
-            { inlineAction: { label: 'LOGIN', action: 'login', primary: true } },
-            { name: 'confirm', label: 'Confirm:', type: 'password', maxLength: 32, width: '130px', submitAction: 'create', button: { label: 'CREATE', action: 'create', primary: true } }
+            { name: 'password', label: 'Password:', type: 'password', maxLength: 32, width: '130px', submitAction: 'login' }
+        ],
+        actions: [
+            { label: 'LOGIN', action: 'login', primary: true },
+            { label: 'Create Account', action: 'create_account', kind: 'link' }
         ],
         onClose: () => {
             if (activePopInputId === 'splash') activePopInputId = null;
         }
-    }, (action, values) => {
+    }, async (action, values) => {
         if (action === 'guest') {
             gfxClick('GUEST');
+            return;
+        }
+        if (action === 'create_account') {
+            openCPanelRegister();
             return;
         }
         if (action === 'enter_username') {
             if (!values.password) return;
             action = 'login';
         }
-        const u = (values.username || '').trim();
-        const p = values.password || '';
-        const c = values.confirm || '';
-
         if (action === 'login') {
+            const u = (values.username || '').trim();
+            const p = values.password || '';
             if (!u || !p) {
                 window.updatePopInput({ message: 'Enter username and password.' });
                 return;
             }
             window.updatePopInput({ message: 'Logging in...' });
-            window.CylonGFX.handleGfxCommand('login', { user: u, pass: p });
-        } else if (action === 'create') {
-            if (!u || !p || !c) {
-                window.updatePopInput({ message: 'Enter username, password, and confirm.' });
-                return;
+            const res = await window.CylonSDK.auth.login(u, p);
+            if (!res || !res.ok) {
+                window.updatePopInput({ message: (res && res.error) || 'Login failed.' });
             }
-            if (p !== c) {
-                window.updatePopInput({ message: 'Passwords do not match.' });
-                return;
-            }
-            window.updatePopInput({ message: 'Creating account...' });
-            window.CylonGFX.handleGfxCommand('new', { user: u, pass: p });
+            // On success, CylonSDK.auth.onChange fires and runs cookielogin
         }
     });
 }

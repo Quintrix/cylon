@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>qandy.net Account</title>
+<link rel="icon" type="image/png" href="/i/Zd.png">
+<script src="cylon-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    width: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
+    font-size: 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    width: 100%;
+    padding: 12px 10px 0 10px;
+  }
+
+  #reg-main {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .panel-box {
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+    padding: 10px 12px;
+  }
+
+  .panel-box a,
+  .panel-link {
+    color: var(--html-link, #000080);
+    font-weight: bold;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .panel-box a:visited { color: var(--html-visited, #4b0082); }
+  .panel-box a:hover,
+  .panel-link:hover { color: var(--html-hover, #cc0000); }
+  .panel-box a:active,
+  .panel-link:active { color: var(--html-active, #ff0000); }
+
+  .reg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+  }
+
+  .reg-title {
+    font-size: 16px;
+    font-weight: bold;
+  }
+
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #ffffff 22%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+    touch-action: manipulation;
+  }
+  button:hover {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 64%, #ffffff 36%);
+  }
+  button.primary {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border-color: var(--case-fg, #6b441a);
+  }
+  button.primary:hover { filter: brightness(1.12); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:active { opacity: 0.75; }
+
+  #status-area:empty { display: none; }
+  .status-banner {
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    border: 1px solid var(--case-fg, #6b441a);
+    color: var(--sel-fg, #fff8dc);
+    background: var(--sel-bg, #004400);
+  }
+  .status-banner.error {
+    background: #880000;
+    color: #ffffff;
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 88%, #ffffff 12%);
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
+    border-radius: 4px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .form-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .form-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .form-field label {
+    font-size: 12px;
+    font-weight: bold;
+  }
+
+  input[type="text"], input[type="password"] {
+    width: 100%;
+    font-family: inherit;
+    font-size: 14px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  input[type="text"]::placeholder,
+  input[type="password"]::placeholder {
+    color: var(--input-fg, #fff8dc);
+    opacity: 0.65;
+  }
+
+  .reg-notice {
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 6px 8px;
+    border: 1px dashed var(--case-fg, #6b441a);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 76%, #ffffff 24%);
+  }
+
+  .reg-tos-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 84%, #ffffff 16%);
+  }
+  .reg-tos-row input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0 0;
+    cursor: pointer;
+    accent-color: var(--sel-bg, #004400);
+  }
+  .reg-tos-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .account-name {
+    font-size: 18px;
+    font-weight: bold;
+  }
+  .account-note {
+    font-size: 12px;
+    line-height: 1.4;
+    opacity: 0.85;
+  }
+
+  /* BBCode for TOS reader */
+  .bb-headline { font-size: 17px; font-weight: bold; margin: 4px 0; }
+  .bb-pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  .bb-code {
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
+    padding: 6px 8px;
+    margin: 6px 0;
+    overflow-x: auto;
+  }
+  .bb-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  .bb-quote {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #000000 22%);
+    border-left: 3px solid var(--sel-bg, #004400);
+    padding: 6px 10px;
+    margin: 6px 0;
+    border-radius: 3px;
+  }
+  .bb-img { max-width: 100%; max-height: 400px; height: auto; border-radius: 3px; vertical-align: middle; }
+  .bb-youtube { width: 100%; max-width: 480px; aspect-ratio: 16 / 9; border: 0; border-radius: 4px; margin: 6px 0; display: block; }
+  .msg-reader-meta { font-size: 11px; opacity: 0.82; }
+
+  .bottom-spacer {
+    flex: 0 0 auto;
+    height: 45vh;
+    min-height: 180px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <main id="reg-main" class="panel-box">
+    <div class="reg-header">
+      <div class="reg-title" id="reg-title">qandy.net Account</div>
+      <div class="btn-group" id="header-actions"></div>
+    </div>
+
+    <div id="status-area"></div>
+    <div id="content"></div>
+  </main>
+
+  <div class="bottom-spacer" aria-hidden="true"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const STATE = {
+    hostBase: '',
+    user: null,          // { username, created }
+    authTab: 'login',    // 'login' | 'register'
+    tosText: '',
+    readingMsg: null,
+    submitting: false,
+    loginDraft: { user: '', pass: '' },
+    regDraft:   { user: '', pass: '', confirm: '', agree: false },
+    returnApp:   null,
+    returnTitle: '',
+    handoffGuest: null
+  };
+
+  function resolveHostBase() {
+    try {
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      const p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function getDos() {
+    return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[c]));
+  }
+
+  function fmtDate(ts) {
+    if (!ts || ts.length < 12) return ts || 'Unknown';
+    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
+  }
+
+  function showStatus(msg, isError) {
+    const el = document.getElementById('status-area');
+    if (!msg) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="status-banner${isError ? ' error' : ''}">${esc(msg)}</div>`;
+  }
+
+  function parseBBCode(input, allowMsg) {
+    if (!input) return '';
+    let html = String(input)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\r?\n/g, '<br>');
+
+    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
+    html = html
+      .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, '<pre class="bb-pre">$1</pre>')
+      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
+      .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
+      .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
+      .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, '<div class="bb-headline">$1</div>')
+      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
+      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
+      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
+      .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, '<div class="bb-code"><pre>$1</pre></div>');
+
+    html = html.replace(
+      /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
+      '<font color="$1">$2</font>'
+    );
+
+    const decodeEnt = (s) =>
+      s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+       .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+    const safeUrl = (u) => {
+      if (/<br>/i.test(String(u || ''))) return null;
+      const raw = decodeEnt(String(u || '').trim());
+      return /^https?:\/\/[^\s"'<>]+$/i.test(raw) ? raw : null;
+    };
+
+    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, (_, u) => {
+      const r = safeUrl(u);
+      return r ? `<a href="${esc(r)}" target="_blank" rel="noopener noreferrer">${u}</a>` : u;
+    });
+    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, u, txt) => {
+      const r = safeUrl(u);
+      return r ? `<a href="${esc(r)}" target="_blank" rel="noopener noreferrer">${txt}</a>` : txt;
+    });
+    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, (_, u) => {
+      const r = safeUrl(u);
+      return r ? `<img class="bb-img" src="${esc(r)}" alt="" />` : '';
+    });
+    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, (_, id) =>
+      `<iframe class="bb-youtube" src="https://www.youtube.com/embed/${id}" allowfullscreen></iframe>`
+    );
+
+    for (let i = 0; i < 99; i++) {
+      const next = html.replace(
+        /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
+        '<blockquote class="bb-quote">$1</blockquote>'
+      );
+      if (next === html) break;
+      html = next;
+    }
+
+    if (allowMsg) {
+      html = html.replace(
+        /\[msg=([a-z0-9][a-z0-9_-]*-\d+-\d+)\]((?:(?!\[\/?msg\b)[\s\S])*?)\[\/msg\]/gi,
+        (_, rawRef, labelHtml) => {
+          const ref = String(rawRef).toLowerCase();
+          const label = labelHtml && labelHtml.trim() ? labelHtml : ('#' + ref);
+          return `<a href="#" class="panel-link" data-read-msg="${esc(ref)}">${label}</a>`;
+        }
+      );
+    }
+
+    return html;
+  }
+
+  async function authPublicCall(payloadObj) {
+    const body = new URLSearchParams();
+    body.append('c', 'AUTH:' + JSON.stringify(payloadObj));
+    const res = await fetch(STATE.hostBase + '/qandyland.js', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function collectActiveGuestSessions() {
+    const out = [];
+    const seen = new Set();
+
+    if (STATE.handoffGuest && STATE.handoffGuest.session) {
+      seen.add(STATE.handoffGuest.session);
+      out.push(STATE.handoffGuest);
+    }
+
+    try {
+      const p = (window.parent && window.parent !== window) ? window.parent : window;
+      const map = p.CylonRemoteDrives || {};
+      for (const k of Object.keys(map)) {
+        const entry = map[k];
+        if (entry && entry.isGuest && entry.session && !seen.has(entry.session)) {
+          seen.add(entry.session);
+          out.push({
+            session: entry.session,
+            drive: entry.remoteDrive || k,
+            serverUrl: entry.remoteUrl || ''
+          });
+        }
+      }
+    } catch (e) {}
+
+    return out;
+  }
+
+  async function ensureTosLoaded() {
+    if (STATE.tosText) return;
+    try {
+      const res = await authPublicCall({ action: 'tos' });
+      STATE.tosText = (res && res.ok && res.tos) ? res.tos : 'I agree to the Terms of Service.';
+    } catch (e) {
+      STATE.tosText = 'I agree to the Terms of Service.';
+    }
+  }
+
+  async function checkHandoff() {
+    const dos = getDos();
+    if (!dos) return;
+
+    try {
+      if (await dos.exists('cylon:/a/cpanelHandoff')) {
+        const raw = (await dos.load('cylon:/a/cpanelHandoff') || '').trim();
+        await dos.save('cylon:/a/cpanelHandoff', '');
+        if (raw) {
+          let h = null;
+          try { h = JSON.parse(raw); } catch (e) {}
+          if (h && typeof h === 'object') {
+            STATE.returnApp = h.returnApp || null;
+            STATE.returnTitle = h.returnTitle || h.returnApp || '';
+            STATE.handoffGuest = h.guestSession
+              ? { session: h.guestSession, drive: h.drive || '', serverUrl: h.serverUrl || '' }
+              : null;
+
+            if (h.action === 'register') {
+              if (STATE.user) {
+                await window.CylonSDK.auth.logout();
+                STATE.user = null;
+              }
+              STATE.authTab = 'register';
+              STATE.readingMsg = null;
+              await ensureTosLoaded();
+              showStatus('');
+            } else if (h.action === 'login' && !STATE.user) {
+              STATE.authTab = 'login';
+              STATE.readingMsg = null;
+              if (h.username) STATE.loginDraft.user = h.username;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  async function initApp() {
+    try {
+      STATE.user = await window.CylonSDK.auth.getUser(true);
+    } catch (e) {
+      showStatus('Could not reach qandy.net server: ' + e.message, true);
+    }
+    await checkHandoff();
+    if (!STATE.user && STATE.authTab === 'register') {
+      await ensureTosLoaded();
+    }
+    render();
+  }
+
+  async function doLogin() {
+    if (STATE.submitting) return;
+    const u = String(STATE.loginDraft.user || '').trim();
+    const p = String(STATE.loginDraft.pass || '');
+    if (!u || !p) {
+      showStatus('Enter username and password.', true);
+      return;
+    }
+
+    STATE.submitting = true;
+    const btn = document.getElementById('login-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      showStatus('Logging in...', false);
+      const res = await window.CylonSDK.auth.login(u, p);
+      if (!res || !res.ok) {
+        showStatus((res && res.error) || 'Login failed.', true);
+        return;
+      }
+      STATE.user = res.user;
+      STATE.loginDraft = { user: '', pass: '' };
+      showStatus('Logged in! This browser will remember your session.', false);
+      render();
+    } catch (err) {
+      showStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function doRegister() {
+    if (STATE.submitting) return;
+    const u = String(STATE.regDraft.user || '').trim();
+    const p = String(STATE.regDraft.pass || '');
+    const c = String(STATE.regDraft.confirm || '');
+    const agreed = !!STATE.regDraft.agree;
+
+    if (!u || !p || !c) { showStatus('Enter username, password, and confirm password.', true); return; }
+    if (!/^[A-Z]/.test(u)) { showStatus('Username must start with a capital letter (A-Z).', true); return; }
+    if (u.length < 3) { showStatus('Username must be at least 3 characters.', true); return; }
+    if (u.length >= 16) { showStatus('Username must be under 16 characters.', true); return; }
+    if (!/^[A-Za-z0-9]+$/.test(u)) { showStatus('Username must be letters and numbers only.', true); return; }
+    if (/^guest/i.test(u)) { showStatus('Username cannot start with "guest".', true); return; }
+    if (p.length < 4) { showStatus('Password must be at least 4 characters.', true); return; }
+    if (/[\r\n]/.test(p) || p.indexOf('--') !== -1) { showStatus('Invalid characters in password.', true); return; }
+    if (p !== c) { showStatus('Passwords do not match.', true); return; }
+    if (!agreed) { showStatus('You must agree to the Terms of Service.', true); return; }
+
+    STATE.submitting = true;
+    const btn = document.getElementById('reg-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      showStatus('Creating qandy.net account...', false);
+      const guestSessions = collectActiveGuestSessions();
+      const res = await window.CylonSDK.auth.register({
+        username: u,
+        password: p,
+        guestSessions
+      });
+
+      if (!res || !res.ok) {
+        showStatus((res && res.error) || 'Registration failed.', true);
+        return;
+      }
+
+      const dos = getDos();
+      if (dos) {
+        try {
+          if (!(await dos.exists('cylon:/a'))) await dos.mkdir('cylon:/a');
+          await dos.save('cylon:/a/cpanelAccountCreated', JSON.stringify({
+            username: res.username,
+            returnApp: STATE.returnApp || '',
+            at: Date.now()
+          }));
+        } catch (e) {}
+      }
+
+      STATE.regDraft = { user: '', pass: '', confirm: '', agree: false };
+      STATE.handoffGuest = null;
+      STATE.readingMsg = null;
+      STATE.authTab = 'login';
+      STATE.loginDraft = { user: res.username, pass: '' };
+
+      render();
+      showStatus('Account created! Log in now with your password to verify it works.', false);
+
+      const passEl = document.getElementById('login-pass');
+      if (passEl) {
+        if (window.CylonSDK && typeof window.CylonSDK.focusInput === 'function') {
+          window.CylonSDK.focusInput(passEl);
+        } else {
+          passEl.focus();
+        }
+      }
+    } catch (err) {
+      showStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      const b = document.getElementById('reg-submit-btn');
+      if (b) b.disabled = !STATE.regDraft.agree;
+    }
+  }
+
+  async function doLogout() {
+    await window.CylonSDK.auth.logout();
+    STATE.user = null;
+    showStatus('Logged out of qandy.net.', false);
+    render();
+  }
+
+  function returnToCaller() {
+    const app = STATE.returnApp;
+    const title = STATE.returnTitle || app;
+    STATE.returnApp = null;
+    STATE.returnTitle = '';
+    if (app && window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen(app, title);
+      if (typeof window.parent.PageClose === 'function') {
+        window.parent.PageClose('qandy-register.htm');
+      }
+    }
+  }
+
+  function renderHeader() {
+    const titleEl = document.getElementById('reg-title');
+    const actEl   = document.getElementById('header-actions');
+
+    if (STATE.user) {
+      titleEl.textContent = 'qandy.net — ' + STATE.user.username;
+      let html = '';
+      if (STATE.returnApp) {
+        html += `<button type="button" class="primary" id="btn-return-app">Return to ${esc(STATE.returnTitle || STATE.returnApp)}</button>`;
+      }
+      html += `<button type="button" id="btn-logout">Logout</button>`;
+      actEl.innerHTML = html;
+      document.getElementById('btn-logout').onclick = doLogout;
+    } else {
+      titleEl.textContent = 'qandy.net Account';
+      let html = `
+        <button type="button" class="${STATE.authTab === 'login' ? 'primary' : ''}" id="tab-login">Login</button>
+        <button type="button" class="${STATE.authTab === 'register' ? 'primary' : ''}" id="tab-register">Create Account</button>`;
+      if (STATE.returnApp) {
+        html += `<button type="button" id="btn-return-app">Back to ${esc(STATE.returnTitle || STATE.returnApp)}</button>`;
+      }
+      actEl.innerHTML = html;
+
+      document.getElementById('tab-login').onclick = () => {
+        STATE.authTab = 'login';
+        STATE.readingMsg = null;
+        showStatus('');
+        render();
+      };
+      document.getElementById('tab-register').onclick = async () => {
+        STATE.authTab = 'register';
+        STATE.readingMsg = null;
+        showStatus('');
+        await ensureTosLoaded();
+        render();
+      };
+    }
+
+    const retBtn = document.getElementById('btn-return-app');
+    if (retBtn) retBtn.onclick = returnToCaller;
+  }
+
+  function renderLoggedOut() {
+    const out = document.getElementById('content');
+
+    if (STATE.authTab === 'login') {
+      out.innerHTML = `
+        <div class="card">
+          <div class="auth-form">
+            <div class="form-field">
+              <label for="login-user">Username</label>
+              <input type="text" id="login-user" placeholder="Username" maxlength="15" value="${esc(STATE.loginDraft.user)}">
+            </div>
+            <div class="form-field">
+              <label for="login-pass">Password</label>
+              <input type="password" id="login-pass" placeholder="Password" value="${esc(STATE.loginDraft.pass)}">
+            </div>
+            <div class="btn-group">
+              <button type="button" class="primary" id="login-submit-btn">Login</button>
+              <a href="#" class="panel-link" id="link-to-register">Create a new account</a>
+            </div>
+          </div>
+        </div>`;
+
+      const uEl = document.getElementById('login-user');
+      const pEl = document.getElementById('login-pass');
+      uEl.addEventListener('input', () => { STATE.loginDraft.user = uEl.value; });
+      pEl.addEventListener('input', () => { STATE.loginDraft.pass = pEl.value; });
+      pEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
+      document.getElementById('login-submit-btn').onclick = doLogin;
+      document.getElementById('link-to-register').onclick = async (e) => {
+        e.preventDefault();
+        STATE.authTab = 'register';
+        showStatus('');
+        await ensureTosLoaded();
+        render();
+      };
+      return;
+    }
+
+    if (STATE.readingMsg) {
+      const m = STATE.readingMsg;
+      out.innerHTML = `
+        <div class="card">
+          <div class="btn-group" style="justify-content:space-between;">
+            <strong>${esc(m.boardName)} &rsaquo; ${esc(m.topic)}</strong>
+            <button type="button" id="btn-close-msg">Back to Registration</button>
+          </div>
+          <div class="msg-reader-meta">#${esc(m.code)}-${m.msgnum}-${m.idx} &middot; By ${esc(m.author)} &middot; ${esc(fmtDate(m.date))}</div>
+          <div>${parseBBCode(m.body, false)}</div>
+        </div>`;
+      document.getElementById('btn-close-msg').onclick = () => {
+        STATE.readingMsg = null;
+        render();
+      };
+      return;
+    }
+
+    const d = STATE.regDraft;
+    out.innerHTML = `
+      <div class="card">
+        <div class="auth-form">
+          <div class="form-row">
+            <div class="form-field">
+              <label for="reg-user">Username</label>
+              <input type="text" id="reg-user" placeholder="username" maxlength="15" value="${esc(d.user)}">
+            </div>
+            <div class="form-field">
+              <label for="reg-pass">Password</label>
+              <input type="password" id="reg-pass" placeholder="password" value="${esc(d.pass)}">
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="reg-confirm">Confirm Password</label>
+            <input type="password" id="reg-confirm" placeholder="confirm" value="${esc(d.confirm)}">
+          </div>
+          <div class="reg-notice">
+            NOTICE: qandy.net is to be a sandbox inside a firewall to prevent corporate tracking, using their email services would be a violation of our objective. There is no 'forgot password' option, if you lose your password you lose access to your account!
+          </div>
+          <div class="reg-tos-row">
+            <input type="checkbox" id="reg-tos-agree" ${d.agree ? 'checked' : ''}>
+            <div class="reg-tos-text">${parseBBCode(STATE.tosText || 'I agree to the Terms of Service.', true)}</div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="primary" id="reg-submit-btn" ${d.agree ? '' : 'disabled'}>Create Account</button>
+            <a href="#" class="panel-link" id="link-to-login">Already have an account? Login</a>
+          </div>
+        </div>
+      </div>`;
+
+    const uEl = document.getElementById('reg-user');
+    const pEl = document.getElementById('reg-pass');
+    const cEl = document.getElementById('reg-confirm');
+    const aEl = document.getElementById('reg-tos-agree');
+    const sBtn = document.getElementById('reg-submit-btn');
+
+    uEl.addEventListener('input', () => { STATE.regDraft.user = uEl.value; });
+    pEl.addEventListener('input', () => { STATE.regDraft.pass = pEl.value; });
+    cEl.addEventListener('input', () => { STATE.regDraft.confirm = cEl.value; });
+    aEl.addEventListener('change', () => {
+      STATE.regDraft.agree = !!aEl.checked;
+      sBtn.disabled = !STATE.regDraft.agree;
+    });
+    cEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doRegister(); } });
+    sBtn.onclick = doRegister;
+
+    document.getElementById('link-to-login').onclick = (e) => {
+      e.preventDefault();
+      STATE.authTab = 'login';
+      showStatus('');
+      render();
+    };
+
+    out.querySelectorAll('[data-read-msg]').forEach(link => {
+      link.onclick = async (e) => {
+        e.preventDefault();
+        const ref = link.getAttribute('data-read-msg');
+        try {
+          const res = await authPublicCall({ action: 'readmsg', ref });
+          if (!res.ok) { showStatus(res.error || 'Could not load post.', true); return; }
+          STATE.readingMsg = res.post;
+          showStatus('');
+          render();
+        } catch (err) {
+          showStatus(err.message, true);
+        }
+      };
+    });
+  }
+
+  function renderLoggedIn() {
+    const out = document.getElementById('content');
+    const u = STATE.user;
+    out.innerHTML = `
+      <div class="card">
+        <div class="account-name">Logged in as ${esc(u.username)}</div>
+        <div><strong>Account Created:</strong> ${esc(fmtDate(u.created))}</div>
+        <div class="account-note">
+          Your qandy.net login cookie is active for this browser. Queville, Forums, and other qandy.net services on this Qandy PC will log you in automatically until you click Logout.
+        </div>
+        <div class="btn-group">
+          ${STATE.returnApp ? `<button type="button" class="primary" id="card-return-btn">Return to ${esc(STATE.returnTitle || STATE.returnApp)}</button>` : ''}
+          <button type="button" id="card-logout-btn">Logout of qandy.net</button>
+        </div>
+      </div>`;
+
+    document.getElementById('card-logout-btn').onclick = doLogout;
+    const ret = document.getElementById('card-return-btn');
+    if (ret) ret.onclick = returnToCaller;
+  }
+
+  function render() {
+    renderHeader();
+    if (STATE.user) renderLoggedIn();
+    else renderLoggedOut();
+  }
+
+  if (window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange((user) => {
+      STATE.user = user || null;
+      render();
+    });
+  }
+
+  window.addEventListener('message', async (e) => {
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      STATE.user = await window.CylonSDK.auth.getUser(true);
+      await checkHandoff();
+      if (!STATE.user && STATE.authTab === 'register') {
+        await ensureTosLoaded();
+      }
+      render();
+    }
+  });
+
+  STATE.hostBase = resolveHostBase();
+  initApp();
+})();
+</script>
+</body>
+</html>

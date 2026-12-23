@@ -26,6 +26,7 @@ const DOS      = require('./qandyland-dos.js');
 const Command  = require('./qandyland-command.js');
 const Upstash  = require('./qandyland-upstash.js');
 const Forums   = require('./qandyland-forums.js');
+const CPanel   = require('./qandyland-cpanel.js');
 
 UNIVAC.inject({
   fileLoad:        DOS.fileLoad,
@@ -79,16 +80,141 @@ function parseCliArgs(argv) {
   return cfg;
 }
 
-var CLI_CONFIG     = parseCliArgs(process.argv.slice(2));
-var PORT           = CLI_CONFIG.port;
-var SERVER_ID      = CLI_CONFIG.serverId;
-var SESSION_COOKIE = 'q';
+var CLI_CONFIG          = parseCliArgs(process.argv.slice(2));
+var PORT                = CLI_CONFIG.port;
+var SERVER_ID           = CLI_CONFIG.serverId;
+var SESSION_COOKIE      = 'q';
+var AUTH_TOKEN_TTL_SEC  = 30 * 24 * 60 * 60; // 30 days
+var AUTH_TOKEN_TTL_MINS = 30 * 24 * 60;
+
+function parseCookies(req) {
+  var out = Object.create(null);
+  var header = req && req.headers && req.headers.cookie;
+  if (!header || typeof header !== 'string') return out;
+  var parts = header.split(';');
+  for (var i = 0; i < parts.length; i++) {
+    var idx = parts[i].indexOf('=');
+    if (idx <= 0) continue;
+    var k = parts[i].slice(0, idx).trim();
+    var v = parts[i].slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch (e) { out[k] = v; }
+  }
+  return out;
+}
+
+function isHttpsRequest(req) {
+  if (!req) return false;
+  if (req.socket && req.socket.encrypted) return true;
+  var proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
+}
+
+function setAuthCookieHeader(req, res, token, maxAgeSec) {
+  if (!res || res.headersSent) return;
+  var flags = [
+    SESSION_COOKIE + '=' + encodeURIComponent(token || ''),
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax'
+  ];
+  if (typeof maxAgeSec === 'number') {
+    flags.push('Max-Age=' + Math.max(0, Math.floor(maxAgeSec)));
+  }
+  if (isHttpsRequest(req)) {
+    flags.push('Secure');
+  }
+  res.setHeader('Set-Cookie', flags.join('; '));
+}
+
+function hashAuthToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+async function issueAuthCookie(req, res, authDrive, userRec) {
+  authDrive = authDrive || getUserAuthDrive(null);
+  if (!authDrive || !userRec || !userRec.userKey) return null;
+
+  var rawToken = crypto.randomBytes(32).toString('hex');
+  var tokenHash = hashAuthToken(rawToken);
+  var expTs = 'X' + DOS.futureTimestamp(AUTH_TOKEN_TTL_MINS);
+  var payload = JSON.stringify({
+    username:  userRec.username,
+    userKey:   userRec.userKey,
+    created:   userRec.created || DOS.timestamp(),
+    expiresAt: Date.now() + (AUTH_TOKEN_TTL_SEC * 1000)
+  });
+
+  await ensureDirPath(authDrive, 't');
+  var saveRes = await DOS.fileSave(authDrive, '/', 't/' + tokenHash, payload, 'system', 'system', expTs);
+  if (!saveRes.success) return null;
+
+  setAuthCookieHeader(req, res, rawToken, AUTH_TOKEN_TTL_SEC);
+  return rawToken;
+}
+
+async function resolveAuthCookie(req, driveHint) {
+  var cookies = parseCookies(req);
+  var rawToken = cookies[SESSION_COOKIE];
+  if (!rawToken || !/^[a-f0-9]{32,128}$/i.test(rawToken)) return null;
+
+  var authDrive = getUserAuthDrive(driveHint);
+  if (!authDrive) return null;
+
+  var tokenHash = hashAuthToken(rawToken);
+  var tPath = 't/' + tokenHash;
+  var tLoad = await DOS.fileLoad(authDrive, '/', tPath, 'system');
+  if (!tLoad.success || !tLoad.content) return null;
+
+  var tRec = parsePlayerRecord(tLoad.content);
+  if (!tRec || !tRec.userKey || (tRec.expiresAt && Date.now() > tRec.expiresAt)) {
+    await DOS.fileDelete(authDrive, '/', tPath, 'system');
+    return null;
+  }
+
+  var uLoad = await DOS.fileLoad(authDrive, '/', getUserAuthPath(tRec.userKey), 'system');
+  if (!uLoad.success || !uLoad.content) {
+    await DOS.fileDelete(authDrive, '/', tPath, 'system');
+    return null;
+  }
+
+  var authRec = parsePlayerRecord(uLoad.content);
+  if (!authRec) return null;
+
+  var gSt = parsePlayerStatus(authRec.status);
+  if (gSt.expired) {
+    authRec.status = 'player';
+    await saveUserAuthRecord(authDrive, tRec.userKey, authRec, false);
+  } else if (gSt.type === 'ban') {
+    await DOS.fileDelete(authDrive, '/', tPath, 'system');
+    return { banned: true, userKey: tRec.userKey };
+  }
+
+  return {
+    tokenHash: tokenHash,
+    userKey:   tRec.userKey,
+    username:  String(authRec.username || tRec.username || tRec.userKey).trim(),
+    created:   authRec.created || tRec.created || '',
+    status:    authRec.status || 'player',
+    authRec:   authRec
+  };
+}
+
+async function revokeAuthCookie(req, res, driveHint) {
+  var cookies = parseCookies(req);
+  var rawToken = cookies[SESSION_COOKIE];
+  var authDrive = getUserAuthDrive(driveHint);
+  if (rawToken && /^[a-f0-9]{32,128}$/i.test(rawToken) && authDrive) {
+    await DOS.fileDelete(authDrive, '/', 't/' + hashAuthToken(rawToken), 'system');
+  }
+  setAuthCookieHeader(req, res, '', 0);
+}
 
 var encodeZ = UNIVAC.encodeZ;
 var decodeZ = UNIVAC.decodeZ;
 
 var QANDY_SYM          = "0123456789_,-+=;'()[]@%{}^";
 var QANDY_SYM_ESC      = QANDY_SYM.replace(/[\\\]^-]/g, '\\$&');
+var VALID_DROP_ITEM_RE = new RegExp('^[A-P][a-z' + QANDY_SYM_ESC + ']$');
 var VALID_ITEM_ID_RE   = new RegExp('^[A-Z][a-z' + QANDY_SYM_ESC + ']$');
 var VALID_TILE_ID_RE   = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$');
 var VALID_SECTOR_ID_RE = new RegExp('^[A-Z][A-Za-z' + QANDY_SYM_ESC + ']$');
@@ -230,6 +356,11 @@ setInterval(function () {
         playerIndex.delete(sess);
         removePlayerFromWorld(p, sess);
       }
+    }
+  }
+  for (var kEntry of kickedSessions.entries()) {
+    if (now - kEntry[1].at > 300000) {
+      kickedSessions.delete(kEntry[0]);
     }
   }
 }, 30000).unref();
@@ -643,11 +774,14 @@ function getUserAuthDrive(drive) {
     var qObj = DOS.getDrive(qandyDrive);
     if (qObj && !qObj.readOnly) return qandyDrive;
   }
-  // Fallback for local/offline RAM testing when qandy:/ is not mounted
   if (drive) {
     var dName = DOS.resolveDriveName(drive);
     var dObj = dName ? DOS.getDrive(dName) : null;
     if (dObj && !dObj.readOnly && dObj.type !== 'upstash') return dName;
+  }
+  var mounted = DOS.mounts();
+  for (var i = 0; i < mounted.length; i++) {
+    if (!mounted[i].readOnly && mounted[i].type !== 'upstash') return mounted[i].name;
   }
   return null;
 }
@@ -910,7 +1044,7 @@ async function getPlayerStorageTarget(drive) {
 var inFlightUsers = new Set();
 
 async function removePlayerFromWorld(player, session) {
-  if (!player || !player.drive) return '';
+  if (!player || !player.drive || player.drive === 'cpanel') return '';
 
   var appCfg = await getDriveAppConfig(player.drive);
   if (!appCfg.world) {
@@ -998,6 +1132,423 @@ function resolveRequestDrive(rawDrive) {
     }
   }
   return null;
+}
+
+function sanitizeBroadcastMsg(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/--/g, '-')
+    .replace(/\^S/g, '^s')
+    .trim()
+    .slice(0, sysopCardWidth || 160);
+}
+
+var chatFileSeq = 0;
+
+function nextWorldChatFilename(prefix) {
+  chatFileSeq = (chatFileSeq + 1) % 1296;
+  return prefix + Date.now().toString(36).padStart(9, '0') + chatFileSeq.toString(36).padStart(2, '0');
+}
+
+async function postServerChatBubble(drive, msg, session, owner) {
+  var clean = sanitizeBroadcastMsg(msg);
+  if (!clean) return false;
+  await ensureDirPath(drive, 'w');
+  var expTs = 'X' + DOS.futureTimestamp(1);
+  var fname = nextWorldChatFilename('Vs');
+  var res = await DOS.fileSave(drive, '/', 'w/' + fname, 'S: ' + clean, session || 'system', owner || 'system', expTs);
+  return !!res.success;
+}
+
+async function clearServerChatBubbles(drive, session) {
+  var wList = await DOS.fileList(drive, 'w', 'Vs*', session || 'system');
+  if (wList.success && wList.listing) {
+    var files = wList.listing.trim().split(/\s+/);
+    for (var i = 0; i < files.length; i++) {
+      if (files[i] && files[i].indexOf('Vs') === 0) {
+        await DOS.fileDelete(drive, '/', 'w/' + files[i], session || 'system');
+      }
+    }
+  }
+}
+
+
+// ── World Random Drop Engine & Scheduler (a/gfxRandomDrop) ───────────────────
+
+var MIN_RANDOM_DROP_MS         = 60000;        // 1 minute floor (matches drop TTL)
+var MAX_RANDOM_DROP_MS         = 86400000;     // 24 hours ceiling
+var DEFAULT_RANDOM_DROP_MIN_MS = 5 * 60000;    // 5 minutes
+var DEFAULT_RANDOM_DROP_MAX_MS = 15 * 60000;   // 15 minutes
+var IDLE_WORLD_RECHECK_MS      = 120000;       // 2 minutes when 0 players online
+
+var randomDropStates = new Map(); // driveName -> { timer, nextAt, lastDropAt, lastResult, rateLabel }
+
+function parseRandomDropLines(rawText) {
+  var entries = [];
+  var errors = [];
+  var lines = String(rawText == null ? '' : rawText).split(/\r?\n/);
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim();
+    if (!line || line.startsWith('//') || line.startsWith(';') || line.startsWith('#')) continue;
+
+    var m = line.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+    if (!m) continue;
+
+    var item = m[1];
+    if (!VALID_DROP_ITEM_RE.test(item)) {
+      errors.push('Line ' + (i + 1) + ': invalid item ID "' + item + '" (expected A-P + valid 2nd char)');
+      continue;
+    }
+
+    var msg = m[2] ? m[2].trim() : '';
+    if (msg.length >= 2 &&
+        ((msg[0] === '"' && msg[msg.length - 1] === '"') ||
+         (msg[0] === "'" && msg[msg.length - 1] === "'"))) {
+      msg = msg.slice(1, -1);
+    }
+
+    entries.push({
+      item: item,
+      message: msg ? sanitizeBroadcastMsg(msg) : ''
+    });
+  }
+  return { entries: entries, errors: errors };
+}
+
+function parseRandomDropRate(rawRate) {
+  var raw = String(rawRate == null ? '' : rawRate).trim();
+  if (!raw) {
+    return {
+      ok: true,
+      enabled: true,
+      minMs: DEFAULT_RANDOM_DROP_MIN_MS,
+      maxMs: DEFAULT_RANDOM_DROP_MAX_MS,
+      label: '5m-15m'
+    };
+  }
+
+  var lower = raw.toLowerCase();
+  if (lower === 'off' || lower === 'false' || lower === '0' || lower === 'none' || lower === 'disabled') {
+    return { ok: true, enabled: false, minMs: 0, maxMs: 0, label: 'off' };
+  }
+
+  function parseSingle(tok) {
+    var m = /^(\d+(?:\.\d+)?)\s*(s|m|h)?$/i.exec(String(tok || '').trim());
+    if (!m) return null;
+    var n = parseFloat(m[1]);
+    if (!(n > 0)) return null;
+    var unit = (m[2] || 'm').toLowerCase();
+    var mult = unit === 's' ? 1000 : (unit === 'h' ? 3600000 : 60000);
+    return Math.max(MIN_RANDOM_DROP_MS, Math.min(MAX_RANDOM_DROP_MS, Math.round(n * mult)));
+  }
+
+  var parts = raw.split(/\s*-\s*/);
+  if (parts.length > 2) {
+    return { ok: false, error: 'Invalid rate "' + raw + '". Use e.g. 5m-15m, 10m, 300s, or off.' };
+  }
+
+  var minMs = parseSingle(parts[0]);
+  var maxMs = parts.length === 2 ? parseSingle(parts[1]) : minMs;
+  if (minMs === null || maxMs === null) {
+    return { ok: false, error: 'Invalid rate "' + raw + '". Use e.g. 5m-15m, 10m, 300s, or off.' };
+  }
+  if (maxMs < minMs) {
+    var tmp = minMs; minMs = maxMs; maxMs = tmp;
+  }
+
+  return { ok: true, enabled: true, minMs: minMs, maxMs: maxMs, label: raw };
+}
+
+function countActivePlayersOnDrive(drive) {
+  var count = 0;
+  playerIndex.forEach(function (p) {
+    if (p && p.drive === drive && p.item && !p.item.startsWith('Za')) {
+      count++;
+    }
+  });
+  return count;
+}
+
+async function executeWorldDrop(drive, dropItem, rawDropMsg, session, owner) {
+  drive = DOS.resolveDriveName(drive) || drive;
+  var driveObj = DOS.getDrive(drive);
+  if (!driveObj) return { ok: false, error: 'Drive "' + drive + '" is not mounted.' };
+  if (driveObj.readOnly) return { ok: false, error: 'Drive ' + drive + ':/ is read-only.' };
+
+  if (!VALID_DROP_ITEM_RE.test(dropItem)) {
+    return { ok: false, error: 'Invalid droppable item ID "' + dropItem + '" (expected A-P + valid 2nd char).' };
+  }
+
+  var rawMsg = rawDropMsg ? String(rawDropMsg).trim() : '';
+  if (rawMsg.length >= 2 &&
+      ((rawMsg[0] === '"' && rawMsg[rawMsg.length - 1] === '"') ||
+       (rawMsg[0] === "'" && rawMsg[rawMsg.length - 1] === "'"))) {
+    rawMsg = rawMsg.slice(1, -1);
+  }
+  var cleanDropMsg = rawMsg ? sanitizeBroadcastMsg(rawMsg) : '';
+
+  if (!(await DOS.dirExists(drive, 'w'))) {
+    return { ok: false, error: 'World directory w/ does not exist.' };
+  }
+
+  var gfxZBase = await getDriveZBase(drive);
+  var gridWide = 8;
+  var gridTall = 12;
+  var gwRes = await DOS.fileLoad(drive, '/', 'a/gfxGridWide', 'system');
+  if (!gwRes.success) gwRes = await DOS.fileLoad(drive, '/', 'a/mapx', 'system');
+  if (gwRes.success && gwRes.content) {
+    var gw = parseInt(gwRes.content.trim(), 10);
+    if (!isNaN(gw) && gw > 0) gridWide = gw;
+  }
+  var gtRes = await DOS.fileLoad(drive, '/', 'a/gfxGridTall', 'system');
+  if (!gtRes.success) gtRes = await DOS.fileLoad(drive, '/', 'a/mapy', 'system');
+  if (gtRes.success && gtRes.content) {
+    var gt = parseInt(gtRes.content.trim(), 10);
+    if (!isNaN(gt) && gt > 0) gridTall = gt;
+  }
+  var maxTiles = gridWide * gridTall;
+
+  var boundLoad = await DOS.fileLoad(drive, '/', 'a/gfxLowerBound', 'system');
+  var boundStr = (boundLoad.success && boundLoad.content) ? boundLoad.content.trim() : '';
+  var hasBound = /^[A-Z][a-z]$/.test(boundStr);
+  var maxBoundY = hasBound ? boundStr.charCodeAt(0) : 90;
+  var maxBoundX = hasBound ? boundStr.charCodeAt(1) : 122;
+
+  var wDir = await DOS.getDirEntries(drive, 'w', { includeSizes: false });
+  var eligibleSectors = [];
+
+  for (var si = 0; si < wDir.subdirs.length; si++) {
+    var sec = wDir.subdirs[si];
+    if (!/^[A-Z][a-z]$/.test(sec)) continue;
+    if (sec.charCodeAt(0) > maxBoundY || sec.charCodeAt(1) > maxBoundX) continue;
+
+    var secMap = await DOS.fileLoad(drive, '/', 'w/' + sec + '/m', 'system');
+    if (!secMap.success || !secMap.content) continue;
+    var tilesStr = String(secMap.content).replace(/\s+/g, '');
+
+    var secEntries = await DOS.getDirEntries(drive, 'w/' + sec, { includeSizes: false });
+    var blockedZs = new Set();
+    var occupiedSlots = new Set();
+
+    for (var fi = 0; fi < secEntries.files.length; fi++) {
+      var fBase = DOS.rawBaseName(secEntries.files[fi].name);
+      if (!fBase) continue;
+      occupiedSlots.add(fBase);
+      var lead = fBase.charAt(0);
+      if (fBase.length === 6 && lead !== 'V' && lead !== 'X') {
+        blockedZs.add(decodeZ(fBase.substring(2, 4), gfxZBase));
+      }
+    }
+
+    var validZs = [];
+    for (var z = 0; z < maxTiles; z++) {
+      var x = z % gridWide;
+      var y = Math.floor(z / gridWide);
+      if (x === 0 || x === gridWide - 1 || y === 0 || y === gridTall - 1) continue;
+      if (blockedZs.has(z)) continue;
+
+      var tileCode = tilesStr.substring(z * 2, z * 2 + 2);
+      if (!tileCode || tileCode.length < 2) continue;
+      var t0 = tileCode.charAt(0);
+      if ((t0 >= 'A' && t0 <= 'K') || t0 === 'M' || (t0 >= 'R' && t0 <= 'T')) {
+        validZs.push(z);
+      }
+    }
+
+    if (validZs.length > 0) {
+      eligibleSectors.push({ sector: sec, validZs: validZs, occupiedSlots: occupiedSlots });
+    }
+  }
+
+  if (eligibleSectors.length === 0) {
+    return { ok: false, error: 'No eligible ground sectors (Aa-Zz) with open walkable tiles found.' };
+  }
+
+  var onlineCount = countActivePlayersOnDrive(drive);
+  var S = eligibleSectors.length;
+  var P = Math.max(1, onlineCount);
+  var minCoverage = Math.max(1, Math.ceil(S * 0.25));
+  var dropCount = Math.min(S * 2, Math.max(minCoverage, P * 2));
+
+  var pool = eligibleSectors.slice();
+  for (var i = pool.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  var SUFFIXES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  var expTs = 'X' + DOS.futureTimestamp(1);
+  var droppedCount = 0;
+  var touchedSectors = new Set();
+  var sess = session || 'system';
+  var own  = owner || 'system';
+
+  for (var d = 0; d < dropCount; d++) {
+    var secObj = (d < pool.length)
+      ? pool[d]
+      : eligibleSectors[Math.floor(Math.random() * eligibleSectors.length)];
+
+    var chosenZ = secObj.validZs[Math.floor(Math.random() * secObj.validZs.length)];
+    var chosenZStr = encodeZ(chosenZ, gfxZBase);
+    var baseName = dropItem + chosenZStr;
+    var finalName = null;
+
+    if (!secObj.occupiedSlots.has(baseName)) {
+      finalName = baseName;
+    } else {
+      for (var si2 = 0; si2 < SUFFIXES.length; si2++) {
+        var cand = baseName + SUFFIXES.charAt(si2);
+        if (!secObj.occupiedSlots.has(cand)) {
+          finalName = cand;
+          break;
+        }
+      }
+    }
+    if (!finalName) continue;
+
+    var saveRes = await DOS.fileSave(drive, '/', 'w/' + secObj.sector + '/' + finalName, '', sess, own, expTs);
+    if (saveRes.success) {
+      secObj.occupiedSlots.add(finalName);
+      touchedSectors.add(secObj.sector);
+      droppedCount++;
+    }
+  }
+
+  if (droppedCount === 0) {
+    return { ok: false, error: 'Failed to place any random drops.' };
+  }
+
+   var st = randomDropStates.get(drive);
+   if (st) {
+     st.lastDropAt = Date.now();
+     st.lastResult = 'Dropped ' + droppedCount + 'x ' + dropItem + ' across ' + touchedSectors.size + ' sector(s)';
+   }
+
+  if (cleanDropMsg) {
+    await ensureDirPath(drive, 'a');
+    await DOS.fileSave(drive, '/', 'a/gfxServerMsg', cleanDropMsg, sess, own, expTs);
+    await postServerChatBubble(drive, cleanDropMsg, sess, own);
+  }
+
+  return {
+    ok: true,
+    item: dropItem,
+    count: droppedCount,
+    sectors: touchedSectors.size,
+    message: cleanDropMsg,
+    onlineCount: onlineCount
+  };
+}
+
+function getRandomDropStatus(driveName) {
+  var resolved = DOS.resolveDriveName(driveName);
+  var st = resolved ? randomDropStates.get(resolved) : null;
+  if (!st) {
+    return { active: false, nextAt: null, lastDropAt: null, lastResult: '', rateLabel: '5m-15m', entryCount: 0 };
+  }
+  return {
+    active:     !!st.timer,
+    nextAt:     st.nextAt || null,
+    lastDropAt: st.lastDropAt || null,
+    lastResult: st.lastResult || '',
+    rateLabel:  st.rateLabel || '5m-15m',
+    entryCount: st.entryCount || 0
+  };
+}
+
+async function rescheduleRandomDrop(driveName, opts) {
+  opts = opts || {};
+  var resolved = DOS.resolveDriveName(driveName);
+  if (!resolved) return;
+
+  var st = randomDropStates.get(resolved) || {
+    timer: null, nextAt: null, lastDropAt: null, lastResult: '', rateLabel: '5m-15m', entryCount: 0, gen: 0
+  };
+  var gen = (st.gen || 0) + 1;
+  st.gen = gen;
+
+  if (st.timer) {
+    clearTimeout(st.timer);
+    st.timer = null;
+  }
+  st.nextAt = null;
+  randomDropStates.set(resolved, st);
+
+  var driveObj = DOS.getDrive(resolved);
+  if (!driveObj || driveObj.readOnly || driveObj.type === 'upstash') return;
+
+  var appCfg = await getDriveAppConfig(resolved);
+  if (!appCfg.world || !(await DOS.dirExists(resolved, 'w'))) return;
+
+  var dropLoad = await DOS.fileLoad(resolved, '/', 'a/gfxRandomDrop', 'system');
+  var parsed = parseRandomDropLines(dropLoad.success ? dropLoad.content : '');
+  st.entryCount = parsed.entries.length;
+
+  var rateLoad = await DOS.fileLoad(resolved, '/', 'a/gfxRandomDropRate', 'system');
+  var rate = parseRandomDropRate(rateLoad.success ? rateLoad.content : '');
+  st.rateLabel = rate.ok ? rate.label : 'invalid';
+
+  if (!rate.ok || !rate.enabled || parsed.entries.length === 0) {
+    return;
+  }
+
+  var delayMs = rate.minMs + Math.floor(Math.random() * (rate.maxMs - rate.minMs + 1));
+  if (opts.idleRetry) {
+    delayMs = Math.min(delayMs, IDLE_WORLD_RECHECK_MS);
+  }
+
+  if (st.gen !== gen) return;
+
+  st.nextAt = Date.now() + delayMs;
+  st.timer = setTimeout(async function () {
+    st.timer = null;
+    st.nextAt = null;
+    var idleRetry = false;
+    try {
+      var curDrop = await DOS.fileLoad(resolved, '/', 'a/gfxRandomDrop', 'system');
+      var curParsed = parseRandomDropLines(curDrop.success ? curDrop.content : '');
+      var curRateLoad = await DOS.fileLoad(resolved, '/', 'a/gfxRandomDropRate', 'system');
+      var curRate = parseRandomDropRate(curRateLoad.success ? curRateLoad.content : '');
+
+      if (curRate.ok && curRate.enabled && curParsed.entries.length > 0) {
+        if (countActivePlayersOnDrive(resolved) > 0) {
+          var pick = curParsed.entries[Math.floor(Math.random() * curParsed.entries.length)];
+          var dRes = await executeWorldDrop(resolved, pick.item, pick.message, 'system', 'system');
+          st.lastDropAt = Date.now();
+          st.lastResult = dRes.ok
+            ? ('Dropped ' + dRes.count + 'x ' + dRes.item + ' across ' + dRes.sectors + ' sector(s)')
+            : ('Error: ' + dRes.error);
+        } else {
+          idleRetry = true;
+        }
+      }
+    } catch (e) {
+      st.lastResult = 'Error: ' + (e && e.message ? e.message : String(e));
+    }
+    await rescheduleRandomDrop(resolved, { idleRetry: idleRetry });
+  }, delayMs);
+
+  if (st.timer.unref) st.timer.unref();
+}
+
+async function initRandomDropSchedulers() {
+  var mounted = DOS.mounts();
+  for (var i = 0; i < mounted.length; i++) {
+    await rescheduleRandomDrop(mounted[i].name);
+  }
+}
+
+function stopAllRandomDropSchedulers() {
+  randomDropStates.forEach(function (st) {
+    if (st.timer) {
+      clearTimeout(st.timer);
+      st.timer = null;
+    }
+    st.nextAt = null;
+  });
 }
 
 // ── Plugboard Command Processor ───────────────────────────────────────────────
@@ -1137,6 +1688,166 @@ async function plugboard(req, stacker, plugs, drive, session) {
   }
 
   var refresh = true;
+
+  async function loginWorldPlayer(exactName, authRec, authDrive, target) {
+    let userKey   = exactName.toLowerCase();
+    let pSavePath = target.dir + '/' + userKey;
+    let serverUrl = getRequestServerUrl();
+
+    // Global account ban check (/u/ status)
+    let globalStInfo = parsePlayerStatus(authRec.status);
+    if (globalStInfo.expired) {
+      authRec.status = 'player';
+      await saveUserAuthRecord(authDrive, userKey, authRec, false);
+    } else if (globalStInfo.type === 'ban') {
+      return { ok: false, output: "S^LE22^S" };
+    }
+
+    let gfxZBase = await getDriveZBase(drive);
+    let sp = appCfg.world ? await getSpawnDefaults(drive, gfxZBase) : { sector: '', zStr: '' };
+    let pLoad = await DOS.fileLoad(target.drive, '/', pSavePath, 'system');
+    if (!pLoad.success && pLoad.error && pLoad.error !== 'file not found') {
+      return { ok: false, output: "S^LE14^S" };
+    }
+
+    let pRec = pLoad.success ? parsePlayerRecord(pLoad.content) : null;
+    let playerNeedsSave = false;
+    if (!pRec && !appCfg.lazyProfile) {
+      pRec = extractPlayerFields(null, sp);
+      playerNeedsSave = true;
+    }
+
+    if (pRec) {
+      let gameStInfo = parsePlayerStatus(pRec.status);
+      if (gameStInfo.expired) {
+        pRec.status = 'player';
+        playerNeedsSave = true;
+      } else if (gameStInfo.type === 'ban') {
+        return { ok: false, output: "S^LE22^S" };
+      }
+
+      if (appCfg.world && pRec.server && pRec.server !== serverUrl) {
+        if (playerNeedsSave) {
+          await ensureDirPath(target.drive, target.dir);
+          await DOS.fileSave(target.drive, '/', pSavePath, serializePlayerRecord(pRec), 'system', 'system');
+        }
+        return { ok: false, output: "S^LE23^S" };
+      }
+    }
+
+    let alreadyActive = false;
+    for (let [otherSess, otherP] of playerIndex.entries()) {
+      if (otherSess !== session && otherP.drive === drive && otherP.userKey === userKey) {
+        if (Date.now() - (otherP.lastSeen || 0) < 10000) {
+          alreadyActive = true;
+          break;
+        } else {
+          playerIndex.delete(otherSess);
+          await removePlayerFromWorld(otherP, otherSess);
+        }
+      }
+    }
+    if (alreadyActive) {
+      return { ok: false, output: "S^LE20^S" };
+    }
+
+    if (player.fullPath || player.pubId) {
+      await removePlayerFromWorld(player, session);
+      player.fullPath = null;
+      player.userKey  = null;
+      player.username = null;
+    }
+
+    let nowTs = DOS.timestamp();
+    player.hasProfile = !!pRec;
+
+    if (appCfg.world) {
+      let pId      = (pRec && pRec.item) || DEFAULT_PLAYER_ITEM;
+      let pSector  = (pRec && pRec.sector) || sp.sector;
+      let pZStr    = (pRec && pRec.z) || sp.zStr;
+      let pAvatar  = (pRec && pRec.avatar) || '';
+      let pContent = (pRec && pRec.inventory !== undefined) ? pRec.inventory : DEFAULT_PLAYER_INV;
+      let newPubId = await UNIVAC.tickOdometer(drive);
+
+      let restoredPath = 'w/' + pSector + '/' + pId + pZStr + newPubId + pAvatar;
+      await DOS.fileSave(drive, '/', restoredPath, pContent, session, session);
+      await DOS.fileSave(drive, '/', 'p/' + newPubId, pSector + pZStr + pAvatar, session, session);
+
+      player.fullPath   = restoredPath;
+      player.map        = pSector;
+      player.z          = decodeZ(pZStr, gfxZBase);
+      player.item       = pId + newPubId;
+      player.avatar     = pAvatar;
+      player.pubId      = newPubId;
+      player.username   = exactName;
+      player.userKey    = userKey;
+      player.status     = (pRec && pRec.status) || 'player';
+      player.created    = authRec.created || nowTs;
+      player.lastLogin  = nowTs;
+      player.server     = serverUrl;
+      player.lastSeen   = Date.now();
+      player.lastActive = player.lastSeen;
+
+      initMoveBucket(player, player.lastSeen);
+      if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
+        await runfile('w/a', { suppressSectorHooks: true });
+      }
+      if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
+        await runfile('w/' + player.map + '/a');
+      }
+
+      if (!appCfg.lazyProfile || pRec) {
+        await saveUserSnapshot(player, session, {
+          status:    player.status,
+          lastLogin: player.lastLogin,
+          server:    serverUrl
+        });
+      }
+
+      let resOut = "S^LI" + exactName + "--^S";
+      await runtape("Vi");
+      return { ok: true, output: resOut };
+    } else {
+      let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let newPubId = player.pubId || '';
+      if (!newPubId) {
+        for (let i = 0; i < 4; i++) newPubId += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+
+      player.fullPath   = null;
+      player.map        = '';
+      player.z          = 0;
+      player.item       = 'Sa' + newPubId;
+      player.avatar     = (pRec && pRec.avatar) || '';
+      player.pubId      = newPubId;
+      player.username   = exactName;
+      player.userKey    = userKey;
+      player.status     = (pRec && pRec.status) || 'player';
+      player.created    = authRec.created || nowTs;
+      player.lastLogin  = (pRec && pRec.lastLogin) || nowTs;
+      player.server     = '';
+      player.lastSeen   = Date.now();
+      player.lastActive = player.lastSeen;
+
+      playerIndex.set(session, player);
+
+      if (!appCfg.lazyProfile) {
+        await saveUserSnapshot(player, session, {
+          status:    player.status,
+          lastLogin: nowTs,
+          server:    serverUrl
+        });
+      } else if (playerNeedsSave && pRec) {
+        await saveUserSnapshot(player, session, { status: player.status });
+      }
+
+      refresh = false;
+      skipPostTick = true;
+      await Forums.onPlayerLogin(player);
+      return { ok: true, output: "S^LI" + exactName + "--^S" };
+    }
+  }
+
   let column = 0;
 
   while (column < plugs.length) {
@@ -1145,7 +1856,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
     column += 2;
 
     switch (code) {
-      case 'Vb': {
+      case 'Vb':
+      case 'VG':
+      case 'VT': {
         if (tape) { await runtape(tape); tape = ""; }
         let endChat = plugs.indexOf('--', column);
         let chatRaw = endChat !== -1 ? plugs.slice(column, endChat) : plugs.slice(column);
@@ -1169,23 +1882,46 @@ async function plugboard(req, stacker, plugs, drive, session) {
           .replace(/[\x00-\x1f\x7f]/g, ' ')
           .replace(/~/g, '-')
           .replace(/--/g, '-')
+          .replace(/\^S/g, '^s')
           .trim()
           .slice(0, 80);
 
-        if (player.chatPath) {
-          await DOS.fileDelete(drive, '/', player.chatPath, session);
-          player.chatPath = null;
-          player.chatLoc = null;
-        }
+        let senderLabel = player.username || ('guest' + player.pubId);
+        let bExp = 'X' + DOS.futureTimestamp(1);
 
-        if (cleanText) {
-          let bZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
-          let bLoc  = player.map + bZStr;
-          let bPath = 'b/' + bLoc + player.pubId;
-          let bExp  = 'X' + DOS.futureTimestamp(1);
-          await DOS.fileSave(drive, '/', bPath, cleanText, session, session, bExp);
-          player.chatPath = bPath;
-          player.chatLoc  = bLoc;
+        if (code === 'Vb') {
+          if (player.chatPath) {
+            await DOS.fileDelete(drive, '/', player.chatPath, session);
+            player.chatPath = null;
+            player.chatLoc = null;
+          }
+          if (cleanText) {
+            await ensureDirPath(drive, 'w/' + player.map);
+            let bZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
+            let bLoc  = player.map + bZStr;
+            let bPath = 'w/' + player.map + '/Vb' + bZStr + player.pubId;
+            let line  = senderLabel + ': ' + cleanText;
+            let sv = await DOS.fileSave(drive, '/', bPath, line, session, session, bExp);
+            if (sv.success) {
+              player.chatPath = bPath;
+              player.chatLoc  = bLoc;
+            }
+          }
+        } else if (code === 'VG') {
+          if (cleanText) {
+            await ensureDirPath(drive, 'w');
+            let gPath = 'w/' + nextWorldChatFilename('Vg');
+            let line  = senderLabel + ' (global): ' + cleanText;
+            await DOS.fileSave(drive, '/', gPath, line, session, session, bExp);
+          }
+        } else if (code === 'VT') {
+          if (cleanText) {
+            let myTeam = player.item.substring(0, 2);
+            await ensureDirPath(drive, 'w');
+            let tPath = 'w/' + nextWorldChatFilename('Vt' + myTeam);
+            let line  = senderLabel + ' (team): ' + cleanText;
+            await DOS.fileSave(drive, '/', tPath, line, session, session, bExp);
+          }
         }
         break;
       }
@@ -1593,6 +2329,8 @@ async function plugboard(req, stacker, plugs, drive, session) {
         player.userKey    = null;
         player.lastSeen   = Date.now();
         player.lastActive = player.lastSeen;
+        delete player.lastLmsg;
+        delete player.lastChatSig;
         initMoveBucket(player, player.lastSeen);
 
         if (appCfg.world) {
@@ -1613,6 +2351,45 @@ async function plugboard(req, stacker, plugs, drive, session) {
           output += "S^LG" + guestName + "--^S";
           refresh = false;
           skipPostTick = true;
+        }
+        break;
+      }
+
+      case 'LK': {
+        if (tape) { await runtape(tape); tape = ""; }
+        let cookieUser = await resolveAuthCookie(req, drive);
+        if (!cookieUser) {
+          output += "S^LE09^S";
+          refresh = false; skipPostTick = true;
+          column = plugs.length;
+          break;
+        }
+        if (cookieUser.banned) {
+          await revokeAuthCookie(req, stacker, drive);
+          output += "S^LE22^S";
+          refresh = false; skipPostTick = true;
+          column = plugs.length;
+          break;
+        }
+        let authDrive = await getUserAuthDrive(drive);
+        let target    = await getPlayerStorageTarget(drive);
+        if (!authDrive || !target.ok) {
+          output += "S^LE14^S";
+          refresh = false; skipPostTick = true;
+          column = plugs.length;
+          break;
+        }
+        let lockKey = 'user:' + cookieUser.userKey;
+        inFlightUsers.add(lockKey);
+        try {
+          let resLogin = await loginWorldPlayer(cookieUser.username, cookieUser.authRec, authDrive, target);
+          output += resLogin.output;
+          if (!resLogin.ok) {
+            refresh = false; skipPostTick = true;
+            column = plugs.length;
+          }
+        } finally {
+          inFlightUsers.delete(lockKey);
         }
         break;
       }
@@ -1643,15 +2420,12 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let userKey   = uName.toLowerCase();
-        let lockKey   = 'user:' + userKey;
-        let authPath  = getUserAuthPath(userKey);
-        let pSavePath = target.dir + '/' + userKey;
-        let serverUrl = getRequestServerUrl();
+        let userKey  = uName.toLowerCase();
+        let lockKey  = 'user:' + userKey;
+        let authPath = getUserAuthPath(userKey);
 
         inFlightUsers.add(lockKey);
         try {
-          // 1. Load global user auth record from authDrive:/u/<userKey>
           let uLoad = await DOS.fileLoad(authDrive, '/', authPath, 'system');
           if (!uLoad.success) {
             output += (uLoad.error && uLoad.error !== 'file not found') ? "S^LE14^S" : "S^LE09^S";
@@ -1661,189 +2435,28 @@ async function plugboard(req, stacker, plugs, drive, session) {
           }
 
           let authRec = parsePlayerRecord(uLoad.content);
-          if (!authRec) {
+          if (!authRec || !verifyPassword(uPass, String(authRec.password || '').trim())) {
             output += "S^LE09^S";
             refresh = false; skipPostTick = true;
             column = plugs.length;
             break;
           }
 
-          let exactName  = String(authRec.username || uName).trim();
-          let storedHash = String(authRec.password || '').trim();
-
-          if (!verifyPassword(uPass, storedHash)) {
-            output += "S^LE09^S";
+          let exactName = String(authRec.username || uName).trim();
+          let resLogin = await loginWorldPlayer(exactName, authRec, authDrive, target);
+          output += resLogin.output;
+          if (!resLogin.ok) {
             refresh = false; skipPostTick = true;
             column = plugs.length;
-            break;
-          }
-
-          // Global account ban check (/u/ status)
-          let globalStInfo = parsePlayerStatus(authRec.status);
-          if (globalStInfo.expired) {
-            authRec.status = 'player';
-            await saveUserAuthRecord(authDrive, userKey, authRec, false);
-          } else if (globalStInfo.type === 'ban') {
-            output += "S^LE22^S";
-            refresh = false; skipPostTick = true;
-            column = plugs.length;
-            break;
-          }
-
-          // 2. Load player save record from target.drive:/<target.dir>/<userKey>
-          let gfxZBase = await getDriveZBase(drive);
-          let sp = appCfg.world ? await getSpawnDefaults(drive, gfxZBase) : { sector: '', zStr: '' };
-          let pLoad = await DOS.fileLoad(target.drive, '/', pSavePath, 'system');
-          if (!pLoad.success && pLoad.error && pLoad.error !== 'file not found') {
-            output += "S^LE14^S";
-            refresh = false; skipPostTick = true;
-            column = plugs.length;
-            break;
-          }
-
-          let pRec = pLoad.success ? parsePlayerRecord(pLoad.content) : null;
-          let playerNeedsSave = false;
-          if (!pRec && !appCfg.lazyProfile) {
-            pRec = extractPlayerFields(null, sp);
-            playerNeedsSave = true;
-          }
-
-          if (pRec) {
-            let gameStInfo = parsePlayerStatus(pRec.status);
-            if (gameStInfo.expired) {
-              pRec.status = 'player';
-              playerNeedsSave = true;
-            } else if (gameStInfo.type === 'ban') {
-              output += "S^LE22^S";
-              refresh = false; skipPostTick = true;
-              column = plugs.length;
-              break;
-            }
-
-            if (appCfg.world && pRec.server && pRec.server !== serverUrl) {
-              if (playerNeedsSave) {
-                await ensureDirPath(target.drive, target.dir);
-                await DOS.fileSave(target.drive, '/', pSavePath, serializePlayerRecord(pRec), 'system', 'system');
-              }
-              output += "S^LE23^S";
-              refresh = false; skipPostTick = true;
-              column = plugs.length;
-              break;
-            }
-          }
-
-          let alreadyActive = false;
-          for (let [otherSess, otherP] of playerIndex.entries()) {
-            if (otherSess !== session && otherP.drive === drive && otherP.userKey === userKey) {
-              if (Date.now() - (otherP.lastSeen || 0) < 10000) {
-                alreadyActive = true;
-                break;
-              } else {
-                playerIndex.delete(otherSess);
-                await removePlayerFromWorld(otherP, otherSess);
-              }
-            }
-          }
-          if (alreadyActive) {
-            output += "S^LE20^S";
-            refresh = false; skipPostTick = true;
-            column = plugs.length;
-            break;
-          }
-
-          if (player.fullPath || player.pubId) {
-            await removePlayerFromWorld(player, session);
-            player.fullPath = null;
-            player.userKey  = null;
-            player.username = null;
-          }
-
-          let nowTs = DOS.timestamp();
-          player.hasProfile = !!pRec;
-
-          if (appCfg.world) {
-            let pId      = (pRec && pRec.item) || DEFAULT_PLAYER_ITEM;
-            let pSector  = (pRec && pRec.sector) || sp.sector;
-            let pZStr    = (pRec && pRec.z) || sp.zStr;
-            let pAvatar  = (pRec && pRec.avatar) || '';
-            let pContent = (pRec && pRec.inventory !== undefined) ? pRec.inventory : DEFAULT_PLAYER_INV;
-            let newPubId = await UNIVAC.tickOdometer(drive);
-
-            let restoredPath = 'w/' + pSector + '/' + pId + pZStr + newPubId + pAvatar;
-            await DOS.fileSave(drive, '/', restoredPath, pContent, session, session);
-            await DOS.fileSave(drive, '/', 'p/' + newPubId, pSector + pZStr + pAvatar, session, session);
-
-            player.fullPath   = restoredPath;
-            player.map        = pSector;
-            player.z          = decodeZ(pZStr, gfxZBase);
-            player.item       = pId + newPubId;
-            player.avatar     = pAvatar;
-            player.pubId      = newPubId;
-            player.username   = exactName;
-            player.userKey    = userKey;
-            player.status     = (pRec && pRec.status) || 'player';
-            player.created    = authRec.created || nowTs;
-            player.lastLogin  = nowTs;
-            player.server     = serverUrl;
-            player.lastSeen   = Date.now();
-            player.lastActive = player.lastSeen;
-
-            initMoveBucket(player, player.lastSeen);
-            if ((await DOS.fileExists(drive, '/', 'w/a')).exists) {
-              await runfile('w/a', { suppressSectorHooks: true });
-            }
-            if (player.map && (await DOS.fileExists(drive, '/', 'w/' + player.map + '/a')).exists) {
-              await runfile('w/' + player.map + '/a');
-            }
-
-            if (!appCfg.lazyProfile || pRec) {
-              await saveUserSnapshot(player, session, {
-                status:    player.status,
-                lastLogin: player.lastLogin,
-                server:    serverUrl
-              });
-            }
-
-            output += "S^LI" + exactName + "--^S";
-            await runtape("Vi");
           } else {
-            let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-            let newPubId = player.pubId || '';
-            if (!newPubId) {
-              for (let i = 0; i < 4; i++) newPubId += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-
-            player.fullPath   = null;
-            player.map        = '';
-            player.z          = 0;
-            player.item       = 'Sa' + newPubId;
-            player.avatar     = (pRec && pRec.avatar) || '';
-            player.pubId      = newPubId;
-            player.username   = exactName;
-            player.userKey    = userKey;
-            player.status     = (pRec && pRec.status) || 'player';
-            player.created    = authRec.created || nowTs;
-            player.lastLogin  = (pRec && pRec.lastLogin) || nowTs;
-            player.server     = '';
-            player.lastSeen   = Date.now();
-            player.lastActive = player.lastSeen;
-
-            playerIndex.set(session, player);
-
-            if (!appCfg.lazyProfile) {
-              await saveUserSnapshot(player, session, {
-                status:    player.status,
-                lastLogin: nowTs,
-                server:    serverUrl
+            let existingCookie = await resolveAuthCookie(req, drive);
+            if (!existingCookie || existingCookie.userKey !== userKey) {
+              await issueAuthCookie(req, stacker, authDrive, {
+                username: exactName,
+                userKey:  userKey,
+                created:  authRec.created || DOS.timestamp()
               });
-            } else if (playerNeedsSave && pRec) {
-              await saveUserSnapshot(player, session, { status: player.status });
             }
-
-            output += "S^LI" + exactName + "--^S";
-            refresh = false;
-            skipPostTick = true;
-            await Forums.onPlayerLogin(player);
           }
         } finally {
           inFlightUsers.delete(lockKey);
@@ -2036,42 +2649,97 @@ async function plugboard(req, stacker, plugs, drive, session) {
   if (!appCfg.world) refresh = false;
 
   if (refresh) {
-    let list = await DOS.fileList(drive, 'w/' + player.map, null, session);
     let items = [];
-    if (list.success && list.listing) {
-      let files = list.listing.split(' ');
-      files.forEach(f => {
-        if (f.length > 1) {
-          items.push(f);
-        }
-      });
-    }
+    let chatMessages = [];
+    let chatSigParts = [];
 
-    let bList = await DOS.fileList(drive, 'b/', player.map + '*', session);
-    if (bList.success && bList.listing) {
-      let bFiles = bList.listing.trim().split(/\s+/);
-      for (let bi = 0; bi < bFiles.length; bi++) {
-        let bf = bFiles[bi];
-        if (bf.length !== 8) continue;
-        let bSec  = bf.substring(0, 2);
-        let bZStr = bf.substring(2, 4);
-        let bPub  = bf.substring(4, 8);
-        if (bSec !== player.map) continue;
+    let secDirEntries = await DOS.getDirEntries(drive, 'w/' + player.map, { includeSizes: false });
+    if (secDirEntries && Array.isArray(secDirEntries.files)) {
+      for (let fi = 0; fi < secDirEntries.files.length; fi++) {
+        let fEntry = secDirEntries.files[fi];
+        let fname = DOS.rawBaseName(fEntry.name);
+        if (!fname || fname.length <= 1) continue;
 
-        let pCheck = await DOS.fileLoad(drive, '/', 'p/' + bPub, 'system');
-        if (!pCheck.success || !pCheck.content || pCheck.content.substring(0, 4) !== (bSec + bZStr)) {
-          await DOS.fileDelete(drive, '/', 'b/' + bf, 'system');
+        if (fname.indexOf('Vb') === 0 && fname.length >= 8) {
+          let bZStr = fname.substring(2, 4);
+          let bPub  = fname.substring(4, 8);
+          let bZ    = decodeZ(bZStr, gfxZBase);
+
+          if (bPub === player.pubId && bZ !== (parseInt(player.z, 10) || 0)) {
+            await DOS.fileDelete(drive, '/', 'w/' + player.map + '/' + fname, session);
+            continue;
+          }
+
+          let bLoad = await DOS.fileLoad(drive, '/', 'w/' + player.map + '/' + fname, session);
+          if (bLoad.success && bLoad.content) {
+            let safeMsg = String(bLoad.content).replace(/[\r\n~]/g, ' ').trim();
+            if (safeMsg) {
+              let msgId = fname + '@' + (fEntry.timestamp || '') + '|' + safeMsg;
+              chatMessages.push({
+                id: msgId,
+                scope: 'sector',
+                z: bZ,
+                pubId: bPub,
+                text: safeMsg
+              });
+              chatSigParts.push(msgId);
+            }
+          }
           continue;
         }
 
-        let bLoad = await DOS.fileLoad(drive, '/', 'b/' + bf, session);
-        if (bLoad.success && bLoad.content) {
-          let safeMsg = String(bLoad.content).replace(/[\r\n~]/g, ' ').trim();
-          if (safeMsg) {
-            items.push('Vb' + bZStr + bPub + safeMsg);
-          }
+        items.push(fname);
+      }
+    }
+
+    let myTeam = (player.item && player.item.length >= 2) ? player.item.substring(0, 2) : 'Za';
+    let wDirEntries = await DOS.getDirEntries(drive, 'w', { includeSizes: false });
+    if (wDirEntries && Array.isArray(wDirEntries.files)) {
+      let worldChatFiles = [];
+      for (let wi = 0; wi < wDirEntries.files.length; wi++) {
+        let wf = DOS.rawBaseName(wDirEntries.files[wi].name);
+        if (!wf) continue;
+        if (wf.indexOf('Vg') === 0 || wf.indexOf('Vs') === 0 || (myTeam !== 'Za' && wf.indexOf('Vt' + myTeam) === 0)) {
+          worldChatFiles.push(wf);
         }
       }
+      worldChatFiles.sort();
+
+      for (let wci = 0; wci < worldChatFiles.length; wci++) {
+        let wf = worldChatFiles[wci];
+        let wLoad = await DOS.fileLoad(drive, '/', 'w/' + wf, session);
+        if (!wLoad.success || !wLoad.content) continue;
+        let safeMsg = String(wLoad.content).replace(/[\r\n~]/g, ' ').trim();
+        if (!safeMsg) continue;
+
+        let scope = wf.indexOf('Vs') === 0 ? 'server' : (wf.indexOf('Vt') === 0 ? 'team' : 'global');
+        chatMessages.push({
+          id: wf,
+          scope: scope,
+          z: -1,
+          pubId: '',
+          text: safeMsg
+        });
+        chatSigParts.push(wf + '|' + safeMsg);
+      }
+    }
+
+    let chatSig = chatSigParts.join('~');
+    if (player.lastChatSig !== chatSig) {
+      player.lastChatSig = chatSig;
+      let safeJson = JSON.stringify(chatMessages)
+        .replace(/--/g, '\\u002d\\u002d')
+        .replace(/\^S/g, '\\u005eS');
+      output += 'S^VC' + safeJson + '--^S';
+    }
+
+    let lmsgLoad = await DOS.fileLoad(drive, '/', 'a/gfxLoginMsg', 'system');
+    let currentLmsg = (lmsgLoad.success && lmsgLoad.content)
+      ? sanitizeBroadcastMsg(lmsgLoad.content)
+      : '';
+    if (player.lastLmsg !== currentLmsg) {
+      player.lastLmsg = currentLmsg;
+      output += 'S^LM' + currentLmsg + '--^S';
     }
 
     let numericZ = parseInt(player.z, 10) || 0;
@@ -2510,6 +3178,65 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       return sendDev(true, 'Reset to spawn ' + player.map + ' (Z:' + finalZ + '). Select a new avatar.', Object.assign({
         sector: player.map, z: finalZ, zStr: finalZStr, avatar: ''
       }, hookOutput ? { plugs: hookOutput } : {}));
+    }
+
+    case 'lmsg':
+    case 'smsg': {
+      var isServerMsg = (sub === 'smsg');
+      var msgPath = isServerMsg ? 'a/gfxServerMsg' : 'a/gfxLoginMsg';
+      var labelName = isServerMsg ? 'Server message' : 'Login message';
+
+      if (!argStr) {
+        var curLoad = await DOS.fileLoad(drive, '/', msgPath, 'system');
+        var curMsg = (curLoad.success && curLoad.content) ? sanitizeBroadcastMsg(curLoad.content) : '';
+        return sendDev(true, labelName + ': ' + (curMsg || '(none)'));
+      }
+
+      var rawMsg = argStr.trim();
+      var isClear = (rawMsg === '""' || rawMsg === "''" || rawMsg.toLowerCase() === 'null');
+      if (!isClear && rawMsg.length >= 2 &&
+          ((rawMsg[0] === '"' && rawMsg[rawMsg.length - 1] === '"') ||
+           (rawMsg[0] === "'" && rawMsg[rawMsg.length - 1] === "'"))) {
+        rawMsg = rawMsg.slice(1, -1);
+      }
+
+      var cleanMsg = isClear ? '' : sanitizeBroadcastMsg(rawMsg);
+
+      if (!cleanMsg) {
+        await DOS.fileDelete(drive, '/', msgPath, session);
+        return sendDev(true, labelName + ' cleared.');
+      }
+
+      await ensureDirPath(drive, 'a');
+      var msgTs = isServerMsg ? ('X' + DOS.futureTimestamp(1)) : null;
+      var msgSave = await DOS.fileSave(drive, '/', msgPath, cleanMsg, session, player.username, msgTs);
+      if (!msgSave.success) {
+        return sendDev(false, 'Error: [.4]' + msgSave.error + '[.]');
+      }
+
+      return sendDev(
+        true,
+        labelName + ' set' + (isServerMsg ? ' (1 minute): ' : ': ') + cleanMsg
+      );
+    }
+
+    case 'drop': {
+      var dropMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+      if (!dropMatch) {
+        return sendDev(false, 'Usage: gfx drop <2-char item> [server message]');
+      }
+
+      var dropRes = await executeWorldDrop(drive, dropMatch[1], dropMatch[2] || '', session, player.username);
+      if (!dropRes.ok) {
+        return sendDev(false, 'Error: [.4]' + dropRes.error + '[.]');
+      }
+
+      return sendDev(
+        true,
+        'Dropped ' + dropRes.count + 'x ' + dropRes.item + ' across ' + dropRes.sectors + ' sector(s) (1 minute).' +
+          (dropRes.message ? (' Server message: ' + dropRes.message) : ' (silent drop)'),
+        { item: dropRes.item, count: dropRes.count, sectors: dropRes.sectors }
+      );
     }
 
     case 'save': {
@@ -2983,13 +3710,16 @@ function isRuntimeWorldEntry(entryName, ts, options) {
   }
   if (isLivePlayerWorldFile(n)) return true;
 
+  if (/^w\/(S[a-d]|V[bgst].*)$/.test(n)) return true;
+
   var mSec = /^w\/[^/]+\/([^/]+)$/.exec(n);
   if (mSec) {
     var base = mSec[1];
-    if ((base.length === 4 || base.length === 6) && (base.charAt(0) === 'V' || base.charAt(0) === 'X')) {
+    if (base.indexOf('Vb') === 0 || ((base.length === 4 || base.length === 6) && (base.charAt(0) === 'V' || base.charAt(0) === 'X'))) {
       return true;
     }
   }
+
   if (/^w\/S[a-d]$/.test(n)) return true;
   return false;
 }
@@ -3373,6 +4103,8 @@ var upstashAdmin = {
     var loadRes = await loadGfxArchiveIntoRam(resolved, res.content, { preservePlayers: true });
     if (!loadRes.ok) return { ok: false, error: loadRes.error };
 
+    await rescheduleRandomDrop(resolved);
+
     return {
       ok: true,
       drive: resolved,
@@ -3426,6 +4158,7 @@ var server = http.createServer(function (req, res) {
 
   if (origin && originAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-Token');
@@ -3517,7 +4250,7 @@ var server = http.createServer(function (req, res) {
 
       if (session && playerIndex.has(session)) {
         var cachedProfile = playerIndex.get(session);
-        if (cachedProfile && cachedProfile.drive) {
+        if (cachedProfile && cachedProfile.drive && cachedProfile.drive !== 'cpanel') {
           drive = cachedProfile.drive;
         }
       }
@@ -3537,6 +4270,16 @@ var server = http.createServer(function (req, res) {
       if (isForumReq) {
         return await enqueueSession(session, function () {
           return Forums.handleRequest(req, res, command.slice(6), session);
+        });
+      }
+
+      var isAuthReq = (typeof command === 'string' &&
+        (command.indexOf('AUTH:') === 0 || command.indexOf('CPANEL:') === 0));
+
+      if (isAuthReq) {
+        var authPayload = command.indexOf('AUTH:') === 0 ? command.slice(5) : command.slice(7);
+        return await enqueueSession(session, function () {
+          return CPanel.handleRequest(req, res, authPayload, session);
         });
       }
 
@@ -3666,6 +4409,7 @@ var commandExecutor = Command.createExecutor({
   upstash: upstashAdmin,
   getPlayers: function () { return playerIndex; },
   shutdown: async function () {
+    stopAllRandomDropSchedulers();
     setTimeout(function () {
       process.stdout.write('Forcing shutdown...\n');
       process.exit(0);
@@ -3727,6 +4471,7 @@ async function _proceedWithStartup() {
 (async function _initializeServer() {
   await _proceedWithStartup();
   await initUpstashGfxDrives();
+  await initRandomDropSchedulers();
   await Forums.init({
     dos: DOS,
     getPlayers: () => playerIndex,
@@ -3734,7 +4479,51 @@ async function _proceedWithStartup() {
     removeFromWorld: removePlayerFromWorld,
     parseStatus: parsePlayerStatus,
     parseDuration: parseDurationToStatus,
-    getUserAuthDrive: typeof getUserAuthDrive === 'function' ? getUserAuthDrive : (() => DOS.resolveDriveName('qandy'))
+    getUserAuthDrive: typeof getUserAuthDrive === 'function' ? getUserAuthDrive : (() => DOS.resolveDriveName('qandy')),
+    resolveAuthCookie: resolveAuthCookie,
+    revokeAuthCookie:  revokeAuthCookie
+  });
+
+  CPanel.init({
+    dos: DOS,
+    forums: Forums,
+    krystals: Krystals,
+    upstashAdmin: upstashAdmin,
+    isDevTeamMember: isDevTeamMember,
+    executeWorldDrop: executeWorldDrop,
+    postServerChatBubble: postServerChatBubble,
+    clearServerChatBubbles: clearServerChatBubbles,
+    getRandomDropStatus: getRandomDropStatus,
+    rescheduleRandomDrop: rescheduleRandomDrop,
+    parseRandomDropLines: parseRandomDropLines,
+    parseRandomDropRate: parseRandomDropRate,
+    validDropItemRe: VALID_DROP_ITEM_RE,
+    validSectorIdRe: VALID_SECTOR_ID_RE,
+    sanitizeBroadcastMsg: sanitizeBroadcastMsg,
+    ensureDirPath: ensureDirPath,
+    getDriveZBase: getDriveZBase,
+    encodeZ: encodeZ,
+    decodeZ: decodeZ,
+    serverId: SERVER_ID,
+    port: PORT,
+    getPlayers: function () { return playerIndex; },
+    getKicked: function () { return kickedSessions; },
+    removeFromWorld: removePlayerFromWorld,
+    getUserAuthDrive: getUserAuthDrive,
+    getUserAuthPath: getUserAuthPath,
+    validateCredentials: validateCredentials,
+    hashPassword: hashPassword,
+    verifyPassword: verifyPassword,
+    parsePlayerRecord: parsePlayerRecord,
+    serializePlayerRecord: serializePlayerRecord,
+    saveUserAuthRecord: saveUserAuthRecord,
+    parsePlayerStatus: parsePlayerStatus,
+    inFlightUsers: inFlightUsers,
+    getDriveAppConfig: getDriveAppConfig,
+    saveUserSnapshot: saveUserSnapshot,
+    issueAuthCookie:   issueAuthCookie,
+    resolveAuthCookie: resolveAuthCookie,
+    revokeAuthCookie:  revokeAuthCookie
   });
 
   server.listen(PORT, '0.0.0.0', function () {
@@ -3751,6 +4540,7 @@ async function _proceedWithStartup() {
 })();
 
 async function shutdownWithFlush() {
+  stopAllRandomDropSchedulers();
   try {
     await flushAllPlayersToUpstash();
   } finally {

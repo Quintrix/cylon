@@ -10,6 +10,7 @@
 //
 
 const Upstash = require('./qandyland-upstash.js');
+const crypto = require('crypto');
 
 const FORUMS_DIR      = 'f/forums';
 const PROFILES_DIR    = 'p/forums';
@@ -35,6 +36,8 @@ let kickPlayerHook   = null;
 let parseStatusFn    = null;
 let parseDurationFn  = null;
 let getUserAuthDrive = null;
+let resolveAuthCookieFn = null;
+let revokeAuthCookieFn  = null;
 
 const boardQueues = new Map();
 
@@ -279,6 +282,8 @@ async function init(deps) {
   parseStatusFn    = deps.parseStatus      || defaultParseStatus;
   parseDurationFn  = deps.parseDuration    || defaultParseDuration;
   getUserAuthDrive = deps.getUserAuthDrive || (() => getPersistDrive());
+  resolveAuthCookieFn = deps.resolveAuthCookie || null;
+  revokeAuthCookieFn  = deps.revokeAuthCookie  || null;
 
   const fDrive = getForumsDrive();
   if (!fDrive) return;
@@ -380,6 +385,52 @@ async function saveProfile(userKey, rec) {
   const key = String(userKey || '').trim().toLowerCase();
   const payload = JSON.stringify(rec, null, 2);
   await syncSave(PROFILES_DIR + '/' + key, payload, key);
+}
+
+async function getTosText() {
+  const qDrive = getPersistDrive();
+  if (qDrive) {
+    const qRes = await DOS.fileLoad(qDrive, '/', TOS_FILE, 'system');
+    if (qRes.success && qRes.content != null) {
+      return { tos: String(qRes.content), missing: false };
+    }
+  }
+  const fDrive = getForumsDrive();
+  if (fDrive) {
+    const tRes = await DOS.fileLoad(fDrive, '/', TOS_FILE, 'system');
+    if (tRes.success && tRes.content != null) {
+      return { tos: String(tRes.content), missing: false };
+    }
+  }
+  return { tos: 'I agree to the Terms of Service.', missing: true };
+}
+
+async function getPublicPost(code, msgnum, idx) {
+  const fDrive = getForumsDrive();
+  if (!fDrive) return null;
+  const boards = await loadBoards();
+  const board = boards.find(b => b.code === code);
+  if (!board || board.membersonly || board.minrank !== 0) return null;
+
+  const threads = await loadBoardThreads(code);
+  const thread = threads.find(t => t.msgnum === msgnum);
+  if (!thread) return null;
+
+  const pRes = await DOS.fileLoad(fDrive, '/', `${FORUMS_DIR}/${code}/msg-${msgnum}-${idx}.txt`, 'system');
+  if (!pRes.success) return null;
+
+  const lines = String(pRes.content || '').split(/\r?\n/);
+  return {
+    code,
+    boardName: board.name,
+    msgnum,
+    idx,
+    topic:  thread.topic,
+    title:  lines[0] || thread.topic,
+    author: lines[1] || 'Unknown',
+    date:   lines[2] || '',
+    body:   lines.slice(3).join('\n')
+  };
 }
 
 async function onPlayerLogin(player) {
@@ -527,13 +578,55 @@ function canPostBoard(board, viewer, isNewTopic) {
   return { ok: true };
 }
 
-async function resolveViewer(session) {
-  if (!session) return null;
+async function resolveViewer(req, session) {
   const players = getPlayerIndex();
-  const p = players.get(session);
-  if (!p || !p.userKey) return null;
-  p.lastSeen   = Date.now();
-  p.lastActive = p.lastSeen;
+  const cookieUser = resolveAuthCookieFn ? await resolveAuthCookieFn(req, 'forums') : null;
+
+  if (cookieUser && cookieUser.banned) {
+    if (session) players.delete(session);
+    if (revokeAuthCookieFn) await revokeAuthCookieFn(req, null, 'forums');
+    return { banned: true, kicked: true };
+  }
+
+  if (!cookieUser) {
+    if (session && players.has(session)) {
+      const old = players.get(session);
+      if (old && old.drive === 'forums') players.delete(session);
+    }
+    return null;
+  }
+
+  let activeSession = session;
+  let p = activeSession ? players.get(activeSession) : null;
+
+  if (!p || p.drive !== 'forums' || p.userKey !== cookieUser.userKey) {
+    activeSession = crypto.randomBytes(12).toString('hex');
+    const nowMs = Date.now();
+    const nowTs = DOS.timestamp();
+    p = {
+      drive:      'forums',
+      fullPath:   null,
+      map:        '',
+      z:          0,
+      item:       'Sa',
+      avatar:     '',
+      pubId:      '',
+      username:   cookieUser.username,
+      userKey:    cookieUser.userKey,
+      status:     cookieUser.status || 'player',
+      created:    cookieUser.created || nowTs,
+      lastLogin:  nowTs,
+      tickMs:     0,
+      idleOffMs:  86400000,
+      lastSeen:   nowMs,
+      lastActive: nowMs
+    };
+    players.set(activeSession, p);
+    await onPlayerLogin(p);
+  } else {
+    p.lastSeen   = Date.now();
+    p.lastActive = p.lastSeen;
+  }
 
   let prof = await loadProfile(p.userKey);
   if (!prof) {
@@ -560,14 +653,14 @@ async function resolveViewer(session) {
   }
 
   if (stInfo.type === 'ban') {
-    players.delete(session);
-    getKickedMap().set(session, { msg: 'S^LO--LE22^S', at: Date.now() });
-    if (kickPlayerHook) await kickPlayerHook(p, session);
+    players.delete(activeSession);
+    getKickedMap().set(activeSession, { msg: 'S^LO--LE22^S', at: Date.now() });
+    if (kickPlayerHook) await kickPlayerHook(p, activeSession);
     return { banned: true, kicked: true };
   }
 
   return {
-    session,
+    session:       activeSession,
     userKey:       p.userKey,
     username:      prof.username || p.username || p.userKey,
     rank:          normalizeRank(prof.rank),
@@ -614,7 +707,7 @@ async function handleRequest(req, res, rawPayload, session) {
   }
 
   const action = String(body.action || '').toLowerCase();
-  const viewer = await resolveViewer(session);
+  const viewer = await resolveViewer(req, session);
   if (viewer && viewer.kicked) {
     return send(false, { error: 'Your account is banned.', kicked: true });
   }
@@ -634,15 +727,19 @@ async function handleRequest(req, res, rawPayload, session) {
             lastpost: lib.lastpost || ''
           }));
         }
+
         return send(true, {
+          session: viewer ? viewer.session : null,
           user: viewer ? {
-            username: viewer.username,
-            rank:     viewer.rank,
-            muted:    viewer.muted,
-            isStaff:  isStaffRank(viewer.rank),
-            isAdmin:  viewer.rank === 'Admin',
-            avatar:   viewer.avatar || '',
-            avatarBg: viewer.avatarBg || ''
+            username:  viewer.username,
+            rank:      viewer.rank,
+            isStaff:   isStaffRank(viewer.rank),
+            isAdmin:   viewer.rank === 'Admin',
+            muted:     viewer.muted,
+            status:    viewer.status,
+            avatar:    viewer.avatar,
+            avatarBg:  viewer.avatarBg,
+            signature: viewer.signature
           } : null,
           categories: cats,
           boards: visibleBoards
@@ -738,15 +835,8 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'tos': {
-        const fDrive = getForumsDrive();
-        const tRes = await DOS.fileLoad(fDrive, '/', TOS_FILE, 'system');
-        if (!tRes.success || tRes.content == null) {
-          return send(true, {
-            tos: 'I agree to the Terms of Service.',
-            missing: true
-          });
-        }
-        return send(true, { tos: String(tRes.content) });
+        const tRes = await getTosText();
+        return send(true, { tos: tRes.tos, missing: !!tRes.missing });
       }
 
       case 'saveavatar': {
@@ -1371,5 +1461,9 @@ async function handleRequest(req, res, rawPayload, session) {
 module.exports = {
   init,
   handleRequest,
-  onPlayerLogin
+  onPlayerLogin,
+  loadProfile,
+  saveProfile,
+  getTosText,
+  getPublicPost
 };

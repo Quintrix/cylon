@@ -126,7 +126,17 @@ window.gfxItemID = function(i) {
         "Mk": "Wizard Hat",
         "Ml": "Lava Helm",
         
-
+        "Oa": "Gauntlets",
+        "Ob": "Bronze Shield",
+        "Oc": "Gauntlets",
+        "Od": "Emerald Ring",
+        "Oe": "Iron Shield",
+        "Of": "Steel Shield",
+        "Og": "Ruby Ring",
+        "Oh": "Gauntlets",
+        "Of": "Lava Shield",
+        "Of": "Diamond Ring",
+        
         // Enemies
         "Pa": "Spider",
         "Pb": "Mosquito",

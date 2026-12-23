@@ -841,14 +841,29 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
           if (!switchopen && state.playerid && VU_RE.test(noun)) {
             if (_hasInventoryItem(state.content, noun)) {
-              var re = new RegExp(noun.charAt(0) + '.');
-              if (state.avatar.indexOf(noun) > -1) {
-                state.avatar = state.avatar.replace(noun, '');
-              } else if (re.test(state.avatar)) {
-                state.avatar = state.avatar.replace(re, noun);
-              } else {
-                state.avatar += noun;
+              var curAvatar = state.avatar || '';
+              var dashIdx = curAvatar.indexOf('-');
+              var baseAvatar = dashIdx === -1 ? curAvatar : curAvatar.slice(0, dashIdx);
+              var suffix = dashIdx === -1 ? '' : curAvatar.slice(dashIdx);
+              var headBody = baseAvatar.slice(0, 4);
+              var wornStr = baseAvatar.slice(4);
+              var parts = [];
+              for (var wi = 0; wi + 1 < wornStr.length; wi += 2) {
+                parts.push(wornStr.slice(wi, wi + 2));
               }
+
+              var c0 = noun.charAt(0);
+              if (parts.indexOf(noun) !== -1) {
+                parts = parts.filter(function (p) { return p !== noun; });
+              } else {
+                var sameSlot = (c0 === 'L' || c0 === 'M')
+                  ? function (p) { var ch = p.charAt(0); return ch === 'L' || ch === 'M'; }
+                  : function (p) { return p.charAt(0) === c0; };
+                parts = parts.filter(function (p) { return !sameSlot(p); });
+                parts.push(noun);
+              }
+
+              state.avatar = headBody + parts.join('') + suffix;
             }
           }
           break;

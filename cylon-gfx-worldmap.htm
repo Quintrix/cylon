@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/i/Vt.png">
+<title>Cylon GFX World Map</title>
+<script src="cylon-sdk.js"></script>
+<style>
+    :root {
+        --bg-color: #000;
+        --fg-color: #0f0;
+        --font-face: Courier, monospace;
+        --menu-bg: #ccc;
+        --menu-fg: #030;
+        --sel-bg: #00c;
+        --sel-fg: #ccc;
+    }
+
+    html, body {
+        margin: 0; padding: 0; width: 100%; height: 100%;
+        background: var(--bg-color); color: var(--fg-color);
+        font-family: var(--font-face); font-size: 15px; font-weight: bold;
+        box-sizing: border-box; overflow: hidden;
+        user-select: none; -webkit-user-select: none;
+    }
+    body { display: flex; flex-direction: column; }
+
+    button, select {
+        font: inherit; color: var(--menu-fg); background: var(--menu-bg);
+        border: 1px solid var(--menu-fg); border-radius: 4px;
+        padding: 5px 10px; cursor: pointer; touch-action: manipulation;
+    }
+    select { padding: 4px 8px; max-width: 200px; }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--fg-color); outline-offset: 1px; }
+    button.on { background: var(--sel-bg); color: var(--sel-fg); border-color: var(--sel-fg, var(--fg-color)); }
+
+    #tabs {
+        flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
+        gap: 6px; padding: 6px 8px;
+    }
+    #status { flex: 1 1 auto; text-align: right; font-size: 13px; opacity: .85; min-width: 120px; }
+    #dirnote { flex: 0 0 100%; font-size: 12px; opacity: .65; font-weight: normal; padding-top: 2px; }
+
+    #scroll {
+        flex: 1 1 auto; min-height: 0; overflow: auto;
+        display: flex; align-items: center; justify-content: center;
+        padding: 6px; box-sizing: border-box;
+    }
+    #scroll.zoomed {
+        align-items: flex-start;
+        justify-content: flex-start;
+    }
+
+    #map-canvas {
+        display: none;
+        background: #000;
+        border: 1px solid var(--sel-bg);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, .75);
+        image-rendering: -moz-crisp-edges;
+        image-rendering: -webkit-optimize-contrast;
+        image-rendering: crisp-edges;
+        image-rendering: pixelated;
+    }
+
+    #empty-msg {
+        display: none;
+        padding: 20px; text-align: center; opacity: .8; font-weight: normal;
+    }
+
+    #tip {
+        position: fixed; z-index: 2000; pointer-events: none; display: none;
+        padding: 3px 7px; border-radius: 4px; white-space: nowrap; font-size: 12px;
+        background: var(--menu-bg); color: var(--menu-fg); border: 1px solid var(--menu-fg);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .8);
+    }
+</style>
+</head>
+<body>
+
+<div id="tabs" role="tablist">
+    <select id="drive-sel" aria-label="GFX Drive"></select>
+    <button type="button" data-page="lower" role="tab">Aa &ndash; Zz</button>
+    <button type="button" data-page="sym" role="tab">A0 &ndash; Z^</button>
+    <button type="button" id="grid-btn" class="on">Grid</button>
+    <button type="button" id="items-btn" class="on">Items</button>
+    <button type="button" id="zoom-btn">Fit</button>
+    <button type="button" id="refresh-btn">Refresh</button>
+    <span id="status"></span>
+    <div id="dirnote"></div>
+</div>
+
+<div id="scroll">
+    <canvas id="map-canvas"></canvas>
+    <div id="empty-msg"></div>
+</div>
+
+<div id="tip"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    // ---- Code alphabets (must match cylon-gfx.js) --------------------------
+    const QANDY_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const QANDY_LOWER = "abcdefghijklmnopqrstuvwxyz";
+    const QANDY_SYM   = "0123456789_,-+=;'()[]@%{}^";
+
+    const PAGE_CHARS = { lower: QANDY_LOWER, sym: QANDY_SYM };
+    const VIEW_FILE = 'cylon:/a/worldmapView';
+    const ZOOM_MODES = ['fit', '1x', '2x'];
+
+    const state = {
+        drive: '',
+        page: 'lower',
+        grid: true,
+        items: true,
+        zoom: 'fit'
+    };
+
+    // Cached images: URL -> Promise<HTMLImageElement | null>
+    const imgCache = new Map();
+    const deadUrls = new Set();
+
+    let gen = 0;
+    let activeWorld = null; // Holds parsed drive config + loaded sectors for fast toggle/redraw
+
+    const $ = id => document.getElementById(id);
+    const driveSelEl = $('drive-sel');
+    const scrollEl = $('scroll');
+    const canvas = $('map-canvas');
+    const ctx = canvas.getContext('2d');
+    const emptyEl = $('empty-msg');
+    const tipEl = $('tip');
+    const statusEl = $('status');
+    const dirnoteEl = $('dirnote');
+
+    // ---- CylonDOS helpers ---------------------------------------------------
+    function getDOS() {
+        try { return window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS; }
+        catch (e) { return null; }
+    }
+
+    async function dosLoad(path) {
+        const dos = getDOS();
+        if (!dos) return null;
+        try {
+            const v = await dos.load(path);
+            return v == null ? null : String(v);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function dosSave(path, data) {
+        const dos = getDOS();
+        if (!dos) return;
+        try { await dos.save(path, data); } catch (e) {}
+    }
+
+    function baseName(entryName) {
+        return String(entryName || '')
+            .replace(/^<|>$/g, '')
+            .replace(/\/+$/, '')
+            .split('/')
+            .pop();
+    }
+
+    function decodeZ(zStr, base) {
+        if (base === 52) {
+            if (!zStr || zStr.length !== 2) return -1;
+            const first = QANDY_UPPER.indexOf(zStr.charAt(0));
+            if (first === -1) return -1;
+
+            const secondLower = QANDY_LOWER.indexOf(zStr.charAt(1));
+            if (secondLower !== -1) return (first * 26) + secondLower;
+
+            const secondSym = QANDY_SYM.indexOf(zStr.charAt(1));
+            if (secondSym !== -1) return 676 + (first * 26) + secondSym;
+            return -1;
+        }
+        const val = parseInt(zStr, base || 10);
+        return isNaN(val) ? -1 : val;
+    }
+
+    function parseLowerBound(raw) {
+        const s = String(raw || '').trim();
+        if (s.length === 2) {
+            const r = QANDY_UPPER.indexOf(s.charAt(0));
+            const c = QANDY_LOWER.indexOf(s.charAt(1));
+            if (r >= 0 && c >= 0) {
+                return { code: s, rows: r + 1, cols: c + 1 };
+            }
+        }
+        return { code: 'Hh', rows: 8, cols: 8 };
+    }
+
+    function resolveDir(val, defVal, origin) {
+        let d = String(val || '').trim() || defVal;
+        if (!d.endsWith('/')) d += '/';
+        if (origin && !/^https?:\/\//i.test(d) && !d.startsWith('data:')) {
+            d = origin + d.replace(/^\/+/, '');
+        }
+        return d;
+    }
+
+    async function getHostOrigin() {
+        let origin = (await dosLoad('cylon:/a/cylonHostOrigin') || '').trim();
+        if (!origin && window.parent && typeof window.parent.getHostBasePath === 'function') {
+            origin = window.parent.getHostBasePath();
+        }
+        if (origin && !origin.endsWith('/')) origin += '/';
+        return origin;
+    }
+
+    // ---- View persistence ---------------------------------------------------
+    async function loadView() {
+        const raw = await dosLoad(VIEW_FILE);
+        if (!raw) return;
+        const parts = raw.trim().split('|');
+        if (parts[0] === 'lower' || parts[0] === 'sym') state.page = parts[0];
+        if (parts[1] === '0' || parts[1] === '1') state.grid = (parts[1] === '1');
+        if (parts[2] === '0' || parts[2] === '1') state.items = (parts[2] === '1');
+        if (ZOOM_MODES.includes(parts[3])) state.zoom = parts[3];
+    }
+
+    function saveView() {
+        const val = [
+            state.page,
+            state.grid ? '1' : '0',
+            state.items ? '1' : '0',
+            state.zoom
+        ].join('|');
+        dosSave(VIEW_FILE, val);
+    }
+
+    // ---- Mounted .gfx drive discovery --------------------------------------
+    async function getMountedGfxDrives() {
+        const dos = getDOS();
+        if (!dos || typeof dos.mounts !== 'function') return [];
+
+        const mounts = await dos.mounts();
+        const result = [];
+
+        for (const m of mounts) {
+            if (!m || m.type === 'idb' || m.name === 'cylon') continue;
+            const nameLower = String(m.name || '').toLowerCase();
+            const srcLower = String(m.source || '').toLowerCase();
+            const looksGfx = srcLower.endsWith('.gfx') ||
+                             nameLower.endsWith('.gfx') ||
+                             nameLower === 'desktop' ||
+                             nameLower === 'queville' ||
+                             nameLower === 'capflag';
+
+            let hasWorldDir = false;
+            try { hasWorldDir = await dos.exists(m.name + ':/w'); } catch (e) {}
+
+            if (looksGfx || hasWorldDir) {
+                result.push(m);
+            }
+        }
+        return result;
+    }
+
+    async function refreshDriveList() {
+        const dos = getDOS();
+        const gfxMounts = await getMountedGfxDrives();
+
+        driveSelEl.innerHTML = '';
+        if (gfxMounts.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '(No .gfx drive)';
+            driveSelEl.appendChild(opt);
+            driveSelEl.disabled = true;
+            state.drive = '';
+            return [];
+        }
+
+        driveSelEl.disabled = false;
+        for (const m of gfxMounts) {
+            const opt = document.createElement('option');
+            opt.value = m.name;
+            opt.textContent = m.name + ':/ (' + m.type + ')';
+            driveSelEl.appendChild(opt);
+        }
+
+        const names = gfxMounts.map(m => m.name);
+        if (!state.drive || !names.includes(state.drive)) {
+            let chosen = '';
+            const pwd = (dos && typeof dos.pwd === 'function') ? dos.pwd() : '';
+            if (pwd && pwd !== '(no drive)' && pwd.indexOf(':') !== -1) {
+                const pwdDrive = pwd.split(':')[0];
+                if (names.includes(pwdDrive)) chosen = pwdDrive;
+            }
+            if (!chosen) {
+                if (names.includes('queville')) chosen = 'queville';
+                else if (names.includes('desktop')) chosen = 'desktop';
+                else chosen = names[0];
+            }
+            state.drive = chosen;
+        }
+
+        driveSelEl.value = state.drive;
+        return gfxMounts;
+    }
+
+    // ---- Image loading with caching ----------------------------------------
+    function loadImage(url) {
+        if (!url || deadUrls.has(url)) return Promise.resolve(null);
+        if (imgCache.has(url)) return imgCache.get(url);
+
+        const p = new Promise(resolve => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => {
+                deadUrls.add(url);
+                resolve(null);
+            };
+            img.src = url;
+        });
+        imgCache.set(url, p);
+        return p;
+    }
+
+    async function loadTileImage(world, code) {
+        const enc = encodeURIComponent(code) + '.png';
+        let img = await loadImage(world.mapsDir + enc);
+        if (!img && world.tileDir !== world.mapsDir) {
+            img = await loadImage(world.tileDir + enc);
+        }
+        return img;
+    }
+
+    function loadItemImage(world, iconId) {
+        return loadImage(world.iconDir + encodeURIComponent(iconId) + '.png');
+    }
+
+    // ---- Load drive config & sector data -----------------------------------
+    async function loadWorldData(drive, pageKey) {
+        const dos = getDOS();
+        if (!dos || !drive) return null;
+
+        const origin = await getHostOrigin();
+
+        const [
+            rawWide, rawTall, rawBound, rawZBase,
+            rawMapsDir, rawTileDir, rawIconDir
+        ] = await Promise.all([
+            dosLoad(`${drive}:/a/gfxGridWide`).then(v => v || dosLoad(`${drive}:/a/mapx`)),
+            dosLoad(`${drive}:/a/gfxGridTall`).then(v => v || dosLoad(`${drive}:/a/mapy`)),
+            dosLoad(`${drive}:/a/gfxLowerBound`),
+            dosLoad(`${drive}:/a/gfxZBase`),
+            dosLoad(`${drive}:/a/gfxMapsDir`),
+            dosLoad(`${drive}:/a/gfxTileDir`),
+            dosLoad(`${drive}:/a/gfxIconDir`)
+        ]);
+
+        const gridWide = Math.max(1, parseInt(rawWide, 10) || 8);
+        const gridTall = Math.max(1, parseInt(rawTall, 10) || 4);
+        const bounds = parseLowerBound(rawBound);
+        const zBase = parseInt(rawZBase, 10) || 10;
+
+        const mapsDir = resolveDir(rawMapsDir, 'm/', origin);
+        const tileDir = resolveDir(rawTileDir, 't/', origin);
+        const iconDir = resolveDir(rawIconDir, 'i/', origin);
+
+        const existingDirs = new Set();
+        try {
+            if (await dos.exists(`${drive}:/w`)) {
+                const wEntries = await dos.dir(`${drive}:/w`);
+                for (const entry of wEntries) {
+                    if (entry.type === 'directory') {
+                        const name = baseName(entry.name);
+                        if (name) existingDirs.add(name);
+                    }
+                }
+            }
+        } catch (e) {}
+
+        const secondChars = PAGE_CHARS[pageKey];
+        const sectors = new Map();
+        const totalTiles = gridWide * gridTall;
+
+        const tasks = [];
+        for (let r = 0; r < bounds.rows; r++) {
+            for (let c = 0; c < bounds.cols; c++) {
+                const secId = QANDY_UPPER[r] + secondChars[c];
+                if (!existingDirs.has(secId)) continue;
+
+                tasks.push((async () => {
+                    let tiles = (await dosLoad(`${drive}:/w/${secId}/m`)) || '';
+                    tiles = tiles.replace(/\s+/g, '');
+
+                    const items = [];
+                    try {
+                        const entries = await dos.dir(`${drive}:/w/${secId}`);
+                        for (const entry of entries) {
+                            if (entry.type !== 'file') continue;
+                            const fname = baseName(entry.name);
+                            // Exclude 1-char system files, internal files, and player entries (>= 8 chars)
+                            if (!fname || fname.length < 4 || fname.length >= 8 || fname.startsWith('_')) continue;
+
+                            const iconId = fname.substring(0, 2);
+                            const lead = iconId.charAt(0);
+                            if (!/^[A-Z]$/.test(lead)) continue;
+                            // Exclude players/characters (S*), verbs/markers (V*, X*), and null (Za)
+                            if (lead === 'S' || lead === 'V' || lead === 'X' || iconId === 'Za') continue;
+
+                            const zHex = fname.substring(2, 4);
+                            const z = decodeZ(zHex, zBase);
+                            if (z < 0 || z >= totalTiles) continue;
+
+                            items.push({
+                                iconId,
+                                z,
+                                x: z % gridWide,
+                                y: Math.floor(z / gridWide),
+                                isBuilding: (lead === 'T' || lead === 'U')
+                            });
+                        }
+                    } catch (e) {}
+
+                    items.sort((a, b) => a.z - b.z || a.iconId.localeCompare(b.iconId));
+                    sectors.set(secId, { secId, r, c, tiles, items });
+                })());
+            }
+        }
+
+        await Promise.all(tasks);
+
+        return {
+            drive,
+            pageKey,
+            gridWide,
+            gridTall,
+            bounds,
+            zBase,
+            mapsDir,
+            tileDir,
+            iconDir,
+            sectors
+        };
+    }
+
+    // ---- Canvas layout & drawing -------------------------------------------
+    function applyCanvasSize() {
+        if (!activeWorld || canvas.style.display === 'none') return;
+
+        const w = canvas.width;
+        const h = canvas.height;
+        if (!w || !h) return;
+
+        if (state.zoom === 'fit') {
+            scrollEl.classList.remove('zoomed');
+            const pad = 16;
+            const availW = Math.max(64, scrollEl.clientWidth - pad);
+            const availH = Math.max(64, scrollEl.clientHeight - pad);
+            const scale = Math.min(availW / w, availH / h);
+            canvas.style.width = Math.max(1, Math.floor(w * scale)) + 'px';
+            canvas.style.height = Math.max(1, Math.floor(h * scale)) + 'px';
+        } else {
+            scrollEl.classList.add('zoomed');
+            const mult = state.zoom === '2x' ? 2 : 1;
+            canvas.style.width = (w * mult) + 'px';
+            canvas.style.height = (h * mult) + 'px';
+        }
+    }
+
+    function updateControlsUI() {
+        document.querySelectorAll('[data-page]').forEach(btn => {
+            btn.classList.toggle('on', btn.dataset.page === state.page);
+        });
+        $('grid-btn').classList.toggle('on', state.grid);
+        $('items-btn').classList.toggle('on', state.items);
+        $('zoom-btn').textContent = state.zoom === 'fit' ? 'Fit' : state.zoom.toUpperCase();
+    }
+
+    function showEmptyMessage(msg) {
+        canvas.style.display = 'none';
+        emptyEl.style.display = 'block';
+        emptyEl.textContent = msg;
+    }
+
+    async function drawWorld(world, myGen) {
+        if (!world) {
+            showEmptyMessage('Mount a .gfx drive to view its world map.');
+            statusEl.textContent = '';
+            dirnoteEl.textContent = '';
+            return;
+        }
+
+        const { bounds, gridWide, gridTall, sectors, pageKey } = world;
+        const secondChars = PAGE_CHARS[pageKey];
+
+        // Use 8px/tile when the full map stays compact (crisp 2x for 4x4 tiles, clearer icons)
+        const tilePx = (bounds.cols * gridWide * 8 <= 2800 && bounds.rows * gridTall * 8 <= 2800) ? 8 : 4;
+        world.tilePx = tilePx;
+
+        const secW = gridWide * tilePx;
+        const secH = gridTall * tilePx;
+        const totalW = bounds.cols * secW;
+        const totalH = bounds.rows * secH;
+
+        canvas.width = totalW;
+        canvas.height = totalH;
+        canvas.style.display = 'block';
+        emptyEl.style.display = 'none';
+        applyCanvasSize();
+
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, totalW, totalH);
+
+        // Preload unique tile and item images used by valid sectors
+        const uniqueTiles = new Set();
+        const uniqueItems = new Set();
+
+        for (const sec of sectors.values()) {
+            const maxLen = Math.min(sec.tiles.length, gridWide * gridTall * 2);
+            for (let i = 0; i + 1 < maxLen; i += 2) {
+                const code = sec.tiles.substring(i, i + 2);
+                if (code && code !== 'Za') uniqueTiles.add(code);
+            }
+            if (state.items) {
+                for (const it of sec.items) uniqueItems.add(it.iconId);
+            }
+        }
+
+        const tileMap = new Map();
+        const itemMap = new Map();
+
+        await Promise.all([
+            ...Array.from(uniqueTiles).map(async code => {
+                tileMap.set(code, await loadTileImage(world, code));
+            }),
+            ...Array.from(uniqueItems).map(async id => {
+                itemMap.set(id, await loadItemImage(world, id));
+            })
+        ]);
+
+        if (gen !== myGen) return;
+
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, totalW, totalH);
+
+        // Pass 1: Terrain tiles
+        const totalPerSec = gridWide * gridTall;
+        for (let r = 0; r < bounds.rows; r++) {
+            for (let c = 0; c < bounds.cols; c++) {
+                const secId = QANDY_UPPER[r] + secondChars[c];
+                const sec = sectors.get(secId);
+                const sx = c * secW;
+                const sy = r * secH;
+
+                if (!sec) {
+                    ctx.fillStyle = '#080808';
+                    ctx.fillRect(sx, sy, secW, secH);
+                    continue;
+                }
+
+                for (let z = 0; z < totalPerSec; z++) {
+                    const code = sec.tiles.substring(z * 2, z * 2 + 2);
+                    if (!code || code === 'Za') continue;
+                    const img = tileMap.get(code);
+                    if (!img) continue;
+
+                    const tx = z % gridWide;
+                    const ty = Math.floor(z / gridWide);
+                    ctx.drawImage(img, sx + tx * tilePx, sy + ty * tilePx, tilePx, tilePx);
+                }
+            }
+        }
+
+        // Pass 2: Items and static objects (no players/characters)
+        if (state.items) {
+            const orderedSectors = Array.from(sectors.values())
+                .sort((a, b) => a.r - b.r || a.c - b.c);
+
+            for (const sec of orderedSectors) {
+                const sx = sec.c * secW;
+                const sy = sec.r * secH;
+
+                for (const it of sec.items) {
+                    const img = itemMap.get(it.iconId);
+                    if (!img) continue;
+
+                    let tilesX = 1;
+                    let tilesY = 1;
+                    if (it.isBuilding && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                        tilesX = Math.max(1, Math.round(img.naturalWidth / 32));
+                        tilesY = Math.max(1, Math.round(img.naturalHeight / 32));
+                    }
+
+                    const drawX = sx + (it.x - tilesX + 1) * tilePx;
+                    const drawY = sy + (it.y - tilesY + 1) * tilePx;
+                    ctx.drawImage(img, drawX, drawY, tilesX * tilePx, tilesY * tilePx);
+                }
+            }
+        }
+
+        // Pass 3: Sector grid & ID labels
+        if (state.grid) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+            ctx.lineWidth = 1;
+
+            for (let c = 1; c < bounds.cols; c++) {
+                const x = c * secW + 0.5;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, totalH);
+                ctx.stroke();
+            }
+            for (let r = 1; r < bounds.rows; r++) {
+                const y = r * secH + 0.5;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(totalW, y);
+                ctx.stroke();
+            }
+
+            const fontSize = Math.max(9, Math.min(13, Math.floor(secH * 0.22)));
+            ctx.font = `bold ${fontSize}px monospace`;
+            ctx.textBaseline = 'top';
+
+            for (let r = 0; r < bounds.rows; r++) {
+                for (let c = 0; c < bounds.cols; c++) {
+                    const secId = QANDY_UPPER[r] + secondChars[c];
+                    const hasSec = sectors.has(secId);
+                    const lx = c * secW + 2;
+                    const ly = r * secH + 2;
+
+                    const textW = ctx.measureText(secId).width;
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+                    ctx.fillRect(lx - 1, ly - 1, textW + 4, fontSize + 2);
+
+                    ctx.fillStyle = hasSec ? 'rgba(255, 255, 255, 0.9)' : 'rgba(255, 255, 255, 0.35)';
+                    ctx.fillText(secId, lx + 1, ly);
+                }
+            }
+            ctx.restore();
+        }
+    }
+
+    async function render(reloadDriveList) {
+        gen++;
+        const myGen = gen;
+        updateControlsUI();
+
+        if (reloadDriveList) {
+            await refreshDriveList();
+            if (gen !== myGen) return;
+        }
+
+        if (!state.drive) {
+            activeWorld = null;
+            await drawWorld(null, myGen);
+            return;
+        }
+
+        statusEl.textContent = 'Loading\u2026';
+        const world = await loadWorldData(state.drive, state.page);
+        if (gen !== myGen) return;
+
+        activeWorld = world;
+
+        const secondChars = PAGE_CHARS[state.page];
+        const firstSec = QANDY_UPPER[0] + secondChars[0];
+        const lastSec = QANDY_UPPER[world.bounds.rows - 1] + secondChars[world.bounds.cols - 1];
+        const maxSectors = world.bounds.rows * world.bounds.cols;
+
+        statusEl.textContent =
+            `${world.sectors.size}/${maxSectors} sectors \u00b7 ${world.gridWide}\u00d7${world.gridTall} tiles`;
+        dirnoteEl.textContent =
+            `${world.drive}:/w/ (${firstSec}\u2013${lastSec}, bounds ${world.bounds.code}) \u00b7 maps: ${world.mapsDir} \u00b7 icons: ${world.iconDir}`;
+
+        await drawWorld(world, myGen);
+    }
+
+    async function redrawOnly() {
+        gen++;
+        const myGen = gen;
+        updateControlsUI();
+        await drawWorld(activeWorld, myGen);
+    }
+
+    // ---- Hover tooltip (mouse only; no click actions on map) ----------------
+    function hideTip() {
+        tipEl.style.display = 'none';
+    }
+
+    canvas.addEventListener('pointermove', e => {
+        if (e.pointerType !== 'mouse' || !activeWorld || !canvas.width || !canvas.height) {
+            hideTip();
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+        const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+        const secW = activeWorld.gridWide * activeWorld.tilePx;
+        const secH = activeWorld.gridTall * activeWorld.tilePx;
+
+        const col = Math.max(0, Math.min(activeWorld.bounds.cols - 1, Math.floor(cx / secW)));
+        const row = Math.max(0, Math.min(activeWorld.bounds.rows - 1, Math.floor(cy / secH)));
+        const secId = QANDY_UPPER[row] + PAGE_CHARS[activeWorld.pageKey][col];
+        const sec = activeWorld.sectors.get(secId);
+
+        let label = secId;
+        if (!sec) {
+            label += ' (empty)';
+        } else if (state.items && sec.items.length > 0) {
+            label += ` \u00b7 ${sec.items.length} item${sec.items.length === 1 ? '' : 's'}`;
+        }
+
+        tipEl.textContent = label;
+        tipEl.style.display = 'block';
+
+        const pad = 14, w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+        let x = e.clientX + pad, y = e.clientY + pad;
+        if (x + w > window.innerWidth - 4) x = e.clientX - w - pad;
+        if (y + h > window.innerHeight - 4) y = e.clientY - h - pad;
+        tipEl.style.left = Math.max(4, x) + 'px';
+        tipEl.style.top = Math.max(4, y) + 'px';
+    });
+
+    canvas.addEventListener('pointerleave', hideTip);
+    scrollEl.addEventListener('scroll', hideTip, { passive: true });
+
+    // ---- Top bar controls ---------------------------------------------------
+    driveSelEl.addEventListener('change', () => {
+        state.drive = driveSelEl.value;
+        hideTip();
+        render(false);
+    });
+
+    document.querySelectorAll('[data-page]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const p = btn.dataset.page;
+            if (p === state.page) return;
+            state.page = p;
+            hideTip();
+            saveView();
+            render(false);
+        });
+    });
+
+    $('grid-btn').addEventListener('click', () => {
+        state.grid = !state.grid;
+        saveView();
+        redrawOnly();
+    });
+
+    $('items-btn').addEventListener('click', () => {
+        state.items = !state.items;
+        saveView();
+        redrawOnly();
+    });
+
+    $('zoom-btn').addEventListener('click', () => {
+        const idx = (ZOOM_MODES.indexOf(state.zoom) + 1) % ZOOM_MODES.length;
+        state.zoom = ZOOM_MODES[idx];
+        updateControlsUI();
+        applyCanvasSize();
+        saveView();
+    });
+
+    $('refresh-btn').addEventListener('click', () => {
+        imgCache.clear();
+        deadUrls.clear();
+        hideTip();
+        render(true);
+    });
+
+    window.addEventListener('resize', applyCanvasSize);
+
+    // Auto-refresh when returning to this app tab in Cylon OS
+    window.addEventListener('message', e => {
+        if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+        if (e.source !== window && e.source !== window.parent) return;
+        if (e.data && e.data.type === 'QANDY_PAGE_ACTIVATED') {
+            render(true);
+        }
+    });
+
+    // ---- Start --------------------------------------------------------------
+    (async function init() {
+        await loadView();
+        await render(true);
+    })();
+})();
+</script>
+</body>
+</html>
