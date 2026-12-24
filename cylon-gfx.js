@@ -696,7 +696,7 @@ window.CylonGFX = {
             let plugs = "";
             if (window.gfxDo && window.gfxDo !== "RF") {
                 plugs = window.gfxDo;
-                if (!plugs.startsWith('Vb')) window.toDo = "";
+                if (!plugs.startsWith('Wb')) window.toDo = "";
             } else {
                 plugs = window.toDo || "RF";
                 window.toDo = "";
@@ -704,9 +704,9 @@ window.CylonGFX = {
             window.gfxDo = "";
 
             if (this.isLooking && plugs === "RF") {
-                plugs = "Vl";
-            } else if (this.isLooking && plugs.indexOf("Vl") === -1 && plugs === "") {
-                plugs = "Vl";
+                plugs = "Wl";
+            } else if (this.isLooking && plugs.indexOf("Wl") === -1 && plugs === "") {
+                plugs = "Wl";
             }
             if (!plugs) plugs = "RF";
 
@@ -843,7 +843,7 @@ window.CylonGFX = {
                 }
                 col += 10;
             }
-            else if (cmd === 'Vi') {
+            else if (cmd === 'Wi') {
                 let end = response.indexOf('--', col + 2);
                 if (end !== -1) {
                     window.playerInven = response.substring(col + 2, end);
@@ -856,7 +856,7 @@ window.CylonGFX = {
                     window.renderInventory();
                 }
             }
-            else if (cmd === 'Vl') {
+            else if (cmd === 'Wl') {
                 this.isLooking = true;
                 let myMap = response.substring(col + 2, col + 4);
                 let myZ = response.substring(col + 4, col + 6);
@@ -908,8 +908,8 @@ window.CylonGFX = {
                     let fname = file.name.substring(file.name.lastIndexOf('/') + 1);
                     if (fname === 'm' || fname === 'e' || fname === 't') continue;
                     let lead = fname.charAt(0);
-                    // Static world objects are 6 chars and do not start with V or X
-                    if (fname.length === 6 && lead !== 'V' && lead !== 'X') {
+                    // Static world objects are 6 chars and do not start with W or X
+                    if (fname.length === 6 && lead !== 'W' && lead !== 'X') {
                         staticList.push(fname);
                     }
                 }
@@ -1173,8 +1173,8 @@ window.CylonGFX = {
             if (entry.length < 4) continue;
             let iId = entry.substring(0, 2);
 
-            // --- 0. CHAT BUBBLES (Vb[zStr][pubId][text]) ---
-            if (iId === 'Vb') {
+            // --- 0. CHAT BUBBLES (Wb[zStr][pubId][text]) ---
+            if (iId === 'Wb') {
                 if (entry.length > 8) {
                     let bZ = this.decodeZ(entry.substring(2, 4), this.gfxZBase);
                     let bPubId = entry.substring(4, 8);
@@ -1186,12 +1186,12 @@ window.CylonGFX = {
                 continue;
             }
 
-            // --- 1. PUNCH CODE MARKER INTERCEPTION (Vx, Vy, Xz) ---
-            if (entry.length === 6 && (iId.charAt(0) === 'V' || iId.charAt(0) === 'X')) {
+            // --- 1. PUNCH CODE MARKER INTERCEPTION (Wx, Wy, Xz) ---
+            if (entry.length === 6 && (iId.charAt(0) === 'W' || iId.charAt(0) === 'X')) {
                 let param1 = entry.substring(2, 4);
                 let param2 = entry.substring(4, 6);
 
-                if (iId === 'Vx') {
+                if (iId === 'Wx') {
                     let objEl = document.querySelector(`.static-obj[data-orig-id="${param1}"]`);
                     if (objEl) {
                         touchedStatic.add(objEl);
@@ -1204,7 +1204,7 @@ window.CylonGFX = {
                             if (img) img.src = `${this.gfxIconDir}${param2}.png`;
                         }
                     }
-                } else if (iId === 'Vy') {
+                } else if (iId === 'Wy') {
                     let objEl = document.querySelector(`.static-obj[data-orig-id="${param1}"]`);
                     if (objEl) {
                         touchedStatic.add(objEl);
@@ -1291,7 +1291,7 @@ window.CylonGFX = {
 
             let sig = iId + '|' + labelText + '|' + cleanAvatar;
             let prev = dynPool.get(uniqueId);
-            let isMulti = (iId.charAt(0) === 'T' || iId.charAt(0) === 'U');
+            let isMulti = (iId.charAt(0) === 'T' || iId.charAt(0) === 'U' || iId.charAt(0) === 'V');
             if (prev && !claimedDyn.has(prev) && prev.getAttribute('data-sig') === sig &&
                 (prev.getAttribute('data-code') === entry || (pubId && !isMulti))) {
                 claimedDyn.add(prev);
@@ -1322,7 +1322,7 @@ window.CylonGFX = {
             if (!claimedDyn.has(el)) el.remove();
         }
 
-        // Revert static objects whose Vx/Vy marker has expired (rebuild just those, in place)
+        // Revert static objects whose Wx/Wy marker has expired (rebuild just those, in place)
         if (iconsLayer) {
             iconsLayer.querySelectorAll('.static-obj[data-dirty="1"]').forEach(el => {
                 if (touchedStatic.has(el)) return;
@@ -2119,7 +2119,7 @@ window.CylonGFX = {
                     for (let fname of Object.keys(res.files)) {
                         if (fname === 'm' || fname === 'e' || fname === 't') continue;
                         let lead = fname.charAt(0);
-                        if (fname.length === 6 && lead !== 'V' && lead !== 'X') {
+                        if (fname.length === 6 && lead !== 'W' && lead !== 'X') {
                             staticList.push(fname);
                         }
                     }
@@ -2548,7 +2548,7 @@ window.CylonGFX = {
                     if (window.parent && window.parent.print) window.parent.print(`[.4]Login first before chatting.[.]\n`);
                     break;
                 }
-                let verb = (cmd === 'global') ? 'VG' : (cmd === 'team' ? 'VT' : 'Vb');
+                let verb = (cmd === 'global') ? 'WG' : (cmd === 'team' ? 'WT' : 'Wb');
                 if (window.gfxDo === 'RF') window.gfxDo = '';
                 window.gfxDo += verb + msg + '--';
                 if (!this.networkInterval) this.startNetworkTick();
@@ -2900,7 +2900,7 @@ window.CylonGFX = {
         lbl.className = 'icon-label';
         lbl.textContent = labelText;
 
-        if (img && (iconId.charAt(0) === 'T' || iconId.charAt(0) === 'U')) {
+        if (img && (iconId.charAt(0) === 'T' || iconId.charAt(0) === 'U' || iconId.charAt(0) === 'V')) {
             img.onload = function() {
                 let tilesX = Math.round(this.naturalWidth / 32);
                 let tilesY = Math.round(this.naturalHeight / 32);
@@ -3058,18 +3058,18 @@ window.CylonGFX = {
         let cols = this.gridWide;
         let total = cols * this.gridTall;
         let col = z % cols;
-        if (cmd === 'Vn' || cmd === 'Qn') return (z - cols >= 0) ? z - cols : z;
-        if (cmd === 'Vs' || cmd === 'Qs') return (z + cols < total) ? z + cols : z;
-        if (cmd === 'Vw' || cmd === 'Qw') return (col > 0) ? z - 1 : z;
-        if (cmd === 'Ve' || cmd === 'Qe') return (col < cols - 1) ? z + 1 : z;
+        if (cmd === 'Wn' || cmd === 'Qn') return (z - cols >= 0) ? z - cols : z;
+        if (cmd === 'Ws' || cmd === 'Qs') return (z + cols < total) ? z + cols : z;
+        if (cmd === 'Ww' || cmd === 'Qw') return (col > 0) ? z - 1 : z;
+        if (cmd === 'We' || cmd === 'Qe') return (col < cols - 1) ? z + 1 : z;
         return z;
     },
 
     reverseMoveZ: function(z, cmd) {
-        if (cmd === 'Vn' || cmd === 'Qn') return this.moveZ(z, 'Vs');
-        if (cmd === 'Vs' || cmd === 'Qs') return this.moveZ(z, 'Vn');
-        if (cmd === 'Vw' || cmd === 'Qw') return this.moveZ(z, 'Ve');
-        if (cmd === 'Ve' || cmd === 'Qe') return this.moveZ(z, 'Vw');
+        if (cmd === 'Wn' || cmd === 'Qn') return this.moveZ(z, 'Ws');
+        if (cmd === 'Ws' || cmd === 'Qs') return this.moveZ(z, 'Wn');
+        if (cmd === 'Ww' || cmd === 'Qw') return this.moveZ(z, 'We');
+        if (cmd === 'We' || cmd === 'Qe') return this.moveZ(z, 'Ww');
         return z;
     },
 
@@ -3112,13 +3112,13 @@ window.CylonGFX = {
     },
 
     moveCursor: function(dx, dy) {
-        // In multiplayer mode, send Vn/Vs/Ve/Vw to server + predict locally
+        // In multiplayer mode, send Wn/Ws/We/Ww to server + predict locally
         if (window.remoteQandylandUrl) {
             let cmd = null;
-            if (dy < 0) cmd = 'Vn';
-            else if (dy > 0) cmd = 'Vs';
-            else if (dx < 0) cmd = 'Vw';
-            else if (dx > 0) cmd = 'Ve';
+            if (dy < 0) cmd = 'Wn';
+            else if (dy > 0) cmd = 'Ws';
+            else if (dx < 0) cmd = 'Ww';
+            else if (dx > 0) cmd = 'We';
             if (!cmd) return;
 
             let x = window.playerZ % this.gridWide;

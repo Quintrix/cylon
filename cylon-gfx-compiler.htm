@@ -762,7 +762,7 @@ function getEditableRemoteRelPath(targetPath) {
     if (parts.length === 3 && parts[0] === 'w' && /^[A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]$/.test(parts[1])) {
         const fn = parts[2];
         if (/^[abczem]$/.test(fn)) return `w/${parts[1]}/${fn}`;
-        if (/^[A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]{5}$/.test(fn) && !/^[VX]/.test(fn)) {
+        if (/^[A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]{5}$/.test(fn) && !/^[WX]/.test(fn)) {
             return `w/${parts[1]}/${fn}`;
         }
     }
@@ -1900,8 +1900,8 @@ function normalizePunchSpaces(src) {
         }
 
         switch (word) {
-            case 'Xi': case 'Xj': case 'Vd': case 'Vm': case 'Vr': case 'Vu': case 'Vp': case 'Vx':
-            case 'Vy': case 'Vz': case 'Xh': case 'Vo': case 'Vk':
+            case 'Xi': case 'Xj': case 'Wd': case 'Wm': case 'Wr': case 'Wu': case 'Wp': case 'Wx':
+            case 'Wy': case 'Wz': case 'Xh': case 'Wo': case 'Wk':
                 consumeOperand();
                 break;
             case 'Xo':
@@ -1910,7 +1910,7 @@ function normalizePunchSpaces(src) {
                 consumeOperand();
                 consumeOperand();
                 break;
-            case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Vt': case 'Vv':
+            case 'Xs': case 'Xd': case 'Xm': case 'Xl': case 'Xe': case 'Xr': case 'Wt': case 'Wv':
             case 'Xb': case 'Xf': case 'Xk':
             case 'Xt':
                 consumeOperand();
@@ -1921,11 +1921,11 @@ function normalizePunchSpaces(src) {
                 consumeOperand();
                 consumeOperand();
                 break;
-            case 'Vh':
-            case 'Vb':
+            case 'Wh':
+            case 'Wb':
                 normalizeTextPayload();
                 break;
-            case 'Va':
+            case 'Wa':
             case 'Xa': {
                 if (word === 'Xa') consumeOperand();
                 const termIdx = src.indexOf('--', col);
@@ -2215,7 +2215,7 @@ function validateLineEditValue(rawInput, originalSlice) {
 
     // Auto-append '--' if a user edited a '--'-terminated verb and dropped the terminator
     const leadVerb = trimmed.startsWith('Xn') ? trimmed.slice(2, 4) : trimmed.slice(0, 2);
-    if ((leadVerb === 'Vh' || leadVerb === 'Vb' || leadVerb === 'Va' || leadVerb === 'Xa') &&
+    if ((leadVerb === 'Wh' || leadVerb === 'Wb' || leadVerb === 'Wa' || leadVerb === 'Xa') &&
         trimmed.indexOf('--') === -1 && originalSlice.indexOf('--') !== -1) {
         val = val.replace(/\s+$/, '') + '--';
     }
@@ -2905,28 +2905,33 @@ function decompilepunchcode(initialCode) {
                         indentDelta = 1;
                         break;
 
-                    case 'Vg':
-                        renderSpriteBox(row.spritesEl, 'Vg', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                    case 'Wg':
+                        renderSpriteBox(row.spritesEl, 'Wg', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         humanText = 'display guest modal';
                         break;
 
-                    case 'Vc':
-                        renderSpriteBox(row.spritesEl, 'Vc', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                    case 'Wq':
+                        renderSpriteBox(row.spritesEl, 'Wq', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                        humanText = 'repeat action';
+                        break;
+
+                    case 'Wc':
+                        renderSpriteBox(row.spritesEl, 'Wc', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         humanText = wasNot ? 'exit city' : 'enter city';
                         break;
 
-                    case 'Vi':
-                        renderSpriteBox(row.spritesEl, 'Vi', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                    case 'Wi':
+                        renderSpriteBox(row.spritesEl, 'Wi', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         humanText = 'send inven to client';
                         break;
 
-                    case 'Vl':
-                        renderSpriteBox(row.spritesEl, 'Vl', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                    case 'Wl':
+                        renderSpriteBox(row.spritesEl, 'Wl', driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         humanText = 'look around';
                         break;
 
-                    case 'Vn': case 'Vs': case 'Ve': case 'Vw': {
-                        const dirMap = { Vn: 'north', Vs: 'south', Ve: 'east', Vw: 'west' };
+                    case 'Wn': case 'Ws': case 'We': case 'Ww': {
+                        const dirMap = { Wn: 'north', Ws: 'south', We: 'east', Ww: 'west' };
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         humanText = `move ${dirMap[word]}`;
                         break;
@@ -2948,49 +2953,49 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Vd': {
+                    case 'Wd': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = wasNot ? `pick up ${itemStr}` : `drop ${itemStr}`;
                         break;
                     }
 
-                    case 'Vm': {
+                    case 'Wm': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = wasNot ? `remove ${itemStr} at cursor` : `spawn ${itemStr} at cursor`;
                         break;
                     }
 
-                    case 'Vr': {
+                    case 'Wr': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = `hide ${itemStr} on client`;
                         break;
                     }
 
-                    case 'Vu': {
+                    case 'Wu': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = `toggle wear ${itemStr}`;
                         break;
                     }
 
-                    case 'Vp': {
+                    case 'Wp': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = `show ${itemStr} overhead`;
                         break;
                     }
 
-                    case 'Vo': {
+                    case 'Wo': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const itemStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = wasNot ? `pop name ${itemStr}` : `pop image ${itemStr}`;
                         break;
                     }
 
-                    case 'Vk': {
+                    case 'Wk': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const valStr = renderOperand(row.spritesEl, readOperand2(), 'value');
                         humanText = wasNot ? `pop ${valStr} (big math)` : `pop number ${valStr}`;
@@ -3007,21 +3012,21 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Vx': {
+                    case 'Wx': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const valStr = renderOperand(row.spritesEl, readOperand2(), 'item');
                         humanText = wasNot ? `save obj ID to ${valStr}` : `set obj ID = ${valStr}`;
                         break;
                     }
 
-                    case 'Vy': {
+                    case 'Wy': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const zStr = renderOperand(row.spritesEl, readOperand2(), 'z');
                         humanText = wasNot ? `save obj Z to ${zStr}` : `set obj Z = ${zStr}`;
                         break;
                     }
 
-                    case 'Vz': {
+                    case 'Wz': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const zStr = renderOperand(row.spritesEl, readOperand2(), 'z');
                         humanText = wasNot ? `save player Z to ${zStr}` : `move player to Z:${zStr}`;
@@ -3111,7 +3116,7 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Vt': {
+                    case 'Wt': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const sec = renderOperand(row.spritesEl, readOperand2(), 'sector');
                         const dest = renderOperand(row.spritesEl, readOperand2(), 'item');
@@ -3119,7 +3124,7 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Vv': {
+                    case 'Wv': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const sec = renderOperand(row.spritesEl, readOperand2(), 'sector');
                         const z = renderOperand(row.spritesEl, readOperand2(), 'z');
@@ -3155,12 +3160,12 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Vh':
-                    case 'Vb': {
+                    case 'Wh':
+                    case 'Wb': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
-                        const label = (word === 'Vh') ? 'pop' : 'chat';
+                        const label = (word === 'Wh') ? 'pop' : 'chat';
                         const txtRes = readTextUntilDash(row.spritesEl, label);
-                        const humanStr = (word === 'Vh') ? txtRes.displayText.replace(/;/g, '\\n') : txtRes.displayText;
+                        const humanStr = (word === 'Wh') ? txtRes.displayText.replace(/;/g, '\\n') : txtRes.displayText;
                         humanText = `${label} "${humanStr}"`;
                         if (txtRes.missingTerm) {
                             humanText += ' [missing --]';
@@ -3172,7 +3177,7 @@ function decompilepunchcode(initialCode) {
                         break;
                     }
 
-                    case 'Va': {
+                    case 'Wa': {
                         renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
                         const termIdx = srcString.indexOf('--', col);
                         const limit = (termIdx !== -1) ? termIdx : srcString.length;
@@ -3204,10 +3209,10 @@ function decompilepunchcode(initialCode) {
                         if (termIdx !== -1) {
                             renderHalfText(row.spritesEl, '--', baseOffset + termIdx, baseOffset + termIdx + 2, 'End avatar string', 'is-end');
                             col = termIdx + 2;
-                            shortAscii = 'Va…--';
+                            shortAscii = 'Wa…--';
                         } else {
                             renderHalfText(row.spritesEl, '?', baseOffset + col, baseOffset + col, 'Missing "--" terminator', 'is-unterminated');
-                            shortAscii = 'Va…?';
+                            shortAscii = 'Wa…?';
                             extraClass = 'is-warn';
                         }
                         humanText = `avatar ${parts.join('')}`;

@@ -650,7 +650,7 @@ function coordsToSector(x, y) {
 
 function getSectorTerrain(drive, sector) {
   if (!drive || !drive.manifestMap) return 'A';
-  let prefix = 'w/' + sector + '/Vl95';
+  let prefix = 'w/' + sector + '/Wl95';
 
   for (let key of drive.manifestMap.keys()) {
     if (key.startsWith(prefix) && key.length >= prefix.length + 1) {
@@ -1473,7 +1473,7 @@ async function executeWorldDrop(drive, dropItem, rawDropMsg, session, owner) {
       if (!fBase) continue;
       occupiedSlots.add(fBase);
       var lead = fBase.charAt(0);
-      if (fBase.length === 6 && lead !== 'V' && lead !== 'X') {
+      if (fBase.length === 6 && lead !== 'W' && lead !== 'X') {
         blockedZs.add(decodeZ(fBase.substring(2, 4), gfxZBase));
       }
     }
@@ -1803,7 +1803,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
     if (!player.avatar) player.avatar = "";
     if (player.avatar.indexOf('-') !== -1) {
       let cleanAvatar = player.avatar.replace(/\-../g, '');
-      await runtape("Va" + cleanAvatar + "--");
+      await runtape("Wa" + cleanAvatar + "--");
     }
   }
 
@@ -1942,7 +1942,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       }
 
       let resOut = "S^LI" + exactName + "--^S";
-      await runtape("Vi");
+      await runtape("Wi");
       return { ok: true, output: resOut };
     } else {
       let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -1993,9 +1993,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
     column += 2;
 
     switch (code) {
-      case 'Vb':
-      case 'VG':
-      case 'VT': {
+      case 'Wb':
+      case 'WG':
+      case 'WT': {
         if (tape) { await runtape(tape); tape = ""; }
         let endChat = plugs.indexOf('--', column);
         let chatRaw = endChat !== -1 ? plugs.slice(column, endChat) : plugs.slice(column);
@@ -2010,7 +2010,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
             await saveUserSnapshot(player, session, { status: 'player' });
           } else if (muteCheck.type === 'mute') {
             let untilText = muteCheck.until ? (' until ' + formatTsReadable(muteCheck.until)) : ' permanently';
-            output += 'S^VhYou are muted' + untilText + '.--^S';
+            output += 'S^WhYou are muted' + untilText + '.--^S';
             break;
           }
         }
@@ -2026,7 +2026,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         let senderLabel = player.username || ('guest' + player.pubId);
         let bExp = 'X' + DOS.futureTimestamp(1);
 
-        if (code === 'Vb') {
+        if (code === 'Wb') {
           if (player.chatPath) {
             await DOS.fileDelete(drive, '/', player.chatPath, session);
             player.chatPath = null;
@@ -2036,7 +2036,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
             await ensureDirPath(drive, 'w/' + player.map);
             let bZStr = encodeZ(parseInt(player.z, 10) || 0, gfxZBase);
             let bLoc  = player.map + bZStr;
-            let bPath = 'w/' + player.map + '/Vb' + bZStr + player.pubId;
+            let bPath = 'w/' + player.map + '/Wb' + bZStr + player.pubId;
             let line  = senderLabel + ': ' + cleanText;
             let sv = await DOS.fileSave(drive, '/', bPath, line, session, session, bExp);
             if (sv.success) {
@@ -2044,18 +2044,18 @@ async function plugboard(req, stacker, plugs, drive, session) {
               player.chatLoc  = bLoc;
             }
           }
-        } else if (code === 'VG') {
+        } else if (code === 'WG') {
           if (cleanText) {
             await ensureDirPath(drive, 'w');
-            let gPath = 'w/' + nextWorldChatFilename('Vg');
+            let gPath = 'w/' + nextWorldChatFilename('Wg');
             let line  = senderLabel + ' (global): ' + cleanText;
             await DOS.fileSave(drive, '/', gPath, line, session, session, bExp);
           }
-        } else if (code === 'VT') {
+        } else if (code === 'WT') {
           if (cleanText) {
             let myTeam = player.item.substring(0, 2);
             await ensureDirPath(drive, 'w');
-            let tPath = 'w/' + nextWorldChatFilename('Vt' + myTeam);
+            let tPath = 'w/' + nextWorldChatFilename('Wt' + myTeam);
             let line  = senderLabel + ' (team): ' + cleanText;
             await DOS.fileSave(drive, '/', tPath, line, session, session, bExp);
           }
@@ -2063,24 +2063,24 @@ async function plugboard(req, stacker, plugs, drive, session) {
         break;
       }
 
-      case 'Vu': {
+      case 'Wu': {
         if (!player.item || player.item === "" || player.item.startsWith('Za')) { column += 2; break; }
         let useItem = plugs.slice(column, column + 2); column += 2;
         tape += code + useItem;
         break;
       }
 
-      case 'Vn':
-      case 'Vs':
-      case 'Ve':
-      case 'Vw':
+      case 'Wn':
+      case 'Ws':
+      case 'We':
+      case 'Ww':
         if (!player.item || player.item === "" || player.item.startsWith('Za')) { break; }
         if (typeof player.moveTokens !== 'number' || player.moveTokens < 1) { break; }
         player.moveTokens -= 1;
         tape += code;
         break;
 
-      case 'Vd':
+      case 'Wd':
         if (!player.item || player.item === "" || player.item.startsWith('Za')) { break; }
         let item = plugs.slice(column, column + 2); column += 2;
         tape += code + item;
@@ -2285,11 +2285,11 @@ async function plugboard(req, stacker, plugs, drive, session) {
             if (matchedFullId === player.item) {
               let invLoad = await DOS.fileLoad(drive, '/', player.fullPath, session);
               let inventoryData = (invLoad.success && invLoad.content) ? invLoad.content : '';
-              output += "S^Vi" + inventoryData + "--^S";
+              output += "S^Wi" + inventoryData + "--^S";
               break;
             }
 
-            if (itemId >= 'Aa' && itemId < 'Qa') { tape += 'XnVd' + itemId; }
+            if (itemId >= 'Aa' && itemId < 'Qa') { tape += 'XnWd' + itemId; }
           }
         }
         break;
@@ -2304,7 +2304,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         break;
       }
 
-      case 'Vl': {
+      case 'Wl': {
         if (tape) { await runtape(tape); tape = ""; }
         refresh = false;
 
@@ -2380,7 +2380,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         let visibleSectorsStr = currentlyVisibleSectorsArr.join('');
         let zStr = encodeZ(player.z, gfxZBase);
 
-        output += "Vl" + player.map + zStr + pCSV + "|" + visibleSectorsStr + "|" + tsStr;
+        output += "Wl" + player.map + zStr + pCSV + "|" + visibleSectorsStr + "|" + tsStr;
         break;
       }
 
@@ -2432,7 +2432,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         column = plugs.length;
         break;
 
-      case 'VA': {
+      case 'WA': {
         if (tape) { await runtape(tape); tape = ""; }
         let vaAvatar = "";
         let vaTermIdx = plugs.indexOf('--', column);
@@ -2447,7 +2447,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         if (!player.item || player.item === "") break;
         if (!/^[ABEF][a-z][CDGH][a-z]$/.test(vaAvatar)) break;
         if (vaAvatar !== player.avatar) {
-          await runtape("Va" + vaAvatar + "--");
+          await runtape("Wa" + vaAvatar + "--");
           if (player.userKey) await saveUserSnapshot(player, session);
         }
         break;
@@ -2481,7 +2481,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
             await runfile('w/' + player.map + '/a');
           }
           output += "S^LG" + guestName + "--^S";
-          await runtape("Vi");
+          await runtape("Wi");
         } else {
           player.item = 'Sa' + (player.pubId || '0000');
           playerIndex.set(session, player);
@@ -2797,7 +2797,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         let fname = DOS.rawBaseName(fEntry.name);
         if (!fname || fname.length <= 1) continue;
 
-        if (fname.indexOf('Vb') === 0 && fname.length >= 8) {
+        if (fname.indexOf('Wb') === 0 && fname.length >= 8) {
           let bZStr = fname.substring(2, 4);
           let bPub  = fname.substring(4, 8);
           let bZ    = decodeZ(bZStr, gfxZBase);
@@ -2836,7 +2836,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       for (let wi = 0; wi < wDirEntries.files.length; wi++) {
         let wf = DOS.rawBaseName(wDirEntries.files[wi].name);
         if (!wf) continue;
-        if (wf.indexOf('Vg') === 0 || wf.indexOf('Vs') === 0 || (myTeam !== 'Za' && wf.indexOf('Vt' + myTeam) === 0)) {
+        if (wf.indexOf('Wg') === 0 || wf.indexOf('Ws') === 0 || (myTeam !== 'Za' && wf.indexOf('Wt' + myTeam) === 0)) {
           worldChatFiles.push(wf);
         }
       }
@@ -2849,7 +2849,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         let safeMsg = String(wLoad.content).replace(/[\r\n~]/g, ' ').trim();
         if (!safeMsg) continue;
 
-        let scope = wf.indexOf('Vs') === 0 ? 'server' : (wf.indexOf('Vt') === 0 ? 'team' : 'global');
+        let scope = wf.indexOf('Ws') === 0 ? 'server' : (wf.indexOf('Wt') === 0 ? 'team' : 'global');
         chatMessages.push({
           id: wf,
           scope: scope,
@@ -2867,7 +2867,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       let safeJson = JSON.stringify(chatMessages)
         .replace(/--/g, '\\u002d\\u002d')
         .replace(/\^S/g, '\\u005eS');
-      output += 'S^VC' + safeJson + '--^S';
+      output += 'S^WC' + safeJson + '--^S';
     }
 
     let lmsgLoad = await DOS.fileLoad(drive, '/', 'a/gfxLoginMsg', 'system');
@@ -3393,8 +3393,8 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         // Skip temporary/expiring items (e.g. dropped items) and active players
         if (fEntry.timestamp && fEntry.timestamp.charAt(0) === 'X') continue;
         if (fname.length >= 8) continue;
-        // Skip runtime UNIVAC markers (Vx, Vy, Xz, Xt, Vb, etc.)
-        if ((fname.length === 4 || fname.length === 6) && (fname.charAt(0) === 'V' || fname.charAt(0) === 'X')) continue;
+        // Skip runtime UNIVAC markers (Wx, Wy, Xz, Xt, Wb, etc.)
+        if ((fname.length === 4 || fname.length === 6) && (fname.charAt(0) === 'W' || fname.charAt(0) === 'X')) continue;
 
         var fLoaded = await DOS.fileLoad(drive, '/', fEntry.name, 'system');
         if (fLoaded.success) {
@@ -3564,7 +3564,7 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         var fn = fParts[2];
         if (/^[abczem]$/.test(fn)) {
           parsedPath = { kind: 'sector-file', sector: fParts[1], filename: fn, path: 'w/' + fParts[1] + '/' + fn };
-        } else if (VALID_OBJ_FILE_RE.test(fn) && !/^[VX]/.test(fn)) {
+        } else if (VALID_OBJ_FILE_RE.test(fn) && !/^[WX]/.test(fn)) {
           parsedPath = { kind: 'sector-obj', sector: fParts[1], filename: fn, path: 'w/' + fParts[1] + '/' + fn };
         }
       }
@@ -3847,12 +3847,12 @@ function isRuntimeWorldEntry(entryName, ts, options) {
   }
   if (isLivePlayerWorldFile(n)) return true;
 
-  if (/^w\/(S[a-d]|V[bgst].*)$/.test(n)) return true;
+  if (/^w\/(S[a-d]|W[bgst].*)$/.test(n)) return true;
 
   var mSec = /^w\/[^/]+\/([^/]+)$/.exec(n);
   if (mSec) {
     var base = mSec[1];
-    if (base.indexOf('Vb') === 0 || ((base.length === 4 || base.length === 6) && (base.charAt(0) === 'V' || base.charAt(0) === 'X'))) {
+    if (base.indexOf('Wb') === 0 || ((base.length === 4 || base.length === 6) && (base.charAt(0) === 'W' || base.charAt(0) === 'X'))) {
       return true;
     }
   }

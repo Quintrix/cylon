@@ -13,7 +13,7 @@
 //               will be run against the item
 //               e.g. 'w/F2/Yj44sa'
 //               filename anatomy: [obj-id-2][z-padded-2][data-2]
-//               file content: punch code string, e.g. 'VtA1' or '[log]'
+//               file content: punch code string, e.g. 'WtA1' or '[log]'
 //
 
 // ── Dependency injection ──────────────────────────────────────────────────────
@@ -493,9 +493,9 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           var fname = files[i];
           if (fname.length !== 6) continue;
 
-          // Ignore runtime markers (Vx, Vy, Xz, Xt, Vb, etc.)
+          // Ignore runtime markers (Wx, Wy, Xz, Xt, Wb, etc.)
           var prefix = fname.charAt(0);
-          if (prefix === 'V' || prefix === 'X') continue;
+          if (prefix === 'W' || prefix === 'X') continue;
 
           var data = fname.substring(4, 6);
           if (data !== 'Za' && CITY_EXIT_DATA_RE.test(data)) {
@@ -735,8 +735,8 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
   // ── 3. Process punch code ─────────────────────────────────────────────────
 
-  var VA_RE = new RegExp('^[ABEF][a-z][CDGH][a-z]([LMN][a-z' + QANDY_SYM_ESC + '])*$');
-  var VU_RE = new RegExp('^[LMN][a-z' + QANDY_SYM_ESC + ']$');
+  var WA_RE = new RegExp('^[ABEF][a-z][CDGH][a-z]([LMN][a-z' + QANDY_SYM_ESC + '])*$');
+  var WU_RE = new RegExp('^[LMN][a-z' + QANDY_SYM_ESC + ']$');
   var XA_REG_RE = new RegExp('(\\$[0-9a-z])(' + REG_VAL_RE_SRC + ')?', 'g');
 
   async function runTape(activeTape, activeObjFile) {
@@ -801,7 +801,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               state.id = newId;
               state.avatar = '';
               state.content = inventoryString;
-              output += "S^Va--^S";
+              output += "S^Wa--^S";
               appliedXa = true;
             }
 
@@ -820,7 +820,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Va': {
+        case 'Wa': {
           var avatarStr = "";
           var endCol = activeTape.indexOf('--', column);
           if (endCol !== -1) {
@@ -831,15 +831,15 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             column += 2;
           }
 
-          if (!switchopen && state.playerid && VA_RE.test(avatarStr)) {
+          if (!switchopen && state.playerid && WA_RE.test(avatarStr)) {
             state.avatar = avatarStr;
           }
           break;
         }
 
-        case 'Vu': {
+        case 'Wu': {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
-          if (!switchopen && state.playerid && VU_RE.test(noun)) {
+          if (!switchopen && state.playerid && WU_RE.test(noun)) {
             if (_hasInventoryItem(state.content, noun)) {
               var curAvatar = state.avatar || '';
               var dashIdx = curAvatar.indexOf('-');
@@ -895,17 +895,17 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vg': {
+        case 'Wg': {
           if (!switchopen) {
-            output += "S^Vg^S";
+            output += "S^Wg^S";
           }
           ifnot = false;
           break;
         }
 
-        case 'Vq': {
+        case 'Wq': {
           if (!switchopen) {
-            output += "S^Vq^S";
+            output += "S^Wq^S";
           }
           ifnot = false;
           break;
@@ -1043,7 +1043,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vh': {
+        case 'Wh': {
           var textStr = "";
           var endCol = activeTape.indexOf('--', column);
           if (endCol !== -1) {
@@ -1062,14 +1062,14 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               output += "S^Xh" + targetId + targetZ + linkOpt + textStr + "--^S";
               linkOpt = null;
             } else {
-              output += "S^Vh" + textStr + "--^S";
+              output += "S^Wh" + textStr + "--^S";
             }
           }
           ifnot = false;
           break;
         }
 
-        case 'Vo': {
+        case 'Wo': {
           var noun = activeTape.slice(column, column + 2);
           column += 2;
 
@@ -1084,14 +1084,14 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               output += "S^" + notPrefix + "Xo" + targetId + targetZ + linkOpt + itemCode + "^S";
               linkOpt = null;
             } else {
-              output += "S^" + notPrefix + "Vo" + itemCode + "^S";
+              output += "S^" + notPrefix + "Wo" + itemCode + "^S";
             }
           }
           ifnot = false;
           break;
         }
 
-        case 'Vk': {
+        case 'Wk': {
           var token = activeTape.slice(column, column + 2);
           column += 2;
 
@@ -1106,22 +1106,22 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
               output += "S^Xh" + targetId + targetZ + linkOpt + numStr + "--^S";
               linkOpt = null;
             } else {
-              output += "S^Vk" + numStr + "--^S";
+              output += "S^Wk" + numStr + "--^S";
             }
           }
           ifnot = false;
           break;
         }
 
-        case 'Vi': {
+        case 'Wi': {
           if (!switchopen) {
             var cleanInv = state.content.replace(/\s+/g, '');
-            output += "S^Vi" + cleanInv + "--^S";
+            output += "S^Wi" + cleanInv + "--^S";
           }
           break;
         }
 
-        case 'Vp': {
+        case 'Wp': {
           var noun = activeTape.slice(column, column + 2); column += 2;
           if (!switchopen) {
             if (noun.charAt(0) === REG_PREFIX) {
@@ -1143,7 +1143,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vm': {
+        case 'Wm': {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
 
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
@@ -1168,15 +1168,15 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vr': {
+        case 'Wr': {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
-            output += "S^Vr" + noun + state.zStr + "^S";
+            output += "S^Wr" + noun + state.zStr + "^S";
           }
           break;
         }
 
-        case 'Vd': {
+        case 'Wd': {
           var noun = resolveParam(activeTape.slice(column, column + 2)); column += 2;
           if (!switchopen && noun.length === 2 && noun.charAt(0) !== REG_PREFIX) {
             if (ifnot) {
@@ -1205,16 +1205,16 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 await _deps.fileSave(driveName, '/', slotVd.path, '', sessionToken, sessionToken, ts);
               }
             }
-            output += "S^Vi" + state.content.replace(/\s+/g, '') + "--^S";
+            output += "S^Wi" + state.content.replace(/\s+/g, '') + "--^S";
           }
           ifnot = false;
           break;
         }
 
-        case 'Vn':
-        case 'Vs':
-        case 'Ve':
-        case 'Vw': {
+        case 'Wn':
+        case 'Ws':
+        case 'We':
+        case 'Ww': {
           if (!switchopen) {
             var GFX_COLS = 8;
             var GFX_ROWS = 12;
@@ -1263,28 +1263,28 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var noScroll = !!(options && options.noScroll);
 
             if (airLock) {
-              if (word === 'Vn') {
+              if (word === 'Wn') {
                 dirChar = 'N';
                 if (row === 0) moveBlocked = true;
                 else {
                   tempZ = currentZ - GFX_COLS;
                   if (!noScroll && Math.floor(tempZ / GFX_COLS) === 0) isEdge = true;
                 }
-              } else if (word === 'Vs') {
+              } else if (word === 'Ws') {
                 dirChar = 'S';
                 if (row === GFX_ROWS - 1) moveBlocked = true;
                 else {
                   tempZ = currentZ + GFX_COLS;
                   if (!noScroll && Math.floor(tempZ / GFX_COLS) === GFX_ROWS - 1) isEdge = true;
                 }
-              } else if (word === 'Ve') {
+              } else if (word === 'We') {
                 dirChar = 'E';
                 if (col === GFX_COLS - 1) moveBlocked = true;
                 else {
                   tempZ = currentZ + 1;
                   if (!noScroll && tempZ % GFX_COLS === GFX_COLS - 1) isEdge = true;
                 }
-              } else if (word === 'Vw') {
+              } else if (word === 'Ww') {
                 dirChar = 'W';
                 if (col === 0) moveBlocked = true;
                 else {
@@ -1293,19 +1293,19 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                 }
               }
             } else {
-              if (word === 'Vn') {
+              if (word === 'Wn') {
                 dirChar = 'N';
                 if (row === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
                 else tempZ = currentZ - GFX_COLS;
-              } else if (word === 'Vs') {
+              } else if (word === 'Ws') {
                 dirChar = 'S';
                 if (row === GFX_ROWS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
                 else tempZ = currentZ + GFX_COLS;
-              } else if (word === 'Ve') {
+              } else if (word === 'We') {
                 dirChar = 'E';
                 if (col === GFX_COLS - 1) { if (noScroll) moveBlocked = true; else isEdge = true; }
                 else tempZ = currentZ + 1;
-              } else if (word === 'Vw') {
+              } else if (word === 'Ww') {
                 dirChar = 'W';
                 if (col === 0) { if (noScroll) moveBlocked = true; else isEdge = true; }
                 else tempZ = currentZ - 1;
@@ -1378,15 +1378,15 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                     targetZ = currentZ;
                   }
                 } else if (airLock) {
-                  if (word === 'Vn') targetZ = tempZ + ((GFX_ROWS - 1) * GFX_COLS);
-                  if (word === 'Vs') targetZ = tempZ - ((GFX_ROWS - 1) * GFX_COLS);
-                  if (word === 'Ve') targetZ = tempZ - (GFX_COLS - 1);
-                  if (word === 'Vw') targetZ = tempZ + (GFX_COLS - 1);
+                  if (word === 'Wn') targetZ = tempZ + ((GFX_ROWS - 1) * GFX_COLS);
+                  if (word === 'Ws') targetZ = tempZ - ((GFX_ROWS - 1) * GFX_COLS);
+                  if (word === 'We') targetZ = tempZ - (GFX_COLS - 1);
+                  if (word === 'Ww') targetZ = tempZ + (GFX_COLS - 1);
                 } else {
-                  if (word === 'Vn') targetZ = ((GFX_ROWS - 1) * GFX_COLS) + col;
-                  if (word === 'Vs') targetZ = col;
-                  if (word === 'Ve') targetZ = (row * GFX_COLS);
-                  if (word === 'Vw') targetZ = (row * GFX_COLS) + (GFX_COLS - 1);
+                  if (word === 'Wn') targetZ = ((GFX_ROWS - 1) * GFX_COLS) + col;
+                  if (word === 'Ws') targetZ = col;
+                  if (word === 'We') targetZ = (row * GFX_COLS);
+                  if (word === 'Ww') targetZ = (row * GFX_COLS) + (GFX_COLS - 1);
                 }
               } else if (!airLock) {
                 column = activeTape.length;
@@ -1400,7 +1400,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             }
 
             var newAvatar = state.avatar;
-            if (word === 'Ve' || word === 'Vw') {
+            if (word === 'We' || word === 'Ww') {
               if (_deps && typeof _deps.flipAvatarDirection === 'function') {
                 newAvatar = _deps.flipAvatarDirection(newAvatar, word);
               } else if (typeof flipAvatarDirection === 'function') {
@@ -1420,7 +1420,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vt': {
+        case 'Wt': {
           var secToken  = activeTape.slice(column, column + 2); column += 2;
           var itemToken = activeTape.slice(column, column + 2); column += 2;
 
@@ -1459,7 +1459,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vv': {
+        case 'Wv': {
           var secToken = activeTape.slice(column, column + 2); column += 2;
           var zToken   = activeTape.slice(column, column + 2); column += 2;
 
@@ -1498,7 +1498,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vc': {
+        case 'Wc': {
           if (!switchopen) {
             if (!ifnot) {
               var cityChar = _cityCharFromWorld(state.sector.charAt(1));
@@ -1549,7 +1549,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vl': {
+        case 'Wl': {
           if (!switchopen) {
             var activeSectors = {};
 
@@ -1602,7 +1602,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
 
             var pCSV = pCSVArr.join('~');
             var knownSectorsStr = knownSectorsArr.join('');
-            output += "Vl" + state.sector + state.zStr + pCSV + "|" + knownSectorsStr;
+            output += "Wl" + state.sector + state.zStr + pCSV + "|" + knownSectorsStr;
           }
           break;
         }
@@ -1694,7 +1694,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vx': {
+        case 'Wx': {
           var token = activeTape.slice(column, column + 2); column += 2;
 
           if (!switchopen) {
@@ -1734,7 +1734,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       var markerToDelete = null;
 
                       for (var i = 0; i < files.length; i++) {
-                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Wx' && files[i].substring(4, 6) === oId) {
                           originalId = files[i].substring(2, 4);
                           markerToDelete = files[i];
                           break;
@@ -1745,7 +1745,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                         await _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
                       }
                       if (originalId !== newId) {
-                        var markerFile = 'Vx' + originalId + newId;
+                        var markerFile = 'Wx' + originalId + newId;
                         var tsMarker = _deps.futureTimestamp(1);
                         await _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
                       }
@@ -1769,7 +1769,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vy': {
+        case 'Wy': {
           var token = activeTape.slice(column, column + 2); column += 2;
 
           if (!switchopen) {
@@ -1811,14 +1811,14 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                       var markerToDelete = null;
 
                       for (var i = 0; i < files.length; i++) {
-                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vx' && files[i].substring(4, 6) === oId) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Wx' && files[i].substring(4, 6) === oId) {
                           originalId = files[i].substring(2, 4);
                           break;
                         }
                       }
 
                       for (var i = 0; i < files.length; i++) {
-                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Vy' && files[i].substring(2, 4) === originalId) {
+                        if (files[i].length === 6 && files[i].substring(0, 2) === 'Wy' && files[i].substring(2, 4) === originalId) {
                           markerToDelete = files[i];
                           break;
                         }
@@ -1828,7 +1828,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
                         await _deps.fileDelete(driveName, '/', 'w/' + oSector + '/' + markerToDelete, sessionToken);
                       }
 
-                      var markerFile = 'Vy' + originalId + targetZStr;
+                      var markerFile = 'Wy' + originalId + targetZStr;
                       var tsMarker = _deps.futureTimestamp(1);
                       await _deps.fileSave(driveName, '/', 'w/' + oSector + '/' + markerFile, '', sessionToken, sessionToken, tsMarker);
 
@@ -1851,7 +1851,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
-        case 'Vz': {
+        case 'Wz': {
           var zToken = activeTape.slice(column, column + 2); column += 2;
           if (!switchopen) {
             if (ifnot) {
@@ -2159,12 +2159,12 @@ function calculateTargetSector(currentSector, dirChar, maxMapBounds, roundWorld)
 }
 
 function flipAvatarDirection(avatarStr, cmd) {
-  if (!avatarStr || (cmd !== 'Ve' && cmd !== 'Vw')) return avatarStr;
+  if (!avatarStr || (cmd !== 'We' && cmd !== 'Ww')) return avatarStr;
 
   var headBody = avatarStr.slice(0, 4);
   var rest = avatarStr.slice(4);
 
-  if (cmd === 'Ve') {
+  if (cmd === 'We') {
     headBody = headBody.replace(/[ACEG]/g, function (c) {
       return String.fromCharCode(c.charCodeAt(0) + 1);
     });

@@ -799,8 +799,8 @@ function getInventoryActions(itemId, clientX, clientY) {
         const worn = isItemWorn(itemId);
         actions.push({
             label: `${getWearSlotVerb(itemId, worn)} ${label}`,
-            gfxCmd: `SDVu${itemId}`,
-            action: () => gfxClick(`SDVu${itemId}`)
+            gfxCmd: `SDWu${itemId}`,
+            action: () => gfxClick(`SDWu${itemId}`)
         });
     }
 
@@ -821,8 +821,8 @@ function getInventoryActions(itemId, clientX, clientY) {
 
     actions.push({
         label: `Drop ${label}`,
-        gfxCmd: `SDVd${itemId}`,
-        action: () => gfxClick(`SDVd${itemId}`)
+        gfxCmd: `SDWd${itemId}`,
+        action: () => gfxClick(`SDWd${itemId}`)
     });
 
     return actions;
@@ -2001,13 +2001,13 @@ function gfxClick(bytecode) {
             window.gfxDo += data;
             flushNetworkNow();
             break;
-        case 'VA':
+        case 'WA':
             avatarWizardStep = 'submitting';
             avatarSubmitTicks = 0;
             if (typeof setPopForce === 'function') setPopForce('hidden');
             if (typeof hpop === 'function') hpop();
             if (window.gfxDo === 'RF') window.gfxDo = '';
-            window.gfxDo += 'VA' + (data.endsWith('--') ? data : data + '--');
+            window.gfxDo += 'WA' + (data.endsWith('--') ? data : data + '--');
             flushNetworkNow();
             break;
         default:
@@ -2122,7 +2122,7 @@ window.invdown = function(code) {
         let html = `<div align="center">`;
         html += `<strong>${desc}</strong><p>`;
         html += `<img src="${iconDir}${item}.png" width="32" height="32" style="image-rendering:pixelated;"><p>`;
-        html += `<a href="gfx:SDVd${item}">Drop</a> &nbsp; `;
+        html += `<a href="gfx:SDWd${item}">Drop</a> &nbsp; `;
         html += `<a href="gfx:ID${window.playerItem.substring(0, 2)}${zStr}">Back</a>`;
         html += `</div>`;
         pop(html, 'center');
@@ -2378,7 +2378,7 @@ window.serverdown = function(code) {
             const msg = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
             setServerMessage(msg);
-        } else if (verb === 'Vh') {
+        } else if (verb === 'Wh') {
             popNot = false;
             const endIdx = code.indexOf('--', col);
             const rawText = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
@@ -2396,13 +2396,13 @@ window.serverdown = function(code) {
             const labelHtml = formatPopText(rawLabel);
             const target = escapeAttr('OC' + objId + objZ + opt);
             dialogParts.push(`<a href="gfx:${target}" style="color:var(--html-link,#00aaff); text-decoration:underline; cursor:pointer;">${labelHtml}</a> `);
-        } else if (verb === 'Vk') {
+        } else if (verb === 'Wk') {
             popNot = false;
             const endIdx = code.indexOf('--', col);
             const rawNum = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
             dialogParts.push(escapeAttr(rawNum));
-        } else if (verb === 'Vo') {
+        } else if (verb === 'Wo') {
             const itemCode = code.substring(col, col + 2);
             col += 2;
             const asName = popNot;
@@ -2430,7 +2430,7 @@ window.serverdown = function(code) {
                 const iconDir = (window.CylonGFX && window.CylonGFX.gfxIconDir) ? window.CylonGFX.gfxIconDir : 'i/';
                 dialogParts.push(`<a href="gfx:${target}" title="${label}" style="display:inline-block; vertical-align:middle; text-decoration:none; padding:2px; cursor:pointer;"><img src="${iconDir}${escapeAttr(itemCode)}.png" width="32" height="32" alt="${label}" style="display:block; image-rendering:pixelated;"></a> `);
             }
-        } else if (verb === 'VC') {
+        } else if (verb === 'WC') {
             const endIdx = code.indexOf('--', col);
             const rawJson = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
@@ -2440,7 +2440,7 @@ window.serverdown = function(code) {
                     window.CylonGFX.syncChatBubbles(Array.isArray(list) ? list : []);
                 }
             } catch (err) {}
-        } else if (verb === 'Vi') {
+        } else if (verb === 'Wi') {
             const endIdx = code.indexOf('--', col);
             const inv = endIdx < 0 ? code.substring(col) : code.substring(col, endIdx);
             col = endIdx < 0 ? code.length : endIdx + 2;
@@ -2448,17 +2448,17 @@ window.serverdown = function(code) {
             if (typeof window.renderInventory === 'function') {
                 window.renderInventory(inv);
             }
-        } else if (verb === 'Va') {
+        } else if (verb === 'Wa') {
             const endIdx = code.indexOf('--', col);
             col = endIdx < 0 ? code.length : endIdx + 2;
-        } else if (verb === 'Vr') {
+        } else if (verb === 'Wr') {
             const objId = code.substring(col, col + 2);
             const objZStr = code.substring(col + 2, col + 4);
             col += 4;
             removeObjectFromDOM(objId, objZStr);
-        } else if (verb === 'Vg') {
+        } else if (verb === 'Wg') {
             openCPanelRegister();
-        } else if (verb === 'Vq') {
+        } else if (verb === 'Wq') {
             repeatLast = true;
         }
 
@@ -2665,7 +2665,7 @@ function showAvatarHeadPopup(sex) {
         const head = prefix + String.fromCharCode(97 + i);
         const avatarCode = head + body;
         headsHtml +=
-            `<a href="gfx:VA${avatarCode}--" style="display:inline-flex; flex-direction:column; align-items:center; text-decoration:none; padding:4px; border:1px solid var(--fg-color,#0f0); border-radius:4px;">` +
+            `<a href="gfx:WA${avatarCode}--" style="display:inline-flex; flex-direction:column; align-items:center; text-decoration:none; padding:4px; border:1px solid var(--fg-color,#0f0); border-radius:4px;">` +
             `<img src="${charDir}${head}.png" width="40" height="80" alt="${head}" style="image-rendering:pixelated; object-fit:contain;">` +
             `</a>`;
     }

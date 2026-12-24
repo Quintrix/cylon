@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 
+//
+// remove metadata for android:
+// mogrify - strip *.png
+//
+
 const fs = require('fs');
 const path = require('path');
 
@@ -60,3 +65,4 @@ module.exports = {
     DEFAULT_DIRS,
     generateTilesetIndexes
 };
+

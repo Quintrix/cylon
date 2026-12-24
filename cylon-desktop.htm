@@ -427,7 +427,7 @@ window.onload = async function() {
             if (entry.type !== 'file') continue;
             const fname = entry.name.substring(entry.name.lastIndexOf('/') + 1);
             if (fname.length < 4 || fname.length >= 8 || fname === 'm' || fname === 'e' || fname === 't') continue;
-            if (fname.startsWith('V') || fname.startsWith('X')) continue;
+            if (fname.startsWith('W') || fname.startsWith('X')) continue;
 
             try {
                 const content = await jdos.load(`${drive}:/${entry.name}`);

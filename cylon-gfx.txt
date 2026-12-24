@@ -18,16 +18,15 @@ Symbol Order = 0123456789_,-+=;'()[]@%{}^
 Image Directories:
   /t/  2D background tile PNGs (for world sectors)
   /i/  Item and object PNGs
-  /m/  4x4 pixel background tile PNGs (for Vl radar / world maps)
+  /m/  4x4 pixel background tile PNGs (for Wl radar / world maps)
   /c/  Player avatar component PNGs
 
 .gfx World Drive Directories:
   /a/  Alpha variables (config settings & saved global UNIVAC registers)
   /q/  Qandy Punch Code (QPC) [tag] macro files (3+ lowercase a-z / 0-9)
-  /w/  World root and sector folders (e.g. /w/Aa/)
-  /p/  Active online player position/avatar registry
-  /u/  Saved user account JSON snapshots
-  /b/  Active expiring chat bubble files
+  /w/  World root, sector folders (e.g. /w/Aa/), and active chat/tag files
+  /p/  Active online player registry (/p/<pubId>) & archive player profiles
+  /u/  Saved user account JSON files (on auth drive)
 
 ________________________________________________________________________________________
 
@@ -44,15 +43,16 @@ renders local .gfx worlds and connects to remote qandyland.js servers:
   gfx login <user> <pass>    Log into a player account on the server
   gfx new <user> <pass>      Create a new player account on the server
   gfx guest                  Log in as a guest player
+  gfx cookielogin            Log in using saved session cookie
   gfx logout                 Log out of the current server session
+  gfx who                    List players currently online in this world
 
   gfx tile                   Popup the tile code the cursor is currently on
-  gfx tile [code]            Change the tile code the cursor is currently on
+  gfx tile <code> [z]        Change tile code at cursor (or explicit Z on server)
   gfx fill [code|off|none]   Toggle continuous tile painting as cursor moves
   gfx tele <sector> [z]      Teleport cursor/player to sector [and Z-location]
   gfx item <code2>           Add item <code2> to the tile at cursor
-  gfx obj <code2> [data] [punchcode]
-                             Add object <code2> at cursor (data defaults to Za)
+  gfx obj <code2> [data]     Add object <code2> at cursor (data defaults to Za)
   gfx del <code2>            Delete static item/object <code2> at cursor (also: rm)
   gfx code <id|sec/file> [punchcode|null]
                              View or set an object's punch code on the server
@@ -64,8 +64,15 @@ renders local .gfx worlds and connects to remote qandyland.js servers:
   gfx [drive] <id|mod> <item> [description]
                              View or override an ItemID description (a/gfxItemID)
   gfx say <message>          Broadcast a chat bubble at your location
+  gfx global <message>       Broadcast a global world chat message
+  gfx team <message>         Broadcast a team chat message
+  gfx lmsg [message|null]    View or set persistent login banner (a/gfxLoginMsg)
+  gfx smsg [message|null]    View or set 1-min server message (a/gfxServerMsg)
+  gfx drop <item2> [msg]     Spawn random drops across open ground sectors
   gfx reset                  Return to spawn sector/Z (and reset avatar remotely)
   gfx save [sector]          Sync remote server sector files down to local drive
+  gfx upstash <save|load|list> [drive] [-y]
+                             Manage server .gfx archive persistence
   gfx export <file.gfx|<c>> [-y]
                              Export remote server drive to file or clipboard (<c>)
 
@@ -97,38 +104,49 @@ name whose file contents are its value. This lets Cylon OS, qandyland.js,
 UNIVAC, developers, and users inspect or edit configuration directly from the
 terminal without touching code.
 
-  gfxCharDir       Character avatar image directory (default: c/)
-  gfxIconDir       Item/object icon image directory (default: i/)
-  gfxTileDir       Background tile image directory (default: t/)
-  gfxMapsDir       4x4 radar map tile image directory (default: m/)
-  gfxTileSize      Pixel size of tiles/icons (32, 48, 64, etc.)
-  gfxGridWide      Sector width in number of tiles (fallback: mapx)
-  gfxGridTall      Sector height in number of tiles (fallback: mapy)
-  gfxGridStretch   If 'true', stretch grid to fill available screen
-  gfxLowerBound    Lower-right sector bounds of map (e.g. Hh, Zz)
-  gfxRoundWorld    If 'true', world wraps A <-> lower bound on edge scroll
-  gfxAirLock       If 'true', walking onto edge tiles triggers sector scroll
-  gfxZBase         Number base for Z-locations (10, 16, 36, or 52; default 10)
-  gfxCycle         Step animation speed in seconds (e.g. 0.2 = 200ms)
-  gfxTickRate      Server ping rate in ms (0 = single-player, 1000 = 1 second)
-  gfxCommandLog    If 'true', logs GFX actions via CylonCommand() in terminal
+  gfxCharDir         Character avatar image directory (default: c/)
+  gfxIconDir         Item/object icon image directory (default: i/)
+  gfxTileDir         Background tile image directory (default: t/)
+  gfxMapsDir         4x4 radar map tile image directory (default: m/)
+  gfxTileSize        Pixel size of tiles/icons (32, 48, 64, etc.)
+  gfxGridWide        Sector width in number of tiles (fallback: mapx)
+  gfxGridTall        Sector height in number of tiles (fallback: mapy)
+  gfxGridStretch     If 'true', stretch grid to fill available screen
+  gfxLowerBound      Lower-right sector bounds of map (e.g. Hh, Zz)
+  gfxRoundWorld      If 'true', world wraps A <-> lower bound on edge scroll
+  gfxAirLock         If 'true', walking onto edge tiles triggers sector scroll
+  gfxScroll          If 'false', disables sector edge scrolling locally
+  gfxZBase           Number base for Z-locations (10, 16, 36, or 52; default 10)
+  gfxCycle           Step animation speed in seconds (e.g. 0.2 = 200ms)
+  gfxTickRate        Server ping rate in ms (0 = non-polling, 1000 = 1 second)
+  gfxIdleOff         Idle disconnect timeout in ms (or 0/off to disable)
+  gfxCommandLog      If 'true', logs GFX actions via CylonCommand() in terminal
 
-  gfxSector        Current map sector being rendered locally
-  gfxSpawn         First map sector new/reset players start on
-  gfxSpawnZ        Z-location on gfxSpawn for new/reset players
-  gfxOdometer      4-char counter for assigning unique player IDs (e.g. AaAa)
-  gfxItemID        JSON map of ItemID overrides local to this .gfx drive
-  gfxUpstash       Upstash Redis namespace for persistent accounts (or off)
+  gfxSector          Current map sector being rendered locally
+  gfxSpawn           First map sector new/reset players start on
+  gfxSpawnZ          Z-location on gfxSpawn for new/reset players
+  gfxOdometer        4-char counter for assigning unique player IDs (e.g. AaAa)
+  gfxItemID          JSON map of ItemID overrides local to this .gfx drive
+  gfxWorld           If 'false', treats drive as non-world app (e.g. forums)
+  gfxUpstash         Persistent archive namespace for this .gfx drive (or off)
+  gfxAutoSave        Auto-save debounce delay in ms (or 'true'/'false')
+  gfxProfileArchive  If 'true', save player snapshots inside this .gfx drive
+  gfxLazyProfile     If 'true', defer creating player snapshot until updated
 
-  playerZ          Local cursor Z-location
-  playerItem       Local cursor item ID
-  playerDevTeam    Newline-separated lowercase usernames allowed remote GFX: edits
+  gfxLoginMsg        Persistent login banner synced to clients via S^LM
+  gfxServerMsg       Expiring server announcement message
+  gfxRandomDrop      Scheduled random drop entries (<item2> [message] per line)
+  gfxRandomDropRate  Drop interval or range (e.g. 5m-15m, 10m, 300s, or off)
 
-  univacRegisters  Saved global UNIVAC registers ($_ through $@)
-  univacMoves      Player register (e.g. $m) storing remaining movement points
-  univacBootsOn    '00' = off; 2-char boot/mode code (Aa-Ae) enforces terrain
-                   walking rules and movement costs
-  univacTag        '00' = off; 2-char register (e.g. $z) used as dice max by Xt
+  playerZ            Local cursor Z-location
+  playerItem         Local cursor item ID
+  playerDevTeam      Newline-separated lowercase usernames allowed remote GFX: edits
+
+  univacRegisters    Saved global UNIVAC registers ($_ through $@)
+  univacMoves        Player register (e.g. $m) storing remaining movement points
+  univacBootsOn      '00' = off; 2-char boot/mode code (Aa-Ae) enforces terrain
+                     walking rules and movement costs
+  univacTag          '00' = off; 2-char register (e.g. $z) used as dice max by Xt
 
 World & Sector 1-Character System Files (/w/ and /w/<sector>/):
 
@@ -154,43 +172,55 @@ ________________________________________________________________________________
 
       Client -> Server:
 
-           ST                 Request session token -> returns ST<token>
-           RF                 Refresh current sector (idle poll)
-           Vl                 Look around (LOS radar beyond current sector)
-           Vn / Vs / Ve / Vw  Move North / South / East / West
-           Vu$$               Toggle wearing inventory item $$
-           Vd$$               Drop inventory item $$ at current location
-           ID$$##             Item $$ clicked at Z-location ##
-           OD$$##             Object $$ clicked at Z-location ## ($^ = obj data)
-           OC$$##%%           Object $$ clicked at Z-location ## with option %%
-           Xt%%%%             Tag player with 4-char public ID %%%%
-           Vb%%--             Broadcast chat bubble message %%
-           VA<avatar>--       Set player avatar string
-           LG                 Log in as guest
-           LI<user>--<pass>-- Log into existing account
-           LC<user>--<pass>-- Create new account
-           LO                 Log out
-           OO                 No-op (skip refresh and post-tick)
+           ST                       Request session token -> returns ST<token>
+           RF                       Refresh current sector (idle poll)
+           Wl                       Look around (LOS radar beyond current sector)
+           Wn / Ws / We / Ww        Move North / South / East / West
+           Wu$$                     Toggle wearing inventory item $$
+           Wd$$                     Drop inventory item $$ at current location
+           ID$$##                   Item $$ clicked at Z-location ##
+           OD$$##                   Object $$ clicked at Z-location ## ($^ = obj data)
+           OC$$##%%                 Object $$ clicked at Z-location ## with option %%
+           Xt%%%%                   Tag player with 4-char public ID %%%%
+           Wb%%--                   Broadcast sector chat bubble message %%
+           WG%%--                   Broadcast global world chat message %%
+           WT%%--                   Broadcast team chat message %%
+           WH                       Request online players list -> returns S^WH...--^S
+           WA<avatar>--             Set 4-char base avatar ([ABEF][a-z][CDGH][a-z])
+           LG                       Log in as guest
+           LK                       Log in using saved session cookie
+           LI<user>--<pass>--       Log into existing account
+           LC<user>--<pass>--[email--]  Create new account (optional email)
+           LO                       Log out
+           OO                       No-op (skip refresh and post-tick)
 
       Server -> Client:
 
-           ST<token>          Assigned session token
-           PI$$##%%%%         Player assigned item $$, Z-location ##, pubId %%%%
-           RF<sec><z><items>  Sector state + tilde-separated items/markers/chat
-           Vl<sec><z><data>   Look radar payload (players|visible|explored)
-           S^...^S            Server Plugs passed to client's serverdown():
-             S^Vi<inv>--^S        Sync player inventory string
-             S^Va--^S             Request client avatar selection
-             S^Vg^S               Display guest modal
-             S^Vh<text>--^S       Display popup text
+           ST<token>                Assigned session token
+           PI$$##%%%%               Player assigned item $$, Z-loc ##, pubId %%%%
+           RF<sec><z><items>        Sector state + tilde-separated items/markers
+           Wl<sec><z><data>         Look radar payload (players|visible|explored)
+           S^...^S                  Server Plugs passed to client's serverdown():
+             S^Wi<inv>--^S            Sync player inventory string
+             S^Wa--^S                 Request client avatar selection
+             S^Wg^S                   Display guest modal
+             S^Wq^S                   Repeat current skill action
+             S^Wh<text>--^S           Display popup text
              S^Xh<id><z><opt><text>--^S  Clickable popup text link
-             S^Vo<item>^S         Display item image (S^XnVo<item>^S = item name)
+             S^Wo<item>^S             Display item image (S^XnWo<item>^S = item name)
              S^Xo<id><z><opt><item>^S    Clickable item image (XnXo = item name)
-             S^Vk<num>--^S        Display number in popup
-             S^Vr<id><z>^S        Hide object <id> at <z> on client
-             S^LG/LI/LC/LO/LE##   Auth status & error codes (LE##)
+             S^Wk<num>--^S            Display number in popup
+             S^Wr<id><z>^S            Hide object <id> at <z> on client
+             S^WC<json>--^S           Sync sector/global/team/server chat messages
+             S^LM<msg>--^S            Sync login banner message (a/gfxLoginMsg)
+             S^WH<list>--^S           Online players list (name|pubId~...)
+             S^LG<name>--^S           Guest login confirmed
+             S^LI<name>--^S           Account login confirmed
+             S^LC<name>--LO--^S       Account created (logged out ready for login)
+             S^LO--^S                 Logged out
+             S^LE##^S                 Error code ##
 
-     ——————————————————————————————————————————————————————————————————————————
+     --------------------------------------------------------------------------
 
      The 'UNIVAC Punch Code Processor' processes text files as if they were
      punch cards programmed via a plugboard. Numbers 00-99 represent 0..99, and
@@ -201,11 +231,11 @@ ________________________________________________________________________________
      player register (stored inside the player's inventory file as $h05), or
      tracks items directly in inventory:
 
-       XiLaVtA1ZeXcXiLbVtH8ZeXc
+       XiLaWtA1ZeXcXiLbWtH8ZeXc
 
-     If player's inventory (Xi) has 'black hat' (La), teleport (Vt) to sector
+     If player's inventory (Xi) has 'black hat' (La), teleport (Wt) to sector
      A1 at item Ze's location, then close gate (Xc). If player's inventory (Xi)
-     has 'blue hat' (Lb), teleport (Vt) to sector H8 at item Ze's location,
+     has 'blue hat' (Lb), teleport (Wt) to sector H8 at item Ze's location,
      then close gate (Xc).
 
      Because there are no jumps/branches/goto/gosub, files are processed from
@@ -213,172 +243,215 @@ ________________________________________________________________________________
      tiny packets, this yields fast multiplayer processing.
 
      Punch Codes start with an upper-case letter followed by a lower-case
-     letter, numeral, or symbol. Whitespace, and newlines are stripped before
-     execution. Inside Vh text strings, use '_' for spaces and ';' for line
+     letter, numeral, or symbol. Whitespace and newlines are stripped before
+     execution. Inside Wh/Wb text strings, use '_' for spaces and ';' for line
      breaks.
 
      Qandy Punch Code (QPC) Macros:
        Any [tag] (3+ lowercase letters/numerals a-z, 0-9) is expanded from
-       /q/<tag> before execution (single/multi-pass up to 8 levels).
+       /q/<tag> before execution (multi-pass up to 8 levels).
 
      Legend:
        $$ = 2-char item/code or register ($a-$^)
        $r = 2-char register ($a-$z, $0-$9, $_-$@, $%, ${, $}, $^)
        ## = 2-char number (00-99), Base 52 math value (Aa-Z^), Z-loc, or $r
        %% = text validated: A-Za-z0-9_!@#$%^&*()-+=;:?,."'
-       -- = string/list terminator (e.g. VhHello_World!--)
+       -- = string/list terminator (e.g. WhHello_World!--)
 
-       ————————————————————————————————————————————————————————————————————————
+       ------------------------------------------------------------------------
 
      Code Format Description:
 
        [tag]       QPC Macro: expands contents of /q/<tag> (a-z0-9, 3+ chars).
 
-       S^   S^...^S
+       S^          S^...^S
                    Server Plug: emits raw plug string '...' directly to client's
                    serverdown() via S^...^S wrapper.
 
-       Va   Va$$--
+       Wa          Wa$$--
                    Avatar: if player has a pubId, sets player's avatar string
-                   to $$ until '--' (e.g. VaB0D0La--). Validated against
-                   [ABEF][0-9][CDGH][0-9]([LMN][a-z...])* .
+                   to $$ until '--' (e.g. WaBaDaLa--). Validated against
+                   [ABEF][a-z][CDGH][a-z]([LMN][a-z...])* .
 
-       Vb   Vb%%--
+       Wb          Wb%%--
                    Chat Bubble (Plugboard/Compiler): displays text %% as a chat
                    bubble above player's tile (spaces entered as '_' in raw).
+                   Note: currently processed by plugboard() and compiler; planned
+                   for UNIVAC punch card execution.
 
-       Vc   Vc     Enter city: moves player from world sector (e.g. Aa) to its
+       Wc          Wc
+                   Enter city: moves player from world sector (e.g. Aa) to its
                    corresponding extended city sector (e.g. A0).
-                   Use XnVc to exit city back to the overworld sector.
+                   Use XnWc to exit city back to the overworld sector.
 
-       Vd   Vd$$   Drop: if player has $$ in inventory, replace first $$ with
-                   Za and drop item $$ at current sector/Z (1-minute expiry).
-                   Use XnVd$$ to pick up item $$ at current sector/Z into an
-                   empty Za inventory slot.
+       Wd          Wd$$
+                   Drop: if player has $$ in inventory, replace first $$ with
+                   Za, drop item $$ at current sector/Z (1-minute expiry), and
+                   emit S^Wi...--^S. Use XnWd$$ to pick up item $$ at current
+                   sector/Z into an empty Za inventory slot.
 
-       Ve   Ve     Move East (supports univacBootsOn, univacMoves, airLock,
+       We          We
+                   Move East (supports univacBootsOn, univacMoves, airLock,
                    roundWorld, edge scrolling, and avatar direction flip).
 
-       Vg   Vg     Guest modal: emits S^Vg^S to prompt guest login/signup on
-                   client. (Takes no operand; use XnVd$$ to pick up items.)
+       Wg          Wg
+                   Guest modal: emits S^Wg^S to prompt guest login/signup on
+                   client. (Takes no operand; use XnWd$$ to pick up items.)
 
-       Vh   Vh%%-- Text: sends popup text %% (use '_' for space, ';' for newline).
+       Wh          Wh%%--
+                   Text: sends popup text %% (use '_' for space, ';' for newline).
                    If preceded by Xh$$, emits clickable S^Xh<id><z>$$%%--^S.
 
-       Vi   Vi     Inventory: outputs S^Vi<inventory>--^S to client.
+       Wi          Wi
+                   Inventory: outputs S^Wi<inventory>--^S to client.
 
-       Vk   Vk$$   Number: displays value of $$ (00-99, Base 52 Aa-Z^, or $r)
-                   in popup via S^Vk<num>--^S (or S^Xh... if Xh$$ is active).
-                   Use XnVk$$ for big math pair value ($$ + next register).
+       Wk          Wk$$
+                   Number: displays value of $$ (00-99, Base 52 Aa-Z^, or $r)
+                   in popup via S^Wk<num>--^S (or S^Xh... if Xh$$ is active).
+                   Use XnWk$$ for big math pair value ($$ + next register).
 
-       Vl   Vl     Look around: returns player positions and explored sectors
+       Wl          Wl
+                   Look around: returns player positions and explored sectors
                    from active player locations.
 
-       Vm   Vm$$   Make item: spawns item $$ at player's current sector and Z
-                   with a 1-minute expiry. Use XnVm$$ to remove item $$ at
+       Wm          Wm$$
+                   Make item: spawns item $$ at player's current sector and Z
+                   with a 1-minute expiry. Use XnWm$$ to remove item $$ at
                    player's current sector and Z.
 
-       Vn   Vn     Move North.
+       Wn          Wn
+                   Move North.
 
-       Vo   Vo$$   Object/Item image: displays item $$'s icon via S^Vo$$^S.
-                   Use XnVo$$ to display item's ItemID() name instead of image.
+       Wo          Wo$$
+                   Object/Item image: displays item $$'s icon via S^Wo$$^S.
+                   Use XnWo$$ to display item's ItemID() name instead of image.
                    If preceded by Xh$$, emits clickable S^Xo (or S^XnXo).
 
-       Vp   Vp$$   Popup overhead: renders item $$ (or register value) above
+       Wp          Wp$$
+                   Popup overhead: renders item $$ (or register value) above
                    the player's head for 0.8 seconds.
 
-       Vq   Vq     Repeat current skill action
+       Wq          Wq
+                   Repeat current skill action: emits S^Wq^S to client.
 
-       Vr   Vr$$   Remove object: hides object $$ at player's current Z on the
-                   client (re-spawns on sector scroll).
+       Wr          Wr$$
+                   Remove object: hides object $$ at player's current Z on the
+                   client via S^Wr$$<z>^S (re-spawns on sector scroll).
 
-       Vs   Vs     Move South.
+       Ws          Ws
+                   Move South.
 
-       Vt   Vt$$%% Teleport to sector $$ at the Z-location of item %% in that
-                   sector (e.g. VtA1Ze). Requires $$ to be listed in the current
-                   sector's 'e' exits file; use XnVt$$%% to bypass exit check.
+       Wt          Wt$$%%
+                   Teleport to sector $$ at the Z-location of item %% in that
+                   sector (e.g. WtA1Ze). Requires $$ to be listed in the current
+                   sector's 'e' exits file; use XnVt-equivalent XnWt$$%% to
+                   bypass exit check. Fires w/<old>/z and w/<new>/a hooks.
+
+       Wu          Wu$$
+                   Wear/Unwear: toggles wearing item $$ ([LMN][a-z...]) if
+                   present in player's inventory. L and M share the hat/helm
+                   slot; N uses its own slot.
+
+       Wv          Wv$$##
+                   Teleport to sector $$ at explicit Z-location ##. Requires $$
+                   in current sector's 'e' exits file unless XnWv$$## is used.
                    Fires w/<old>/z and w/<new>/a sector hooks.
 
-       Vu   Vu$$   Wear/Unwear: toggles wearing item $$ ([LMN][a-z...]) if
-                   present in player's inventory.
+       Ww          Ww
+                   Move West.
 
-       Vv   Vv$$## Teleport to sector $$ at explicit Z-location ##. Requires $$
-                   in current sector's 'e' exits file unless XnVv$$## is used.
-                   Fires w/<old>/z and w/<new>/a sector hooks.
-
-       Vw   Vw     Move West.
-
-       Vx   Vx$$   Object ID: renames the active object's ID to $$ (and emits
-                   1-minute Vx sync marker). Use XnVx$r to read the active
+       Wx          Wx$$
+                   Object ID: renames the active object's ID to $$ (and emits
+                   1-minute Wx sync marker). Use XnWx$r to read the active
                    object's current 2-char ID into register $r.
 
-       Vy   Vy##   Object Z: moves the active object to Z-location ## (and emits
-                   1-minute Vy sync marker). Use XnVy$r to read the active
+       Wy          Wy##
+                   Object Z: moves the active object to Z-location ## (and emits
+                   1-minute Wy sync marker). Use XnWy$r to read the active
                    object's current 2-char Z into register $r.
 
-       Vz   Vz##   Player Z: moves player to Z-location ## on current sector,
-                   bypassing terrain and move-point limits. Use XnVz$r to read
+       Wz          Wz##
+                   Player Z: moves player to Z-location ## on current sector,
+                   bypassing terrain and move-point limits. Use XnWz$r to read
                    the player's current 2-char Z into register $r.
 
-       Xa   Xa$$<inv>--
+       Xa          Xa$$<inv>--
                    Alpha / Claim player: assigns player item $$ and optional
-                   starting inventory string until '--'. On first claim,
-                   generates unique 4-char pubId from a/gfxOdometer and spawns
-                   at a/gfxSpawn & a/gfxSpawnZ. If upgrading a 'Za' ghost
-                   player, swaps to $$ and sends S^Va--^S. Cannot change team
+                   starting inventory string until '--' (any $a-$z/$0-$9 in
+                   <inv> are initialized; bare $r defaults to 01). On first
+                   claim, generates unique 4-char pubId from a/gfxOdometer and
+                   spawns at a/gfxSpawn & a/gfxSpawnZ. If upgrading a 'Za' ghost
+                   player, swaps to $$ and sends S^Wa--^S. Cannot change team
                    once $$ != Za (prevents turn-coat exploit).
 
-       Xb   Xb$$## Big math: adds single value ## (00-99, Base 52 Aa-Z^, or $r
+       Xb          Xb$$##
+                   Big math: adds single value ## (00-99, Base 52 Aa-Z^, or $r
                    without push) to register $$ with push into register $$ + 1
                    (radix 1352 per register; max pair 1,352^2 - 1 = 1,827,903).
                    Use XnXb$$## to subtract ## from $$ with pull from $$ + 1.
                    Note: push/pull stops at $9, $@, $%, $}, and $^ ($z pushes
                    into $0).
 
-       Xc   Xc     Close logic switch: resets switchopen = false and
+       Xc          Xc
+                   Close logic switch: resets switchopen = false and
                    ifnot = false.
 
-       Xd   Xd$r## Dice roll: sets register $r to a random integer between the
+       Xd          Xd$r##
+                   Dice roll: sets register $r to a random integer between the
                    current value of $r and ## (clamped 00-99).
 
-       Xe   Xe#### If equal: closes switch if arg1 == arg2 (use XnXe for !=).
+       Xe          Xe####
+                   If equal: keeps switch closed if arg1 == arg2 (use XnXe for
+                   !=). Supports 00-99, registers, or 2-char codes.
 
-       Xf   Xf$$## Big math if equal: compares big math pair value of $$ and ##
+       Xf          Xf$$##
+                   Big math if equal: compares big math pair value of $$ and ##
                    (register operands include their push register $$ + 1).
                    Use XnXf$$## for !=.
 
-       Xg   Xg     If guest: executes block only if current player is a guest.
+       Xg          Xg
+                   If guest: executes block only if current player is a guest.
                    Use XnXg for logged-in (non-guest) players.
 
-       Xh   Xh$$   Href: sets option $$ for the next Vh, Vo, or Vk so the
+       Xh          Xh$$
+                   Href: sets option $$ for the next Wh, Wo, or Wk so the
                    popup item/text becomes a clickable link sending OC back to
                    the clicked object with option $$.
 
-       Xi   Xi$$   If inventory: checks if $$ is in player's inventory.
+       Xi          Xi$$
+                   If inventory: checks if $$ is in player's inventory.
                    Use XnXi$$ to require $$ NOT in inventory.
 
-       Xj   Xj$$   If wearing: checks if $$ is in player's avatar string.
+       Xj          Xj$$
+                   If wearing: checks if $$ is in player's avatar string.
                    Use XnXj$$ to require $$ NOT in avatar string.
 
-       Xk   Xk$$## Big math compare: executes block if big math pair value of $$
+       Xk          Xk$$##
+                   Big math compare: executes block if big math pair value of $$
                    is less than ## ($$ < ##). Use XnXk$$## for strictly
                    greater than ($$ > ##).
 
-       Xl   Xl#### If less than: executes block if arg1 < arg2.
+       Xl          Xl####
+                   If less than: executes block if arg1 < arg2.
                    Use XnXl#### for greater than (>).
 
-       Xm   Xm$r## Math: adds ## to value in register $r (clamped 00-99).
+       Xm          Xm$r##
+                   Math: adds ## to value in register $r (clamped 00-99).
                    Use XnXm$r## to subtract ## from $r (clamped 00-99).
 
-       Xn   Xn     NOT gate: flips the next logic condition or verb modifier.
+       Xn          Xn
+                   NOT gate: flips the next logic condition or verb modifier.
 
-       Xr   Xr$$$$ Replace: replaces first occurrence of item1 with item2 in
+       Xr          Xr$$$$
+                   Replace: replaces first occurrence of item1 with item2 in
                    player's inventory (e.g. XrZaIa = gain crab, XrIaZa = lose).
 
-       Xs   Xs$r## Set register: sets register $r equal to literal ## or value
+       Xs          Xs$r##
+                   Set register: sets register $r equal to literal ## or value
                    of another register.
 
-       Xt   Xt%%%% Tag player with 4-char public ID %%%%. Requires target to be
+       Xt          Xt%%%%
+                   Tag player with 4-char public ID %%%%. Requires target to be
                    on an opposite team (Sa-Sd) and a/univacTag to name a valid
                    register (e.g. $z). Creates w/<sec>/Xt%%%% containing
                    <attackerId><roll> (1-min expiry). When target ticks, w/t
@@ -391,14 +464,15 @@ ________________________________________________________________________________
                        XnXm$^$a XnXm$z$^    //   $z = $z - ($^ - $a)
                      Xc
 
-       Xx   Xx     Exit: terminates execution of the current punch card script
-                   immediately (when switch is closed).
+       Xx          Xx
+                   Exit: terminates execution of the current punch card script
+                   immediately when switch is closed (or closes switch if open).
 
-       Xz   Xz$$##%%
+       Xz          Xz$$##%%
                    Tile edit: changes 'm' tile on sector $$ at Z-location ##
                    to tile %% and places a temporary 1-minute Xz sync marker.
 
-     ——————————————————————————————————————————————————————————————————————————
+     --------------------------------------------------------------------------
 
         $* Registers (Variables):
 
@@ -419,7 +493,7 @@ ________________________________________________________________________________
                         $%, ${, and $} serve as temporary index/scratch
                         registers.
 
-     ——————————————————————————————————————————————————————————————————————————
+     --------------------------------------------------------------------------
 
      Item ID Codes - the 'nouns' in the punch code language.
      cylon-gfx-itemid.js contains the master list of ItemID codes, which can
@@ -428,7 +502,7 @@ ________________________________________________________________________________
 
      Items are sorted by the first character of their ID:
 
-       A -- travel items (boots: Aa-Ae)
+       A -- travel items (boots: Aa-Ae, boat: Af) & system icons (Aq-Az)
        B -- tools
        C -- items
        D -- quest items
@@ -442,20 +516,20 @@ ________________________________________________________________________________
        L -- hats (worn in avatar)
        M -- swords / helms (worn in avatar)
        N -- shields / swords (worn in avatar)
-       O -- shields
-       P -- unused
+       O -- shields / rings / gauntlets
+       P -- enemies
        Q -- unused
        R -- unused
        S -- player items (have pubId + avatar attached; teams Sa-Sd)
        T -- buildings (images can be larger than 32x32)
        U -- buildings (images can be larger than 32x32)
-       V -- v-verbs (game commands)
-       W -- reserved / legacy
+       V -- buildings / structures (32px+, available Va-V^)
+       W -- w-verbs (UI / game commands)
        X -- x-logic (logic gates)
        Y -- server items that have punch code
        Z -- server items that have punch code (Za = nothing/null, Zj = trigger w/f)
 
-     ——————————————————————————————————————————————————————————————————————————
+     --------------------------------------------------------------------------
 
       Map sectors run from 'Aa' up to the bounds in a/gfxLowerBound (default
       'Hh', 8x8 sectors).
@@ -467,14 +541,14 @@ ________________________________________________________________________________
         a-z  = overworld sectors
         0-9_,-+=;'()[]@%{}^ = matching extended city / interior sectors
 
-      Using Vc / XnVc, a player can enter/exit interiors, dungeons, or upper
+      Using Wc / XnWc, a player can enter/exit interiors, dungeons, or upper
       levels seamlessly, giving worlds a third spatial dimension.
 
-     ——————————————————————————————————————————————————————————————————————————
+     --------------------------------------------------------------------------
 
      Programming Clients:
 
-     cylon-gfx.js handles networking (ST/RF/Vl), rendering, avatar layering,
+     cylon-gfx.js handles networking (ST/RF/Wl), rendering, avatar layering,
      movement prediction, and chat bubbles. A game client (such as
      cylon-capflag.htm or cylon-queville.htm) plugs into cylon-gfx.js using
      these optional global callbacks:
