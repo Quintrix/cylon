@@ -1,122 +1,970 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Qandy Pocket Computer — qandy.net</title>
-  <style>
-    * {
-      box-sizing: border-box;
-    }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>qandy.net</title>
+<link rel="icon" type="image/png" href="/i/Zd.png">
+<style>
+  * {
+    box-sizing: border-box;
+  }
 
-    body {
-      margin: 0;
-      padding: 40px 20px;
-      background-color: #000000;
-      color: #e0e0e0;
-      font-family: "Courier New", Courier, monospace;
-      display: flex;
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100%;
+    background-color: #000000;
+    color: #e8f0eb;
+    font-family: 'Courier New', Courier, monospace;
+  }
+
+  body {
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .portal-screen {
+    width: 100%;
+    max-width: 760px;
+    background-color: #000000;
+    color: #e8f0eb;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .portal-top {
+    text-align: center;
+  }
+
+  .portal-logo {
+    display: block;
+    margin: 0 auto 6px auto;
+    max-width: 100%;
+    max-height: clamp(44px, 16dvh, 96px);
+    width: auto;
+    height: auto;
+    image-rendering: pixelated;
+  }
+
+  .portal-logo-cylon {
+    max-width: calc(100% / 1.3);
+    zoom: 1.3;
+  }
+
+  .portal-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(10px, 2.5vw, 22px);
+    align-items: stretch;
+  }
+
+  .portal-col-login {
+    border-right: 2px solid #000000;
+    padding-right: clamp(10px, 2.5vw, 22px);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .portal-col-preview {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .portal-preview-body {
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .portal-link-list {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 0.8ch;
+    row-gap: 6px;
+    align-items: baseline;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: clamp(13px, 2.6vh, 15px);
+    line-height: 1.5;
+    text-align: left;
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .portal-link-key {
+    text-align: right;
+    white-space: nowrap;
+    color: #e8f0eb;
+  }
+
+  .portal-link-desc {
+    color: #00ff00;
+  }
+
+  .portal-col-title {
+    font-size: clamp(15px, 3vh, 18px);
+    font-weight: bold;
+    color: #ffffff;
+    text-align: center;
+    letter-spacing: 1px;
+    margin-bottom: 2px;
+  }
+
+  a,
+  .portal-link {
+    color: #00ffff;
+    font-weight: bold;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  a:visited,
+  .portal-link:visited {
+    color: #00ffff;
+  }
+  a:hover,
+  .portal-link:hover {
+    color: #ffffff;
+  }
+  a:active,
+  .portal-link:active {
+    color: #ff6666;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  select {
+    width: 100%;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    padding: 6px 8px;
+    background: #111614;
+    color: #ffffff;
+    border: 2px solid #49715c;
+    border-radius: 0;
+    outline: none;
+  }
+  input::placeholder {
+    color: #7ca08d;
+    opacity: 0.75;
+  }
+  input:focus,
+  select:focus {
+    border-color: #00ffff;
+  }
+
+  button,
+  .btn-link {
+    display: inline-block;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    padding: 6px 12px;
+    background: #1a241f;
+    color: #ffffff;
+    border: 2px solid #88b694;
+    border-radius: 0;
+    cursor: pointer;
+    text-decoration: none;
+    touch-action: manipulation;
+  }
+  button:hover,
+  .btn-link:hover {
+    background: #2b3d34;
+    color: #ffffff;
+  }
+  button.primary,
+  .btn-link.primary {
+    background: #9ad284;
+    color: #000000;
+    border-color: #ffffff;
+  }
+  button.primary:hover,
+  .btn-link.primary:hover {
+    filter: brightness(1.08);
+    color: #000000;
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .acct-row {
+    display: flex;
+    gap: 5px;
+    align-items: stretch;
+  }
+  .acct-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .forget-btn {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .save-pw-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: #9ec0ae;
+    cursor: pointer;
+    user-select: none;
+  }
+  .save-pw-row input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #9ad284;
+  }
+
+  .saved-badge {
+    font-size: 12px;
+    color: #9ad284;
+    background: #101914;
+    border: 1px dashed #6b9e78;
+    padding: 5px 7px;
+    text-align: center;
+  }
+
+  .portal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  .status-banner {
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: bold;
+    border: 2px solid #9ad284;
+    background: #101c15;
+    color: #9ad284;
+    text-align: center;
+  }
+  .status-banner.error {
+    border-color: #ff7777;
+    background: #4d1010;
+    color: #ffffff;
+  }
+
+  /* Registration & ToS Message Reader */
+  .reg-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .reg-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-bottom: 2px solid #2b4436;
+    padding-bottom: 6px;
+  }
+  .form-row {
+    display: flex;
+    gap: 8px;
+  }
+  .form-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .form-field label {
+    font-size: 12px;
+    color: #9ec0ae;
+    font-weight: bold;
+  }
+  .reg-notice {
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 7px 9px;
+    border: 1px dashed #b8c76f;
+    background: #111612;
+    color: #b8c76f;
+  }
+  .reg-tos-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 1px solid #49715c;
+    background: #111614;
+    color: #e8f0eb;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .reg-tos-row input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 2px 0 0 0;
+    flex: 0 0 auto;
+    accent-color: #9ad284;
+  }
+
+  /* BBCode inside ToS / Reader */
+  .bb-headline { font-size: 16px; font-weight: bold; margin: 4px 0; }
+  .bb-pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  .bb-code {
+    background: #000000;
+    border: 1px solid #49715c;
+    padding: 6px 8px;
+    margin: 5px 0;
+    overflow-x: auto;
+  }
+  .bb-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  .bb-quote { border-left: 3px solid #6b9e78; padding: 4px 8px; margin: 4px 0; }
+  .bb-img { max-width: 100%; max-height: 300px; height: auto; }
+  .bb-youtube { width: 100%; max-width: 440px; aspect-ratio: 16 / 9; border: 0; display: block; }
+  .msg-reader-meta { font-size: 11px; color: #9ec0ae; }
+
+  @media (max-width: 600px) {
+    .portal-cols {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .portal-col-login {
+      border-right: none;
+      border-bottom: 2px solid #2b4436;
+      padding-right: 0;
+      padding-bottom: 14px;
+    }
+    .form-row {
       flex-direction: column;
-      align-items: center;
-      min-height: 100vh;
     }
-
-    .container {
-      width: 100%;
-      max-width: 641px;
-      text-align: center;
-    }
-
-    .logo {
-      display: block;
-      width: 384px;
-      max-width: 100%;
-      height: auto;
-      margin: 0 auto 24px auto;
-    }
-
-    .info-box {
-      border: 2px solid #555555;
-      background-color: #0a0a0a;
-      padding: 28px 24px;
-      text-align: center;
-      box-shadow: 0 0 18px rgba(255, 255, 255, 0.06);
-    }
-
-    .title {
-      font-size: 1.4rem;
-      font-weight: bold;
-      color: #ffffff;
-      margin: 0 0 6px 0;
-      letter-spacing: 0.04em;
-    }
-
-    .subtitle {
-      font-size: 1rem;
-      color: #aaaaaa;
-      margin: 0 0 24px 0;
-      padding-bottom: 18px;
-      border-bottom: 1px solid #333333;
-    }
-
-    .links {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    .link-label {
-      display: block;
-      font-size: 1rem;
-      font-weight: bold;
-      color: #ffffff;
-      margin-bottom: 4px;
-    }
-
-    a {
-      color: #55ff55;
-      text-decoration: none;
-      word-break: break-all;
-      font-size: 0.95rem;
-    }
-
-    a:hover,
-    a:focus {
-      color: #99ff99;
-      text-decoration: underline;
-    }
-  </style>
+  }
+</style>
 </head>
 <body>
-  <main class="container">
-    <img class="logo" src="index.png" alt="Qandy" width="641" height="235">
 
-    <section class="info-box">
-      <h1 class="title">Qandy Pocket Computer</h1>
-      <p class="subtitle">Quintrix and Crew Software</p>
+<main class="portal-screen" id="qandy-portal-main"></main>
 
-      <ul class="links">
-        <li>
-          <span class="link-label">2029 Qandy Pocket Computer Prototype Release</span>
-          <a href="https://cylon.onrender.com/cylon.htm">https://cylon.onrender.com/cylon.htm</a>
-        </li>
-        <li>
-          <span class="link-label">1984 Qandy Pocket Computer Prototype Release</span>
-          <a href="https://quintrix.github.io/qandy/index.htm">https://quintrix.github.io/qandy/index.htm</a>
-        </li>
-        <li>
-          <span class="link-label">GitHub Repository</span>
-          <a href="https://github.com/Quintrix/cylon">https://github.com/Quintrix/cylon</a>
-        </li>
-        <li>
-          <span class="link-label">Magic Hat Donation - Thank You!</span>
-          <a href="https://www.paypal.com/paypalme/AmazingJoeJoe">https://www.paypal.com/paypalme/AmazingJoeJoe</a>
-        </li>
-      </ul>
-    </section>
-  </main>
+<script>
+(function () {
+  'use strict';
+
+  var MAX_SAVED_ACCOUNTS = 7;
+  var GITHUB_URL = 'https://github.com/Quintrix/cylon';
+  var mainEl = document.getElementById('qandy-portal-main');
+
+  var STATE = {
+    hostBase: '',
+    user: null,
+    accounts: [],
+    selectedAccount: '__other__',
+    authTab: 'login',       // 'login' | 'register'
+    tosText: '',
+    readingMsg: null,
+    submitting: false,
+    statusMsg: '',
+    statusErr: false,
+    loginDraft: { user: '', pass: '', savePassword: false },
+    regDraft:   { user: '', pass: '', confirm: '', agree: false }
+  };
+
+  function resolveHostBase() {
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      var p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c];
+    });
+  }
+
+  function fmtDate(ts) {
+    if (!ts || ts.length < 12) return ts || 'Unknown';
+    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
+  }
+
+  function setStatus(msg, isError) {
+    STATE.statusMsg = msg || '';
+    STATE.statusErr = !!isError;
+    var el = document.getElementById('portal-status');
+    if (!el) return;
+    if (!STATE.statusMsg) {
+      el.innerHTML = '';
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    el.innerHTML = '<div class="status-banner' + (STATE.statusErr ? ' error' : '') + '">' + esc(STATE.statusMsg) + '</div>';
+  }
+
+  async function authCall(payloadObj) {
+    var body = new URLSearchParams();
+    body.append('c', 'AUTH:' + JSON.stringify(payloadObj));
+    var res = await fetch(STATE.hostBase + '/qandyland.js', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function parseBBCode(input, allowMsg) {
+    if (!input) return '';
+    var html = String(input)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\r?\n/g, '<br>');
+
+    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
+    html = html
+      .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, '<pre class="bb-pre">$1</pre>')
+      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
+      .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
+      .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
+      .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, '<div class="bb-headline">$1</div>')
+      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
+      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
+      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
+      .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, '<div class="bb-code"><pre>$1</pre></div>');
+
+    html = html.replace(
+      /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
+      '<font color="$1">$2</font>'
+    );
+
+    var decodeEnt = function (s) {
+      return s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+              .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    };
+
+    var safeUrl = function (u) {
+      if (/<br>/i.test(String(u || ''))) return null;
+      var raw = decodeEnt(String(u || '').trim());
+      return /^https?:\/\/[^\s"'<>]+$/i.test(raw) ? raw : null;
+    };
+
+    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, function (_, u) {
+      var r = safeUrl(u);
+      return r ? '<a href="' + esc(r) + '" target="_blank" rel="noopener noreferrer">' + u + '</a>' : u;
+    });
+    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_, u, txt) {
+      var r = safeUrl(u);
+      return r ? '<a href="' + esc(r) + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>' : txt;
+    });
+    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, function (_, u) {
+      var r = safeUrl(u);
+      return r ? '<img class="bb-img" src="' + esc(r) + '" alt="" />' : '';
+    });
+    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, function (_, id) {
+      return '<iframe class="bb-youtube" src="https://www.youtube.com/embed/' + id + '" allowfullscreen></iframe>';
+    });
+
+    for (var i = 0; i < 99; i++) {
+      var next = html.replace(
+        /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
+        '<blockquote class="bb-quote">$1</blockquote>'
+      );
+      if (next === html) break;
+      html = next;
+    }
+
+    if (allowMsg) {
+      html = html.replace(
+        /\[msg=([a-z0-9][a-z0-9_-]*-\d+-\d+)\]((?:(?!\[\/?msg\b)[\s\S])*?)\[\/msg\]/gi,
+        function (_, rawRef, labelHtml) {
+          var ref = String(rawRef).toLowerCase();
+          var label = labelHtml && labelHtml.trim() ? labelHtml : ('#' + ref);
+          return '<a href="cylon.htm?load=cylon-forums.htm&msg=' + encodeURIComponent(ref) + '" class="portal-link" data-read-msg="' + esc(ref) + '">' + label + '</a>';
+        }
+      );
+    }
+
+    return html;
+  }
+
+  function normalizeAccounts(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(function (a) { return a && a.username; })
+      .slice(0, MAX_SAVED_ACCOUNTS)
+      .map(function (a) {
+        return { username: String(a.username), saved: !!a.saved };
+      });
+  }
+
+  function findAccountEntry(username) {
+    var key = String(username || '').toLowerCase();
+    for (var i = 0; i < STATE.accounts.length; i++) {
+      if (STATE.accounts[i].username.toLowerCase() === key) return STATE.accounts[i];
+    }
+    return null;
+  }
+
+  function syncSelectedAccount() {
+    if (STATE.selectedAccount !== '__other__' && findAccountEntry(STATE.selectedAccount)) {
+      return;
+    }
+    if (STATE.user && findAccountEntry(STATE.user.username)) {
+      STATE.selectedAccount = findAccountEntry(STATE.user.username).username;
+    } else if (STATE.accounts.length > 0) {
+      STATE.selectedAccount = STATE.accounts[0].username;
+    } else {
+      STATE.selectedAccount = '__other__';
+    }
+  }
+
+  async function ensureTosLoaded() {
+    if (STATE.tosText) return;
+    try {
+      var res = await authCall({ action: 'tos' });
+      STATE.tosText = (res && res.ok && res.tos) ? res.tos : 'I agree to the Terms of Service.';
+    } catch (e) {
+      STATE.tosText = 'I agree to the Terms of Service.';
+    }
+  }
+
+  async function doLogin() {
+    if (STATE.submitting) return;
+
+    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var u = chosen ? chosen.username : String(STATE.loginDraft.user || '').trim();
+    var useSaved = !!(chosen && chosen.saved);
+    var p = String(STATE.loginDraft.pass || '');
+    var savePw = useSaved ? true : !!STATE.loginDraft.savePassword;
+
+    if (!u) {
+      setStatus('Enter or select a username.', true);
+      return;
+    }
+    if (!useSaved && !p) {
+      setStatus('Enter password.', true);
+      return;
+    }
+
+    STATE.submitting = true;
+    var btn = document.getElementById('login-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      setStatus('Logging in...', false);
+      var res = await authCall({
+        action: 'login',
+        username: u,
+        password: p,
+        savePassword: savePw,
+        savedLogin: useSaved
+      });
+
+      if (!res || !res.ok) {
+        if (useSaved && chosen) chosen.saved = false;
+        setStatus((res && res.error) || 'Login failed.', true);
+        render();
+        return;
+      }
+
+      window.location.href = 'cylon.htm';
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      var b = document.getElementById('login-submit-btn');
+      if (b) b.disabled = false;
+    }
+  }
+
+  async function doForget(username) {
+    if (!username || STATE.submitting) return;
+    STATE.submitting = true;
+    try {
+      var res = await authCall({ action: 'forget', username: username });
+      if (res && res.ok) {
+        if (Array.isArray(res.accounts)) {
+          STATE.accounts = normalizeAccounts(res.accounts);
+        } else {
+          STATE.accounts = STATE.accounts.filter(function (a) {
+            return a.username.toLowerCase() !== username.toLowerCase();
+          });
+        }
+        if (Object.prototype.hasOwnProperty.call(res, 'user')) {
+          STATE.user = res.user || null;
+        } else if (STATE.user && STATE.user.username.toLowerCase() === username.toLowerCase()) {
+          STATE.user = null;
+        }
+        STATE.selectedAccount = STATE.accounts.length > 0 ? STATE.accounts[0].username : '__other__';
+        STATE.loginDraft.pass = '';
+        setStatus('Removed ' + username + ' from saved list.', false);
+        render();
+      } else {
+        setStatus((res && res.error) || 'Could not remove account.', true);
+      }
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+    }
+  }
+
+  async function doRegister() {
+    if (STATE.submitting) return;
+    var u = String(STATE.regDraft.user || '').trim();
+    var p = String(STATE.regDraft.pass || '');
+    var c = String(STATE.regDraft.confirm || '');
+    var agreed = !!STATE.regDraft.agree;
+
+    if (!u || !p || !c) { setStatus('Enter username, password, and confirm password.', true); return; }
+    if (!/^[A-Z]/.test(u)) { setStatus('Username must start with a capital letter (A-Z).', true); return; }
+    if (u.length < 3) { setStatus('Username must be at least 3 characters.', true); return; }
+    if (u.length >= 16) { setStatus('Username must be under 16 characters.', true); return; }
+    if (!/^[A-Za-z0-9]+$/.test(u)) { setStatus('Username must be letters and numbers only.', true); return; }
+    if (/^guest/i.test(u)) { setStatus('Username cannot start with "guest".', true); return; }
+    if (p.length < 4) { setStatus('Password must be at least 4 characters.', true); return; }
+    if (/[\r\n]/.test(p) || p.indexOf('--') !== -1) { setStatus('Invalid characters in password.', true); return; }
+    if (p !== c) { setStatus('Passwords do not match.', true); return; }
+    if (!agreed) { setStatus('You must agree to the Terms of Service.', true); return; }
+
+    STATE.submitting = true;
+    var btn = document.getElementById('reg-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      setStatus('Creating qandy.net account...', false);
+      var res = await authCall({ action: 'register', username: u, password: p });
+
+      if (!res || !res.ok) {
+        setStatus((res && res.error) || 'Registration failed.', true);
+        return;
+      }
+
+      STATE.regDraft = { user: '', pass: '', confirm: '', agree: false };
+      STATE.readingMsg = null;
+      STATE.authTab = 'login';
+      STATE.selectedAccount = '__other__';
+      STATE.loginDraft = { user: res.username, pass: '', savePassword: false };
+
+      setStatus('Account created! Log in now with your password to verify it works.', false);
+      render();
+
+      var passEl = document.getElementById('login-pass');
+      if (passEl) passEl.focus();
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      var b = document.getElementById('reg-submit-btn');
+      if (b) b.disabled = !STATE.regDraft.agree;
+    }
+  }
+
+  async function doLogout() {
+    var res = await authCall({ action: 'logout' });
+    STATE.user = null;
+    if (res && Array.isArray(res.accounts)) {
+      STATE.accounts = normalizeAccounts(res.accounts);
+    }
+    syncSelectedAccount();
+    setStatus('Logged out of qandy.net.', false);
+    render();
+  }
+
+  function buildLoginFieldsHtml() {
+    syncSelectedAccount();
+    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var isSaved = !!(chosen && chosen.saved);
+    var showAccountPicker = STATE.accounts.length > 0;
+    var showUserInput = !showAccountPicker || STATE.selectedAccount === '__other__';
+
+    var html = '';
+    if (showAccountPicker) {
+      html += '<div class="acct-row">';
+      html += '<select id="login-account-select" aria-label="Saved Account">';
+      for (var i = 0; i < STATE.accounts.length; i++) {
+        var a = STATE.accounts[i];
+        var sel = (STATE.selectedAccount === a.username) ? ' selected' : '';
+        var tag = a.saved ? ' *' : '';
+        html += '<option value="' + esc(a.username) + '"' + sel + '>' + esc(a.username + tag) + '</option>';
+      }
+      html += '<option value="__other__"' + (STATE.selectedAccount === '__other__' ? ' selected' : '') + '>' +
+        (STATE.accounts.length < MAX_SAVED_ACCOUNTS ? '-- Other Username --' : '-- Type Username --') +
+        '</option>';
+      html += '</select>';
+      if (chosen) {
+        html += '<button type="button" class="forget-btn" id="login-forget-btn" title="Remove saved username">X</button>';
+      }
+      html += '</div>';
+    }
+
+    if (showUserInput) {
+      html += '<input type="text" id="login-user" placeholder="username" maxlength="15" autocomplete="username" value="' + esc(STATE.loginDraft.user) + '">';
+    }
+
+    if (isSaved) {
+      html += '<div class="saved-badge">PASSWORD SAVED (1-CLICK LOGIN)</div>';
+    } else {
+      html += '<input type="password" id="login-pass" placeholder="password" autocomplete="current-password" value="' + esc(STATE.loginDraft.pass) + '">';
+      html += '<label class="save-pw-row"><input type="checkbox" id="login-save-pw"' + (STATE.loginDraft.savePassword ? ' checked' : '') + '> Save Password</label>';
+    }
+
+    return html;
+  }
+
+  function wireLoginControls() {
+    var selEl = document.getElementById('login-account-select');
+    if (selEl) {
+      selEl.addEventListener('change', function () {
+        STATE.selectedAccount = selEl.value;
+        STATE.loginDraft.pass = '';
+        setStatus('');
+        render();
+      });
+    }
+
+    var forgetBtn = document.getElementById('login-forget-btn');
+    if (forgetBtn) {
+      forgetBtn.onclick = function () { doForget(STATE.selectedAccount); };
+    }
+
+    var uEl = document.getElementById('login-user');
+    if (uEl) {
+      uEl.addEventListener('input', function () { STATE.loginDraft.user = uEl.value; });
+      uEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var pEl = document.getElementById('login-pass');
+          if (pEl) pEl.focus();
+          else doLogin();
+        }
+      });
+    }
+
+    var pEl = document.getElementById('login-pass');
+    if (pEl) {
+      pEl.addEventListener('input', function () { STATE.loginDraft.pass = pEl.value; });
+      pEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          doLogin();
+        }
+      });
+    }
+
+    var spEl = document.getElementById('login-save-pw');
+    if (spEl) {
+      spEl.addEventListener('change', function () {
+        STATE.loginDraft.savePassword = !!spEl.checked;
+      });
+    }
+
+    var subBtn = document.getElementById('login-submit-btn');
+    if (subBtn) subBtn.onclick = doLogin;
+
+    var regLink = document.getElementById('link-to-register');
+    if (regLink) {
+      regLink.onclick = async function (e) {
+        e.preventDefault();
+        STATE.authTab = 'register';
+        STATE.readingMsg = null;
+        setStatus('');
+        await ensureTosLoaded();
+        render();
+      };
+    }
+  }
+
+  function renderRegisterOrReader(targetContainer) {
+    if (STATE.readingMsg) {
+      var m = STATE.readingMsg;
+      var msgRef = m.code + '-' + m.msgnum + '-' + m.idx;
+      targetContainer.innerHTML =
+        '<div class="reg-box">' +
+          '<div class="reg-head">' +
+            '<strong>' + esc(m.boardName) + ' &rsaquo; ' + esc(m.topic) + '</strong>' +
+            '<div style="display:flex; gap:6px;">' +
+              '<a class="btn-link" href="cylon.htm?load=cylon-forums.htm&msg=' + encodeURIComponent(msgRef) + '">Open in Forums</a>' +
+              '<button type="button" id="btn-close-msg">Back</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="msg-reader-meta">#' + esc(msgRef) + ' &middot; By ' + esc(m.author) + ' &middot; ' + esc(fmtDate(m.date)) + '</div>' +
+          '<div>' + parseBBCode(m.body, false) + '</div>' +
+        '</div>';
+      document.getElementById('btn-close-msg').onclick = function () {
+        STATE.readingMsg = null;
+        render();
+      };
+      return;
+    }
+
+    var d = STATE.regDraft;
+    targetContainer.innerHTML =
+      '<div class="reg-box">' +
+        '<div class="reg-head">' +
+          '<strong>Create qandy.net Account</strong>' +
+          '<button type="button" id="link-to-login">Back to Login</button>' +
+        '</div>' +
+        '<div class="form-row">' +
+          '<div class="form-field">' +
+            '<label for="reg-user">Username</label>' +
+            '<input type="text" id="reg-user" placeholder="username" maxlength="15" value="' + esc(d.user) + '">' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="reg-pass">Password</label>' +
+            '<input type="password" id="reg-pass" placeholder="password" value="' + esc(d.pass) + '">' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="reg-confirm">Confirm</label>' +
+            '<input type="password" id="reg-confirm" placeholder="confirm" value="' + esc(d.confirm) + '">' +
+          '</div>' +
+        '</div>' +
+        '<div class="reg-notice">' +
+          'NOTICE: qandy.net is to be a sandbox inside a firewall to prevent corporate tracking, using their email services would be a violation of our objective. There is no \'forgot password\' option, if you lose your password you lose access to your account!' +
+        '</div>' +
+        '<div class="reg-tos-row">' +
+          '<input type="checkbox" id="reg-tos-agree"' + (d.agree ? ' checked' : '') + '>' +
+          '<div class="reg-tos-text">' + parseBBCode(STATE.tosText || 'I agree to the Terms of Service.', true) + '</div>' +
+        '</div>' +
+        '<div class="portal-actions">' +
+          '<button type="button" class="primary" id="reg-submit-btn"' + (d.agree ? '' : ' disabled') + '>Create Account</button>' +
+        '</div>' +
+      '</div>';
+
+    var uEl = document.getElementById('reg-user');
+    var pEl = document.getElementById('reg-pass');
+    var cEl = document.getElementById('reg-confirm');
+    var aEl = document.getElementById('reg-tos-agree');
+    var sBtn = document.getElementById('reg-submit-btn');
+
+    uEl.addEventListener('input', function () { STATE.regDraft.user = uEl.value; });
+    pEl.addEventListener('input', function () { STATE.regDraft.pass = pEl.value; });
+    cEl.addEventListener('input', function () { STATE.regDraft.confirm = cEl.value; });
+    aEl.addEventListener('change', function () {
+      STATE.regDraft.agree = !!aEl.checked;
+      sBtn.disabled = !STATE.regDraft.agree;
+    });
+    cEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doRegister(); } });
+    sBtn.onclick = doRegister;
+
+    document.getElementById('link-to-login').onclick = function () {
+      STATE.authTab = 'login';
+      setStatus('');
+      render();
+    };
+
+    targetContainer.querySelectorAll('[data-read-msg]').forEach(function (link) {
+      link.onclick = async function (e) {
+        e.preventDefault();
+        var ref = link.getAttribute('data-read-msg');
+        try {
+          var res = await authCall({ action: 'readmsg', ref: ref });
+          if (!res.ok) { setStatus(res.error || 'Could not load post.', true); return; }
+          STATE.readingMsg = res.post;
+          setStatus('');
+          render();
+        } catch (err) {
+          setStatus(err.message, true);
+        }
+      };
+    });
+  }
+
+  function render() {
+    if (STATE.authTab === 'register') {
+      mainEl.innerHTML =
+        '<div class="portal-top">' +
+          '<img class="portal-logo" src="qandyland.png" alt="Qandyland">' +
+        '</div>' +
+        '<div id="portal-status" style="display:none;"></div>' +
+        '<div id="portal-reg-mount"></div>';
+      setStatus(STATE.statusMsg, STATE.statusErr);
+      renderRegisterOrReader(document.getElementById('portal-reg-mount'));
+      return;
+    }
+
+    var activeSessionBanner = '';
+    if (STATE.user) {
+      activeSessionBanner =
+        '<div class="saved-badge">SESSION ACTIVE: ' + esc(STATE.user.username) +
+        ' &middot; <a href="#" id="portal-logout-link">Logout</a></div>';
+    }
+
+    mainEl.innerHTML =
+      '<div id="portal-status" style="display:none;"></div>' +
+      '<div class="portal-cols">' +
+        '<div class="portal-col-login">' +
+          '<img class="portal-logo" src="qandyland.png" alt="Qandyland">' +
+          '<div class="portal-col-title">Login</div>' +
+          activeSessionBanner +
+          buildLoginFieldsHtml() +
+          '<div class="portal-actions">' +
+            '<button type="button" class="primary" id="login-submit-btn">Login</button>' +
+            '<a href="#" class="portal-link" id="link-to-register">Create Account</a>' +
+          '</div>' +
+        '</div>' +
+        '<div class="portal-col-preview">' +
+          '<img class="portal-logo portal-logo-cylon" src="cylon.png" alt="Cylon">' +
+          '<div class="portal-preview-body">' +
+            '<div class="portal-link-list">' +
+              '<span class="portal-link-key"><a href="cylon.htm?load=cylon-queville.htm">Queville</a>:</span><span class="portal-link-desc">Free to play!</span>' +
+              '<span class="portal-link-key"><a href="cylon.htm?load=cylon-forums.htm">Forums</a>:</span><span class="portal-link-desc">No email required!</span>' +
+              '<span class="portal-link-key"><a href="cylon.htm">Desktop</a>:</span><span class="portal-link-desc">Cylon OS Desktop!</span>' +
+              '<span class="portal-link-key"><a href="' + GITHUB_URL + '" target="_blank" rel="noopener noreferrer">GitHub</a>:</span><span class="portal-link-desc">Get the Source Code!</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    setStatus(STATE.statusMsg, STATE.statusErr);
+    wireLoginControls();
+
+    var logoutLink = document.getElementById('portal-logout-link');
+    if (logoutLink) {
+      logoutLink.onclick = function (e) {
+        e.preventDefault();
+        doLogout();
+      };
+    }
+  }
+
+  async function initPortal() {
+    STATE.hostBase = resolveHostBase();
+    render();
+    try {
+      var st = await authCall({ action: 'status' });
+      if (st && st.ok) {
+        STATE.user = st.user || null;
+        STATE.accounts = normalizeAccounts(st.accounts);
+        syncSelectedAccount();
+      }
+    } catch (e) {
+      setStatus('Could not reach qandy.net server: ' + e.message, true);
+    }
+    render();
+  }
+
+  initPortal();
+})();
+</script>
 </body>
 </html>

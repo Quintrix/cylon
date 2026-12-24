@@ -113,21 +113,19 @@
 </head>
 <body>
 
-<!-- MAIN DISPLAY LAYER (Hidden until power on) -->
-<div id="screen-wrapper" style="visibility: hidden;">
+<!-- MAIN DISPLAY LAYER -->
+<div id="screen-wrapper">
     <div id="video-layer">
         <div class="term-spacer"></div>
     </div>
     <div id="browser-layer-container"></div>
-    <!-- NEW: Shield to intercept clicks to the OS surface when a popup is open -->
+    <!-- Shield to intercept clicks to the OS surface when a popup is open -->
     <div id="qandy-popup-shield" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:transparent; touch-action:none;"></div>
 </div>
 
-
-<!-- TASKBAR / TERMINAL PROMPT (Hidden until power on) -->
-<div id="input-bar" style="visibility: hidden;">
+<!-- TASKBAR / TERMINAL PROMPT -->
+<div id="input-bar">
     <div id="os-menu-btn" onclick="event.stopPropagation(); toggleFullKeyboard()">
-        <!-- Added ID to dynamically fix icon URL if running offline -->
         <img id="os-menu-icon" src="i/Lk.png" width="24" height="24" alt="Menu" style="image-rendering: pixelated;">
     </div>
     <div id="kb-input-lines">
@@ -144,9 +142,9 @@
 </div>
 
 <div id="taskbar-tooltip" role="tooltip"></div>
-    
-<!-- VIRTUAL KEYBOARD OVERLAY (Hidden until power on) -->
-<div id="kb-overlay" style="visibility: hidden;">
+
+<!-- VIRTUAL KEYBOARD OVERLAY -->
+<div id="kb-overlay">
     <div id="kb-grid"></div>
 </div>
 
@@ -169,12 +167,13 @@ let osMode = 'terminal';
 let activeAppTitle = "";
 let proxyInputId = null;
 
-window.popupActive = false; // Tracks if a Cylon Popup is visible to protect the desktop layer
+window.popupActive = false;
 
 // DOS Boot State Variables
 let dosInitialized = false;
 let dosInitializing = null;
-window.proxyInputMaxLen = null; // NEW
+window.proxyInputMaxLen = null;
+window._pendingAppLaunchParams = window._pendingAppLaunchParams || {};
 
 const LIVECD = Object.freeze(new Set([
     'cylon.cfg',
@@ -240,30 +239,28 @@ function print(html) {
     const term = document.getElementById('video-layer');
     if (!term) return;
 
-    // 1. Split incoming stream by ANSI escape sequences
     const parts = String(html).split(/(\x1B\[[0-9;]*[a-zA-Z])/);
-    
     let currentHtml = "";
     let spanOpen = false;
     let clearPrevious = 0;
-    
+
     for (let i = 0; i < parts.length; i++) {
         let part = parts[i];
         if (!part) continue;
-        
+
         if (part.startsWith('\x1B[')) {
             let code = part.substring(2);
             let cmd = code.slice(-1);
             let params = code.slice(0, -1).split(';');
-            
-            if (cmd === 'A') { // VT100 Cursor Up
+
+            if (cmd === 'A') {
                 clearPrevious += (parseInt(params[0], 10) || 1);
-            } else if (cmd === 'm') { // VT100 Graphic Rendition (Colors)
+            } else if (cmd === 'm') {
                 if (params[0] === '0' || params[0] === '') {
                     if (spanOpen) { currentHtml += '</span>'; spanOpen = false; }
                 } else if (params[0] === '30') {
                     if (spanOpen) { currentHtml += '</span>'; }
-                    currentHtml += `<span style="color: #444;">`; // dark gray for visibility on black
+                    currentHtml += `<span style="color: #444;">`;
                     spanOpen = true;
                 } else if (params[0] === '38' && params[1] === '5') {
                     let colorCode = parseInt(params[2], 10);
@@ -271,7 +268,7 @@ function print(html) {
                     if (colorCode === 22) hex = '#005f00';
                     else if (colorCode === 28) hex = '#008700';
                     else if (colorCode === 46) hex = '#00ff00';
-                    
+
                     if (spanOpen) { currentHtml += '</span>'; }
                     currentHtml += `<span style="color: ${hex};">`;
                     spanOpen = true;
@@ -281,10 +278,9 @@ function print(html) {
             currentHtml += part;
         }
     }
-    
+
     if (spanOpen) currentHtml += '</span>';
-    
-    // 2. Erase previous lines if Cursor Up was used
+
     if (clearPrevious > 0) {
         let divs = Array.from(term.querySelectorAll('div:not(.term-spacer)'));
         for (let j = 0; j < clearPrevious && divs.length > 0; j++) {
@@ -292,22 +288,19 @@ function print(html) {
             if (lastDiv && lastDiv.parentNode) lastDiv.parentNode.removeChild(lastDiv);
         }
     }
-    
-    // 3. Line-by-Line DOM Generation (Perserving inline tags across lines)
+
     if (currentHtml) {
         let normalized = currentHtml.replace(/\n/g, '<br>');
         let rawLines = normalized.split('<br>');
-        
-        // Remove trailing empty line caused by trailing \n or <br> to keep spacing tight
+
         if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") {
-            rawLines.pop(); 
+            rawLines.pop();
         }
-        
+
         let activeTags = [];
         for (let line of rawLines) {
             let prefix = activeTags.join('');
-            
-            // Extract open tags so we can re-apply them to the next line
+
             let tagRegex = /<\/?([a-zA-Z0-9]+)[^>]*>/g;
             let match;
             while ((match = tagRegex.exec(line)) !== null) {
@@ -319,33 +312,29 @@ function print(html) {
                     activeTags.push(fullTag);
                 }
             }
-            
-            // Seal this line safely
+
             let suffix = activeTags.slice().reverse().map(tag => {
                 let name = tag.match(/<([a-zA-Z0-9]+)/)[1];
                 return `</${name}>`;
             }).join('');
-            
+
             let div = document.createElement('div');
             let finalHtml = prefix + line + suffix;
             div.innerHTML = finalHtml === "" ? "&nbsp;" : finalHtml;
             term.appendChild(div);
         }
-        
-        term.scrollTop = term.scrollHeight; // Auto-scroll to bottom
+
+        term.scrollTop = term.scrollHeight;
     }
 }
 
-// Special print for DOS output with robust ANSI-style [.0] - [.9] state tracking
 function printDOS(text) {
     let activeFg = null;
     let activeBg = null;
     let spanOpen = false;
 
     let formatted = escapeHTML(String(text == null ? '' : text))
-        // Process color codes sequentially to prevent messy nesting
         .replace(/\[\.([0-9]?)\]/g, function(match, code) {
-            // [.] Reset everything
             if (code === '') {
                 activeFg = null;
                 activeBg = null;
@@ -353,14 +342,14 @@ function printDOS(text) {
                 spanOpen = false;
                 return res;
             }
-            
+
             let num = parseInt(code, 10);
             if (num === 0) activeFg = `var(--fg-color)`;
             else if (num >= 1 && num <= 4) activeFg = `var(--text-fg${num})`;
 
             if (num === 5) activeBg = `var(--bg-color)`;
             else if (num >= 6 && num <= 9) activeBg = `var(--text-bg${num})`;
-            
+
             let res = spanOpen ? '</span>' : '';
             spanOpen = true;
             let style = '';
@@ -371,13 +360,13 @@ function printDOS(text) {
 
     if (spanOpen) formatted += '</span>';
 
-    // Apply standard spacing rules
     formatted = formatted
         .replace(/ {2,}/g, run => ' ' + new Array(run.length).join('&nbsp;'))
         .replace(/\r?\n/g, '<br>');
-        
+
     print(formatted);
 }
+
 // ============================================================================
 // 3. DOS INTEGRATION METHODS
 // ============================================================================
@@ -385,29 +374,25 @@ function printDOS(text) {
 function updatePrompt() {
     if (window.CylonDOS) {
         let path = window.CylonDOS.pwd();
-        
-        // Ensure path always has a trailing slash for formatting (e.g. ram:/docs/)
         if (path !== '(no drive)' && !path.endsWith('/')) { path += '/'; }
         sysPrompt = path;
-        
+
         var promptEl = document.getElementById('kb-prompt');
-        
-        // BUGFIX: Allow app-cli mode to use the DOS prompt overlay
         if (promptEl && (osMode === 'terminal' || osMode === 'app-cli')) {
             promptEl.textContent = sysPrompt;
         }
-        
-        // Prompt keyboard renderer to update dimensions against the new prompt length
+
         if (typeof window.renderInputLine === 'function') {
             window.renderInputLine();
         }
     }
 }
 
-window.updatePrompt = updatePrompt; // Expose globally for the virtual keyboard
+window.updatePrompt = updatePrompt;
 
 window.CylonAuth = {
     user: null,
+    accounts: [],
     _initPromise: null,
 
     _post: async function(payload) {
@@ -423,26 +408,34 @@ window.CylonAuth = {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return await res.json();
     },
-     _broadcast: function() {
+
+    _broadcast: function() {
         var origin = (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*");
         var u = this.user ? Object.assign({}, this.user) : null;
+        var acc = Array.isArray(this.accounts) ? this.accounts.slice() : [];
         document.querySelectorAll('iframe.page-frame').forEach(function(frame) {
             if (frame.contentWindow) {
-                frame.contentWindow.postMessage({ type: 'QANDY_AUTH_CHANGED', user: u }, origin);
+                frame.contentWindow.postMessage({ type: 'QANDY_AUTH_CHANGED', user: u, accounts: acc }, origin);
             }
         });
     },
-    getUser: async function(force) {
+
+    getStatus: async function(force) {
         if (!force && this._initPromise) {
             await this._initPromise;
-            return this.user;
+            return { user: this.user, accounts: this.accounts };
         }
         var self = this;
         this._initPromise = (async function() {
             var prevKey = self.user ? self.user.username.toLowerCase() : '';
             try {
                 var res = await self._post({ action: 'status' });
-                self.user = (res && res.ok && res.user) ? res.user : null;
+                if (res && res.ok) {
+                    self.user = res.user || null;
+                    if (Array.isArray(res.accounts)) self.accounts = res.accounts;
+                } else if (force) {
+                    self.user = null;
+                }
             } catch (e) {
                 if (force) self.user = null;
             }
@@ -450,27 +443,74 @@ window.CylonAuth = {
             if (force && prevKey !== nextKey) self._broadcast();
         })();
         await this._initPromise;
-        return this.user;
+        return { user: this.user, accounts: this.accounts };
     },
 
-    login: async function(username, password) {
-        var res = await this._post({ action: 'login', username: username, password: password });
+    getUser: async function(force) {
+        var st = await this.getStatus(force);
+        return st.user;
+    },
+
+    login: async function(username, password, opts) {
+        opts = opts || {};
+        var payload = {
+            action: 'login',
+            username: username,
+            password: password || ''
+        };
+        if (opts.savePassword !== undefined) payload.savePassword = !!opts.savePassword;
+        if (opts.savedLogin) payload.savedLogin = true;
+
+        var res = await this._post(payload);
         if (res && res.ok && res.user) {
             this.user = res.user;
+            if (Array.isArray(res.accounts)) {
+                this.accounts = res.accounts;
+            }
             this._initPromise = Promise.resolve();
             this._broadcast();
         }
         return res;
     },
+
+    forgetAccount: async function(username) {
+        var prevKey = this.user ? this.user.username.toLowerCase() : '';
+        var res = await this._post({ action: 'forget', username: username });
+        if (res && res.ok) {
+            if (Object.prototype.hasOwnProperty.call(res, 'user')) {
+                this.user = res.user || null;
+            } else if (this.user && this.user.username.toLowerCase() === String(username || '').toLowerCase()) {
+                this.user = null;
+            }
+            if (Array.isArray(res.accounts)) {
+                this.accounts = res.accounts;
+            } else {
+                this.accounts = this.accounts.filter(function(a) {
+                    return String(a.username || '').toLowerCase() !== String(username || '').toLowerCase();
+                });
+            }
+            this._initPromise = Promise.resolve();
+            var nextKey = this.user ? this.user.username.toLowerCase() : '';
+            if (prevKey !== nextKey) this._broadcast();
+        }
+        return res;
+    },
+
     register: async function(payload) {
         return await this._post(Object.assign({ action: 'register' }, payload || {}));
     },
+
     logout: async function() {
-        try { await this._post({ action: 'logout' }); } catch (e) {}
+        try {
+            var res = await this._post({ action: 'logout' });
+            if (res && Array.isArray(res.accounts)) {
+                this.accounts = res.accounts;
+            }
+        } catch (e) {}
         this.user = null;
         this._initPromise = Promise.resolve();
         this._broadcast();
-        return { ok: true, user: null };
+        return { ok: true, user: null, accounts: this.accounts };
     }
 };
 
@@ -559,7 +599,6 @@ window.handleTabCycle = function(shiftHeld) {
     const dir = shiftHeld ? -1 : 1;
     const activeFrame = document.querySelector('.page-frame.active');
 
-    // Popup focus cycle (when a non-menu popup is open)
     if (window.popupActive && !(window.CylonPopManager && window.CylonPopManager.isMenuOpen)) {
         const popRoot = document.getElementById('cylon-pop');
         const list = popRoot
@@ -741,12 +780,10 @@ document.addEventListener('pointerdown', handlePopInputTap, { capture: true, pas
 document.addEventListener('mousedown', handlePopInputTap, { capture: true, passive: false });
 document.addEventListener('touchstart', handlePopInputTap, { capture: true, passive: false });
 
-// Sync OS Mode dynamically based on what the user's browser is focused on
 function syncAppMode() {
     if (osMode !== 'app' && osMode !== 'app-cli') return;
     var activeFrame = document.querySelector('.page-frame.active');
-    
-    // If the active element is the app iframe, switch to APP mode. Otherwise, CLI mode.
+
     if (activeFrame && document.activeElement === activeFrame) {
         if (osMode !== 'app') window.setOSMode('app');
     } else {
@@ -754,7 +791,6 @@ function syncAppMode() {
     }
 }
 
-// Attach capturing listeners for global focus shifts (e.g. physical Tab key)
 window.addEventListener('focus', syncAppMode, true);
 window.addEventListener('blur', () => setTimeout(syncAppMode, 10), true);
 
@@ -767,14 +803,14 @@ window.sendVirtualKey = function(keyName) {
 
 // ==== CORE ARCHITECTURE: CLI DRIVEN GUI MACROS ====
 window.injectAndExecute = async function(cmdStr, opts) {
-    if (osMode !== 'terminal' && osMode !== 'app') window.setOSMode('app'); 
-    
+    if (osMode !== 'terminal' && osMode !== 'app') window.setOSMode('app');
+
     inputBuffer = cmdStr;
     cursorPos = inputBuffer.length;
     if (window.renderInputLine) window.renderInputLine();
-    
+
     var ok = await command(cmdStr, opts);
-    
+
     inputBuffer = "";
     cursorPos = 0;
     selAnchor = null;
@@ -784,28 +820,26 @@ window.injectAndExecute = async function(cmdStr, opts) {
 };
 
 window.prefillTerminal = function(cmdStr) {
-    if (osMode !== 'terminal' && osMode !== 'app-cli') window.setOSMode('app-cli'); 
-    
+    if (osMode !== 'terminal' && osMode !== 'app-cli') window.setOSMode('app-cli');
+
     inputBuffer = cmdStr;
     cursorPos = inputBuffer.length;
     selAnchor = null;
-    
+
     if (window.updatePrompt) window.updatePrompt();
     if (window.renderInputLine) window.renderInputLine();
     if (typeof window.showFullKeyboard === 'function') window.showFullKeyboard();
 
-    // NEW: Steal DOM focus back from the iframe so physical keys hit the terminal
     var activeFrame = document.querySelector('.page-frame.active');
     if (activeFrame) activeFrame.blur();
     window.focus();
 };
 
 window.addEventListener('message', function(e) {
-    // --- Security Upgrade: Origin and Source Validation ---
     if (window.location.origin !== "null" && e.origin !== window.location.origin) return;
     let isKnownFrame = Array.from(document.querySelectorAll('iframe.page-frame')).some(f => f.contentWindow === e.source);
     if (e.source !== window && !isKnownFrame) return;
-    // ------------------------------------------------------
+
     if (e.data.type === 'QANDY_REQ_INPUT') {
         if ((osMode === 'app-edit' || osMode === 'app-textarea') && proxyInputId && proxyInputId !== e.data.id) {
             window.applyProxyInputToTarget('QANDY_COMMIT_INPUT', proxyInputId, inputBuffer);
@@ -898,9 +932,17 @@ window.addEventListener('message', function(e) {
                var p = e.data.payload || {};
                if (act === 'getUser') {
                    var u = await window.CylonAuth.getUser(!!p.force);
-                   res = { ok: true, user: u };
+                   res = { ok: true, user: u, accounts: window.CylonAuth.accounts || [] };
+               } else if (act === 'getStatus') {
+                   var st = await window.CylonAuth.getStatus(!!p.force);
+                   res = { ok: true, user: st.user, accounts: st.accounts || [] };
                } else if (act === 'login') {
-                   res = await window.CylonAuth.login(p.username, p.password);
+                   res = await window.CylonAuth.login(p.username, p.password, {
+                       savePassword: !!p.savePassword,
+                       savedLogin: !!p.savedLogin
+                   });
+               } else if (act === 'forget') {
+                   res = await window.CylonAuth.forgetAccount(p.username);
                } else if (act === 'register') {
                    res = await window.CylonAuth.register(p);
                } else if (act === 'logout') {
@@ -936,23 +978,20 @@ window.addEventListener('message', function(e) {
 });
 
 window.addEventListener('copy', function(e) {
-    // If the user highlighted standard text in the history terminal, let the browser copy it natively!
     if (window.getSelection().toString() !== "") return;
-    
-    // Otherwise, copy the selected text from our virtual DOS input buffer
+
     if (selAnchor !== null && selAnchor !== cursorPos) {
         let start = Math.min(selAnchor, cursorPos);
         let end = Math.max(selAnchor, cursorPos);
         let selected = inputBuffer.slice(start, end);
         if (selected) {
             e.clipboardData.setData('text/plain', selected);
-            e.preventDefault(); // Tell browser we handled it
+            e.preventDefault();
         }
     }
 });
 
 window.addEventListener('cut', function(e) {
-    // Let native history selections copy freely
     if (window.getSelection().toString() !== "") return;
 
     if (selAnchor !== null && selAnchor !== cursorPos) {
@@ -960,11 +999,9 @@ window.addEventListener('cut', function(e) {
         let end = Math.max(selAnchor, cursorPos);
         let selected = inputBuffer.slice(start, end);
         if (selected) {
-            // 1. Write to OS Clipboard
             e.clipboardData.setData('text/plain', selected);
             e.preventDefault();
-            
-            // 2. Erase from virtual input buffer
+
             inputBuffer = inputBuffer.slice(0, start) + inputBuffer.slice(end);
             cursorPos = start;
             selAnchor = null;
@@ -984,14 +1021,11 @@ window.addEventListener('paste', function(e) {
     }
 });
 
-// Boot is just the commands a user could type themselves.
-// Boot is just the commands a user could type themselves.
 async function bootMount() {
     var dos = window.CylonDOS;
     var run = function (cmd) { return window.injectAndExecute(cmd, { boot: true }); };
     var bootParam = (new URLSearchParams(window.location.search).get('boot') || '').toLowerCase();
 
-    // 1. Installed: boot from the IndexedDB partition (unless ?boot=ram is set)
     if (bootParam !== 'ram') {
         var dbs = window.indexedDB && window.indexedDB.databases ? await window.indexedDB.databases() : [];
         var dbExists = dbs.some(function(db) { return db.name === 'CylonDOS'; });
@@ -1010,11 +1044,9 @@ async function bootMount() {
         printDOS("[.2]Boot override (?boot=ram): bypassing IndexedDB.[.]\n");
     }
 
-    // 2. Not installed (or ?boot=ram): attempt to boot from the cylon.json image into RAM
     if (await run('mount cylon.json ram cylon') && await run('cylon:')) {
         printDOS("[.2]System booted to RAM drive, run 'install' to setup indexDB[.]\n");
     } else {
-        // 3. No image available: blank RAM drive
         if (await run('mount ram:') && await run('ram:')) {
             printDOS("[.2]Booted to RAM drive (cylon.json not found).\nInput 'export cylon.json' to download your work later[.]\n");
         } else {
@@ -1024,13 +1056,11 @@ async function bootMount() {
 }
 
 // ============================================================================
-// SYSTEM BOOT - load cylon.cfg
+// SYSTEM BOOT - load cylon.cfg, then ?load=
 // ============================================================================
 
-// Applies CSS variables globally and alerts all open iframes
 window.CylonColors = {};
 
-// Screen Wrapper dynamically scales the OS Coordinate Grid (Gfx Engine)
 window.fitScreenToGrid = function() {
     if (!window.CylonGFX) return;
     const wrapper = document.getElementById('screen-wrapper');
@@ -1062,8 +1092,6 @@ window.fitScreenToGrid = function() {
     wrapper.style.height = h + 'px';
 };
 
-
-// Hot-reloads the global CSS variables by reading directly from /a/ theme variables
 window.applyThemeFromAlpha = async function() {
     let dos = window.CylonDOS;
     let vars = {
@@ -1145,16 +1173,14 @@ window.desktopInit = async function() {
     if (!dos || dos.pwd() === '(no drive)') { await window.applyThemeFromAlpha(); return; }
 
     let basePath = "";
-
     let origin = window.location.origin;
-    
-    // Evaluate if running off a valid webserver or sandbox/local file
+
     if (origin && origin !== "null" && !origin.startsWith('file')) {
         let path = window.location.pathname;
         let dir = path.substring(0, path.lastIndexOf('/'));
         basePath = origin + dir;
     } else {
-        basePath = "https://qandy.onrender.com"; 
+        basePath = "https://qandy.onrender.com";
     }
 
     try {
@@ -1163,7 +1189,6 @@ window.desktopInit = async function() {
         console.warn("Could not save hostOrigin to cylon:/a/");
     }
 
-    // Fix OS menu and Command icons if running standalone
     let osMenuIcon = document.getElementById('os-menu-icon');
     if (osMenuIcon) {
         osMenuIcon.src = basePath + "/i/Lk.png";
@@ -1172,15 +1197,13 @@ window.desktopInit = async function() {
     if (osCmdIcon) {
         osCmdIcon.src = basePath + "/i/Aq.png";
     }
-    
-    // 1. Load system colors from /a/ retro-objects BEFORE autoexec loads apps
+
     await window.applyThemeFromAlpha();
 
-    // 2. Initialize Headless GFX Physics Engine for the OS Terminal
     if (window.CylonGFX) {
         let mnt = await dos.mounts();
         let bootDrive = mnt.find(m => m.current) || {name: 'ram'};
-        
+
         let startSector = 'Aa';
         try {
             let loaded = await dos.load(bootDrive.name + ':/a/gfxSector');
@@ -1193,11 +1216,9 @@ window.desktopInit = async function() {
                 }
             }
         } catch(e) {}
-        
-        // This runs safely in the background tracing coordinates even in pure terminal mode
+
         await window.CylonGFX.init(bootDrive.name + ':/w/' + startSector);
-        
-        // Connect the OS Terminal wrapper to the dynamic screen sizing
+
         window.fitScreenToGrid();
         window.addEventListener('resize', window.fitScreenToGrid);
     }
@@ -1205,18 +1226,37 @@ window.desktopInit = async function() {
     // 3. Check for cylon.cfg (our autoexec file)
     let cfgText = "";
     if (await dos.exists('cylon.cfg')) { cfgText = await dos.load('cylon.cfg'); }
-    
+
     // 4. Process the autoexec file line-by-line
     let lines = cfgText.split('\n');
     for (let line of lines) {
         line = line.trim();
         if (!line || line.startsWith('//') || line.startsWith(';')) continue;
-        
-        try { 
-            // Pass the line directly to the terminal's command parser
-            await window.injectAndExecute(line, { boot: true }); 
+
+        try {
+            await window.injectAndExecute(line, { boot: true });
         } catch(e) {
             printDOS(`[.3]Autoexec Error: Could not execute ${line}[.]\n`);
+        }
+    }
+
+    // 5. Launch ?load=<page> after cylon.cfg completes (strictly whitelisted to PAGES)
+    var urlParams = new URLSearchParams(window.location.search);
+    var loadTarget = (urlParams.get('load') || '').trim();
+    if (loadTarget) {
+        if (PAGES.has(loadTarget) && /\.html?$/i.test(loadTarget)) {
+            var launchParams = {};
+            urlParams.forEach(function(val, key) {
+                if (key !== 'load') launchParams[key] = val;
+            });
+            window._pendingAppLaunchParams[loadTarget] = launchParams;
+            try {
+                await window.injectAndExecute(loadTarget);
+            } catch (e) {
+                printDOS(`[.3]Launch Error: Could not open ${loadTarget}[.]\n`);
+            }
+        } else {
+            printDOS('[.3]Blocked ?load=' + loadTarget + ': page is not in PAGES.[.]\n');
         }
     }
 };
@@ -1233,11 +1273,13 @@ function initializeDos() {
         return Promise.reject(new Error('Missing core module(s): ' + missing.join(', ')));
     }
 
-    dosInitializing = window.CylonDOS.ready().then(bootMount).then(function () {
-        dosInitialized = true;
-        updatePrompt();
-        if (typeof window.desktopInit === 'function') return window.desktopInit();
-    });
+    dosInitializing = window.CylonDOS.ready()
+        .then(bootMount)
+        .then(function () {
+            dosInitialized = true;
+            updatePrompt();
+            if (typeof window.desktopInit === 'function') return window.desktopInit();
+        });
 
     dosInitializing.catch(function () { dosInitializing = null; });
     return dosInitializing;
@@ -1249,45 +1291,38 @@ window.cylonDOSInitialize = initializeDos;
 // 4. COMMAND COMPONENT
 // ============================================================================
 
-// Changed to async to natively support DOS operations seamlessly
 async function command(cmdStr, opts) {
     cmdStr = cmdStr.trim();
-    
+
     if (cmdStr) {
         cmdHistory.push(cmdStr);
         historyIdx = -1;
     }
 
-    // Moved up to print the prompt and text BEFORE the empty check (this enables blank lines)
-    // Removed trailing `<br><br>` because `print()` naturally wraps into block elements, saving blank vertical lines
-    print(sysPrompt + escapeHTML(cmdStr)); 
+    print(sysPrompt + escapeHTML(cmdStr));
 
     if (!cmdStr) return;
 
-    // Handled locally since it directly manipulates the DOM
     if (cmdStr.toLowerCase() === 'cls' || cmdStr.toLowerCase() === 'clear') {
         document.getElementById('video-layer').innerHTML = '<div class="term-spacer"></div>';
         return;
     }
 
-    // --- CYLON DOS COMMAND INTERCEPT ---
     if (window.CylonDOS && window.handleCylonCommand) {
-        // Ensure DOS is loaded before dispatching (the bootloader runs *inside* init, so it skips this)
         if (!(opts && opts.boot)) await initializeDos();
         try {
             let result = await window.handleCylonCommand(cmdStr);
             updatePrompt();
             if (result && result.handled) {
                 if (result.output) printDOS(result.output);
-                return result.ok !== false; // Stop here, DOS handled the command (false = it failed).
+                return result.ok !== false;
             }
         } catch (error) {
             printDOS("Error: [.4]" + (error.message || String(error))+"[.]");
-            return false; 
+            return false;
         }
     }
 
-    // --- LEGACY APP / SYSTEM COMMANDS ---
     if (cmdStr.toLowerCase() === 'exit') {
         showTerminal();
         return;
@@ -1311,20 +1346,16 @@ async function command(cmdStr, opts) {
     print("Error: [.4]Unknown command: " + escapeHTML(cmdStr)+"[.]");
 }
 
-// ----------------------------------------------------------------------------
-// Page/App management
-// ----------------------------------------------------------------------------
-
 function navigateHistory(direction) {
     if (cmdHistory.length === 0) return;
-    
-    if (direction === -1) { // Up
+
+    if (direction === -1) {
         if (historyIdx < cmdHistory.length - 1) historyIdx++;
-    } else { // Down
+    } else {
         if (historyIdx > 0) historyIdx--;
         else historyIdx = -1;
     }
-    
+
     if (historyIdx === -1) {
         inputBuffer = "";
     } else {
@@ -1336,85 +1367,21 @@ function navigateHistory(direction) {
 // 5. SYSTEM INITIALIZATION
 // ============================================================================
 
-function powerOn() {
-    var overlay = document.createElement('div');
-    overlay.id = 'qandy-power-overlay';
-    Object.assign(overlay.style, {
-      position: 'fixed', left: '0', top: '0', width: '100%', height: '100%',
-      zIndex: '300', background: '#000000', display: 'flex', // Solid black effectively simulates screen off
-      alignItems: 'center', justifyContent: 'center', userSelect: 'none'
-    });
-
-    var label = document.createElement('div');
-    label.textContent = 'TOUCH, PRESS, OR CLICK ANY KEY';
-    Object.assign(label.style, {
-      color: '#fff', fontFamily: 'monospace', fontSize: '28px',
-      letterSpacing: '2px', textAlign: 'center', textShadow: '0 1px 0 rgba(0,0,0,0.6)'
-    });
-
-    var helper = document.createElement('div');
-    helper.textContent = 'TO POWER ON THE QANDY POCKET COMPUTER';
-    Object.assign(helper.style, {
-      color: '#ffffff', fontFamily: 'monospace', fontSize: '28px', marginTop: '8px'
-    });
-
-    var stack = document.createElement('div');
-    stack.style.display = 'flex'; stack.style.flexDirection = 'column'; stack.style.alignItems = 'center';
-    stack.appendChild(label); stack.appendChild(helper);
-    overlay.appendChild(stack);
-    document.body.appendChild(overlay);
-
-    window.triggerOSMenu = function() {
-        if (osMode === 'terminal') return; // Future expansion: terminal OS menu
-        // Send the OS menu command down to the currently active app iframe
-        const activeFrame = document.querySelector('.page-frame.active');
-        if (activeFrame) {
-            activeFrame.contentWindow.postMessage({ type: 'QANDY_OS_MENU' }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-        }
-    };
-
-    function engageHandler(e) {
-      overlay.removeEventListener('click', engageHandler, true);
-      document.removeEventListener('keydown', engageHandler, true);
-      
-      // Request Fullscreen mode to hide the browser UI (URL bar, tabs)
-      try {
-          if (document.documentElement.requestFullscreen) {
-              document.documentElement.requestFullscreen().catch(err => console.warn(err));
-          } else if (document.documentElement.webkitRequestFullscreen) { /* Safari */
-              document.documentElement.webkitRequestFullscreen();
-          }
-      } catch (err) {
-          console.warn('Fullscreen API not supported or blocked.');
-      }
-
-      try {
-        if (typeof sound_js === 'function') { sound_js(); }
-      } catch (e) { console.warn('qandy: error while initializing sound', e); }
-
-      beep(950, 32, 1); 
-
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-      loadNext();
-    }    
-
-    overlay.addEventListener('click', engageHandler, { capture: true, once: true });
-    document.addEventListener('keydown', engageHandler, { capture: true, once: true });
-}
+window.triggerOSMenu = function() {
+    if (osMode === 'terminal') return;
+    const activeFrame = document.querySelector('.page-frame.active');
+    if (activeFrame) {
+        activeFrame.contentWindow.postMessage({ type: 'QANDY_OS_MENU' }, (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
+    }
+};
 
 window.onload = function() {
-    powerOn();
+    loadNext();
 };
 
 function loadNext() {
-    // Reveal the UI layers now that power is on
-    document.getElementById('screen-wrapper').style.visibility = '';
-    document.getElementById('input-bar').style.visibility = '';
-    document.getElementById('kb-overlay').style.visibility = '';
-
-    // Assuming this function is defined elsewhere from your external scripts
     if (typeof keyboard === 'function') keyboard();
-    
+
     if (window.CylonAuth) { window.CylonAuth.getUser(false); }
 
     var promptEl = document.getElementById('kb-prompt');
@@ -1425,7 +1392,6 @@ function loadNext() {
         window.bindTaskbarTooltip(cmdBtn, 'Command');
     }
 
-    // --- Initialize DOS AFTER the welcome message, not behind the click-overlay
     initializeDos().catch(function(err) {
         printDOS("Error: [.4]" + (err.message || String(err))+"[.]");
     });
@@ -1438,10 +1404,10 @@ function loadNext() {
     document.getElementById('video-layer').addEventListener('click', function() {
         if (typeof hideFullKeyboard === 'function') hideFullKeyboard();
     });
-    
+
     document.addEventListener('keydown', function(e) {
-        if (!window.setModifier) return; // Guard clause if key handlers missing
-        
+        if (!window.setModifier) return;
+
         if (e.key === 'Shift') {
             window.setModifier('shift', 'physical-shift', true);
             window.setKeyVisual('lshift', 'active', true);
@@ -1462,11 +1428,9 @@ function loadNext() {
             window.caps = e.getModifierState && e.getModifierState('CapsLock');
             window.setKeyVisual('caps', 'locked', window.caps);
             window.updateKeyLabels();
-        } else if (e.key === 'Meta' || e.key === 'OS' || e.key === 'Windows') { 
-            window.toggleFullKeyboard(); 
-            e.preventDefault(); 
-
-
+        } else if (e.key === 'Meta' || e.key === 'OS' || e.key === 'Windows') {
+            window.toggleFullKeyboard();
+            e.preventDefault();
         } else if (/^F([1-9]|1[0-2])$/.test(e.key)) {
             e.preventDefault();
             window.press({id: e.key.toLowerCase(), shift: e.shiftKey, ctrl: e.ctrlKey});
@@ -1488,7 +1452,7 @@ function loadNext() {
         }
         else if (e.key === '`' || e.key === '~') {
             e.preventDefault();
-            if (window.cycleActivePage) window.cycleActivePage(); 
+            if (window.cycleActivePage) window.cycleActivePage();
         } else if (e.key === 'Escape') {
             e.preventDefault();
             if (window.press) window.press({id: 'esc'});
@@ -1504,19 +1468,18 @@ function loadNext() {
                     return;
                 }
                 if (['c', 'x', 'v', 'a'].includes(k)) return;
-                if (!e.altKey) return; // Don't insert stray characters for Ctrl+<key> browser shortcuts
+                if (!e.altKey) return;
             } else if (e.altKey) {
                 return;
             }
             window.press({char: e.key});
             e.preventDefault();
         }
-        
     });
 
     document.addEventListener('keyup', function(e) {
         if (!window.setModifier) return;
-        
+
         if (e.key === 'Shift') {
             window.setModifier('shift', 'physical-shift', false);
             window.setKeyVisual('lshift', 'active', false);
@@ -1534,7 +1497,7 @@ function loadNext() {
             window.updateKeyLabels();
         }
     });
-    
+
     window.addEventListener('blur', function() {
         if (!window.setModifier) return;
         window.setModifier('shift', 'physical-shift', false);
@@ -1545,11 +1508,10 @@ function loadNext() {
         });
         window.updateKeyLabels();
     });
-
 }
 
 // ============================================================================
-// 6. KRYSTALS WEBSOCKET PROTOCOL 
+// 6. KRYSTALS WEBSOCKET PROTOCOL
 // ============================================================================
 
 window.CylonKrystals = {
@@ -1569,10 +1531,10 @@ window.CylonKrystals = {
             }
             let protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             this.ws = new WebSocket(`${protocol}//${window.location.host}/krystals`);
-            
+
             this.ws.onopen = () => resolve();
-            
-            this.ws.onerror = (err) => {
+
+            this.ws.onerror = () => {
                 if (this._pendingHost) this._pendingHost.reject("WebSocket connection failed.");
                 reject("WebSocket connection failed.");
             };
@@ -1580,12 +1542,12 @@ window.CylonKrystals = {
             this.ws.onmessage = (e) => {
                 try {
                     let data = JSON.parse(e.data);
-                    
+
                     if (data.type === 'hosted') {
                         this.hosted[data.frequency] = { device: data.device };
                         if (data.device === 'keyboard' && typeof window.showFullKeyboard === 'function') {
-                            window.showFullKeyboard(true); 
-                        }                        
+                            window.showFullKeyboard(true);
+                        }
                         if (this._pendingHost) {
                             this._pendingHost.resolve(data.frequency);
                             this._pendingHost = null;
@@ -1610,7 +1572,7 @@ window.CylonKrystals = {
                             let wasKb = this.hosted[data.frequency] && this.hosted[data.frequency].device === 'keyboard';
                             delete this.hosted[data.frequency];
                             if (wasKb && typeof window.hideFullKeyboard === 'function') {
-                                window.hideFullKeyboard(true); 
+                                window.hideFullKeyboard(true);
                             }
                         }
                         if (data.role === 'client') delete this.connected[data.frequency];
@@ -1622,7 +1584,7 @@ window.CylonKrystals = {
                     }
                 } catch(err) { console.error("Krystals Parse Error", err); }
             };
-            
+
             this.ws.onclose = () => {
                 this.ws = null;
                 this.hosted = {};
@@ -1635,10 +1597,9 @@ window.CylonKrystals = {
     handlePayload: function(freq, payload) {
         let krystal = this.connected[freq];
         if (krystal && krystal.device === 'keyboard') {
-            payload._fromNetwork = true; // Set flag to prevent infinite transmit echo
+            payload._fromNetwork = true;
             if (typeof window.press === 'function') window.press(payload);
         }
-        // Future extensions for display/camera data rendering go here
     },
 
     host: async function(device, pin) {
@@ -1665,7 +1626,6 @@ window.CylonKrystals = {
 
     broadcast: function(deviceType, payload) {
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-        // Find all frequencies hosting this device type and transmit
         for (let freq in this.hosted) {
             if (this.hosted[freq].device === deviceType) {
                 this.ws.send(JSON.stringify({ action: 'transmit', frequency: freq, payload: payload }));
@@ -1674,7 +1634,6 @@ window.CylonKrystals = {
     }
 };
 
-// Intercept window.press to broadcast local keystrokes to connected clients
 let _origPress = null;
 let _pressInterceptorInstalled = false;
 function installKeyboardHook() {
@@ -1694,12 +1653,6 @@ function installKeyboardHook() {
     }
 }
 installKeyboardHook();
-
-//
-//       record cellphone on pc: scrcpy --mouse=uhid
-//  use cellphone as mic on pic: scrcpy --audio-source=mic
-//
-
 </script>
 </body>
 </html>

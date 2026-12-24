@@ -2298,27 +2298,23 @@
   window.addEventListener('message', async (e) => {
     if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
     if (!e.data || typeof e.data !== 'object') return;
-    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
-      if (!STATE.composerMode) {
-        await refreshCurrentView();
-        const dos = window.parent && window.parent.CylonDOS ? window.parent.CylonDOS : window.CylonDOS;
-        if (dos && !STATE.user) {
-          try {
-            if (await dos.exists('cylon:/a/cpanelAccountCreated')) {
-              const raw = (await dos.load('cylon:/a/cpanelAccountCreated') || '').trim();
-              await dos.save('cylon:/a/cpanelAccountCreated', '');
-              let info = null;
-              try { info = JSON.parse(raw); } catch (err) {}
-              if (info && info.username && info.returnApp === 'cylon-forums.htm') {
-                openAuthPopup('login', 'Log in with your new Qandy account.', info.username);
-              }
-            }
-          } catch (err) {}
+    if (e.data.type === 'QANDY_LAUNCH_PARAMS' && e.data.params) {
+      const msgRef = e.data.params.msg ? String(e.data.params.msg).trim() : '';
+      if (msgRef) {
+        if (STATE.initialLoaded) {
+          openMsgRef(msgRef);
+        } else {
+          STATE.pendingMsgRef = msgRef;
         }
       }
       return;
     }
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      // ...existing QANDY_PAGE_ACTIVATED code...
+      return;
+    }
     if (e.data.type !== 'gfx') return;
+
     const cmd = String(e.data.cmd || '').trim();
     clearPopupForceAndHide();
 
@@ -2362,7 +2358,15 @@
     });
   }
   loadIndex()
-    .then(() => checkForumAvatarSync())
+    .then(async () => {
+      STATE.initialLoaded = true;
+      await checkForumAvatarSync();
+      if (STATE.pendingMsgRef) {
+        const ref = STATE.pendingMsgRef;
+        STATE.pendingMsgRef = null;
+        openMsgRef(ref);
+      }
+    })
     .catch(err => showStatus('Could not load forums: ' + err.message));
 })();
 </script>

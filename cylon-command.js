@@ -1439,7 +1439,7 @@ global.showTerminal = function () {
     }
   };
 
-global.PageOpen = async function (filename, title) {
+  global.PageOpen = async function (filename, title, launchParams) {
     var rawSpec = String(filename || '').trim();
     filename = pageName(rawSpec).replace(/^[A-Za-z0-9_.-]+:/, '');
 
@@ -1447,8 +1447,19 @@ global.PageOpen = async function (filename, title) {
       throw new Error('Not an HTML application: ' + filename);
     }
 
+    var pendingParams = launchParams ||
+      (global._pendingAppLaunchParams && global._pendingAppLaunchParams[filename]) ||
+      null;
+    if (global._pendingAppLaunchParams && global._pendingAppLaunchParams[filename]) {
+      delete global._pendingAppLaunchParams[filename];
+    }
+
     if (openPages[filename]) {
       global.showPage(filename);
+      if (pendingParams && openPages[filename].contentWindow) {
+        var existingOrigin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        openPages[filename].contentWindow.postMessage({ type: 'QANDY_LAUNCH_PARAMS', params: pendingParams }, existingOrigin);
+      }
       return;
     }
 
@@ -1481,16 +1492,22 @@ global.PageOpen = async function (filename, title) {
     frame.addEventListener('load', function () {
       try {
         var doc = frame.contentDocument;
-        if (!doc) return;
-        var link = doc.querySelector('link[rel~="icon"], link[rel="shortcut icon"]');
-        if (link) {
-          var resolved = resolveFaviconUrl(link.getAttribute('href'));
-          if (resolved && frame.dataset.icon !== resolved) {
-            frame.dataset.icon = resolved;
-            updateTaskbar();
+        if (doc) {
+          var link = doc.querySelector('link[rel~="icon"], link[rel="shortcut icon"]');
+          if (link) {
+            var resolved = resolveFaviconUrl(link.getAttribute('href'));
+            if (resolved && frame.dataset.icon !== resolved) {
+              frame.dataset.icon = resolved;
+              updateTaskbar();
+            }
           }
         }
       } catch (e) {}
+
+      if (pendingParams && frame.contentWindow) {
+        var origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '*';
+        frame.contentWindow.postMessage({ type: 'QANDY_LAUNCH_PARAMS', params: pendingParams }, origin);
+      }
     });
 
     frame.srcdoc = html;

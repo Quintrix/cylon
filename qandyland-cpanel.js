@@ -3,9 +3,9 @@
 //
 // ──── Qandy.net Universal Account, Cookie Auth & Control Panel ───────────────
 //
-// Manages universal accounts (qandy:/u/<user>), persistent login cookies
-// (qandy:/t/<sha256(token)>), Terms of Service lookup, guest session
-// migration, and remote Control Panel (CPANEL:) switches for DevTeam & Admins.
+// Manages universal accounts (qandy:/u/<user>), persistent multi-account
+// login cookies (qandy:/t/<sha256(token)>), Terms of Service lookup, guest
+// session migration, and remote Control Panel (CPANEL:) switches.
 //
 
 const AUTH_ERRORS = {
@@ -137,6 +137,13 @@ function countOnlineOnDrive(drive) {
   return count;
 }
 
+function toPublicAccounts(accounts) {
+  if (typeof deps.publicAccountsList === 'function') {
+    return deps.publicAccountsList(accounts);
+  }
+  return (accounts || []).map(a => ({ username: a.username, saved: !!a.saved }));
+}
+
 async function handleRequest(req, res, rawPayload, session) {
   function send(ok, data) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -161,19 +168,48 @@ async function handleRequest(req, res, rawPayload, session) {
     switch (action) {
       case 'status':
       case 'init': {
+        if (typeof deps.resolveAuthVault === 'function') {
+          const vault = await deps.resolveAuthVault(req, null);
+          const accounts = toPublicAccounts(vault.accounts);
+
+          if (vault.active && vault.active.banned) {
+            let nextAccounts = accounts;
+            if (typeof deps.forgetAuthAccount === 'function') {
+              const fRes = await deps.forgetAuthAccount(req, res, null, vault.active.userKey);
+              nextAccounts = fRes.accounts || [];
+            } else {
+              await deps.revokeAuthCookie(req, res, null);
+            }
+            return send(true, { user: null, accounts: nextAccounts, kicked: true, error: AUTH_ERRORS['22'] });
+          }
+
+          if (!vault.active) {
+            return send(true, { user: null, accounts });
+          }
+
+          return send(true, {
+            user: {
+              username: vault.active.username,
+              created:  vault.active.created || ''
+            },
+            accounts
+          });
+        }
+
         const cookieUser = await deps.resolveAuthCookie(req, null);
         if (cookieUser && cookieUser.banned) {
           await deps.revokeAuthCookie(req, res, null);
-          return send(true, { user: null, kicked: true, error: AUTH_ERRORS['22'] });
+          return send(true, { user: null, accounts: [], kicked: true, error: AUTH_ERRORS['22'] });
         }
         if (!cookieUser) {
-          return send(true, { user: null });
+          return send(true, { user: null, accounts: [] });
         }
         return send(true, {
           user: {
             username: cookieUser.username,
             created:  cookieUser.created || ''
-          }
+          },
+          accounts: []
         });
       }
 
@@ -533,7 +569,7 @@ async function handleRequest(req, res, rawPayload, session) {
           const vRes = await deps.upstashAdmin.view(drive, username);
           if (!vRes.ok) return send(false, { error: vRes.error });
           const rec = Object.assign({}, vRes.record);
-          delete rec.password; // never transmit password hash to client
+          delete rec.password;
           return send(true, { record: rec });
         }
         if (op === 'mute' || op === 'ban') {
@@ -579,11 +615,8 @@ async function handleRequest(req, res, rawPayload, session) {
       case 'login': {
         const uName = String(body.username || '').trim();
         const uPass = String(body.password || '');
-
-        const credErr = deps.validateCredentials(uName, uPass);
-        if (credErr) {
-          return send(false, { code: credErr, error: AUTH_ERRORS[credErr] || ('Auth error ' + credErr) });
-        }
+        const useSaved = !!body.savedLogin;
+        const savePassword = useSaved ? true : !!body.savePassword;
 
         const authDrive = deps.getUserAuthDrive(null);
         if (!authDrive) {
@@ -592,6 +625,23 @@ async function handleRequest(req, res, rawPayload, session) {
 
         const userKey = uName.toLowerCase();
         const authPath = deps.getUserAuthPath(userKey);
+
+        if (useSaved) {
+          if (!/^[A-Za-z0-9]{3,15}$/.test(uName) || typeof deps.resolveAuthVault !== 'function') {
+            return send(false, { code: '09', error: 'Saved login unavailable. Enter your password.' });
+          }
+          const vault = await deps.resolveAuthVault(req, authDrive);
+          const entry = (vault.accounts || []).find(a => a.userKey === userKey && a.saved);
+          if (!entry) {
+            return send(false, { code: '09', error: 'Saved password expired. Please enter your password.' });
+          }
+        } else {
+          const credErr = deps.validateCredentials(uName, uPass);
+          if (credErr) {
+            return send(false, { code: credErr, error: AUTH_ERRORS[credErr] || ('Auth error ' + credErr) });
+          }
+        }
+
         const uLoad = await DOS.fileLoad(authDrive, '/', authPath, 'system');
         if (!uLoad.success) {
           const code = (uLoad.error && uLoad.error !== 'file not found') ? '14' : '09';
@@ -599,7 +649,11 @@ async function handleRequest(req, res, rawPayload, session) {
         }
 
         const authRec = deps.parsePlayerRecord(uLoad.content);
-        if (!authRec || !deps.verifyPassword(uPass, String(authRec.password || '').trim())) {
+        if (!authRec) {
+          return send(false, { code: '09', error: AUTH_ERRORS['09'] });
+        }
+
+        if (!useSaved && !deps.verifyPassword(uPass, String(authRec.password || '').trim())) {
           return send(false, { code: '09', error: AUTH_ERRORS['09'] });
         }
 
@@ -608,23 +662,43 @@ async function handleRequest(req, res, rawPayload, session) {
           authRec.status = 'player';
           await deps.saveUserAuthRecord(authDrive, userKey, authRec, false);
         } else if (gSt.type === 'ban') {
+          if (typeof deps.forgetAuthAccount === 'function') {
+            await deps.forgetAuthAccount(req, res, authDrive, userKey);
+          }
           return send(false, { code: '22', error: AUTH_ERRORS['22'] });
         }
 
         const exactName = String(authRec.username || uName).trim();
 
-        await deps.revokeAuthCookie(req, res, authDrive);
-        await deps.issueAuthCookie(req, res, authDrive, {
+        const issued = await deps.issueAuthCookie(req, res, authDrive, {
           username: exactName,
           userKey:  userKey,
           created:  authRec.created || DOS.timestamp()
-        });
+        }, { savePassword });
+
+        const accounts = (issued && Array.isArray(issued.accounts)) ? issued.accounts : [];
 
         return send(true, {
           user: {
             username: exactName,
             created:  authRec.created || ''
-          }
+          },
+          accounts
+        });
+      }
+
+      case 'forget': {
+        const targetUser = String(body.username || '').trim();
+        if (!targetUser) {
+          return send(false, { error: 'Username is required.' });
+        }
+        if (typeof deps.forgetAuthAccount !== 'function') {
+          return send(false, { error: 'Account list management unavailable.' });
+        }
+        const fRes = await deps.forgetAuthAccount(req, res, null, targetUser);
+        return send(true, {
+          user: fRes.user || null,
+          accounts: Array.isArray(fRes.accounts) ? fRes.accounts : []
         });
       }
 
@@ -721,13 +795,16 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'logout': {
-        await deps.revokeAuthCookie(req, res, null);
+        const accounts = await deps.revokeAuthCookie(req, res, null);
         const players = deps.getPlayers();
         if (session && players.has(session)) {
           const old = players.get(session);
           if (old && old.drive === 'cpanel') players.delete(session);
         }
-        return send(true, { user: null });
+        return send(true, {
+          user: null,
+          accounts: Array.isArray(accounts) ? accounts : []
+        });
       }
 
       default:

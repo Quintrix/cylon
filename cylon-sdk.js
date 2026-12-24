@@ -1262,12 +1262,27 @@ function sendAuthReq(action, payload) {
 }
 
 window.CylonSDK.auth = {
+    getStatus: async function(force) {
+        const res = await sendAuthReq('getStatus', { force: !!force });
+        return (res && res.ok)
+            ? { user: res.user || null, accounts: Array.isArray(res.accounts) ? res.accounts : [] }
+            : { user: null, accounts: [] };
+    },
     getUser: async function(force) {
         const res = await sendAuthReq('getUser', { force: !!force });
         return (res && res.ok) ? (res.user || null) : null;
     },
-    login: async function(username, password) {
-        return await sendAuthReq('login', { username, password });
+    login: async function(username, password, opts) {
+        opts = opts || {};
+        return await sendAuthReq('login', {
+            username,
+            password,
+            savePassword: !!opts.savePassword,
+            savedLogin: !!opts.savedLogin
+        });
+    },
+    forget: async function(username) {
+        return await sendAuthReq('forget', { username });
     },
     register: async function(payload) {
         return await sendAuthReq('register', payload || {});

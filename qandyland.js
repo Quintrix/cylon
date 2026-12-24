@@ -86,6 +86,7 @@ var SERVER_ID           = CLI_CONFIG.serverId;
 var SESSION_COOKIE      = 'q';
 var AUTH_TOKEN_TTL_SEC  = 30 * 24 * 60 * 60; // 30 days
 var AUTH_TOKEN_TTL_MINS = 30 * 24 * 60;
+var MAX_SAVED_ACCOUNTS  = 7;
 
 function parseCookies(req) {
   var out = Object.create(null);
@@ -130,29 +131,34 @@ function hashAuthToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
 }
 
-async function issueAuthCookie(req, res, authDrive, userRec) {
-  authDrive = authDrive || getUserAuthDrive(null);
-  if (!authDrive || !userRec || !userRec.userKey) return null;
-
-  var rawToken = crypto.randomBytes(32).toString('hex');
-  var tokenHash = hashAuthToken(rawToken);
-  var expTs = 'X' + DOS.futureTimestamp(AUTH_TOKEN_TTL_MINS);
-  var payload = JSON.stringify({
-    username:  userRec.username,
-    userKey:   userRec.userKey,
-    created:   userRec.created || DOS.timestamp(),
-    expiresAt: Date.now() + (AUTH_TOKEN_TTL_SEC * 1000)
-  });
-
-  await ensureDirPath(authDrive, 't');
-  var saveRes = await DOS.fileSave(authDrive, '/', 't/' + tokenHash, payload, 'system', 'system', expTs);
-  if (!saveRes.success) return null;
-
-  setAuthCookieHeader(req, res, rawToken, AUTH_TOKEN_TTL_SEC);
-  return rawToken;
+function normalizeVaultAccounts(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  var seen = Object.create(null);
+  var out = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var entry = rawList[i];
+    if (!entry || !entry.userKey || !entry.username) continue;
+    var uk = String(entry.userKey).toLowerCase();
+    if (seen[uk]) continue;
+    seen[uk] = true;
+    out.push({
+      username: String(entry.username).trim(),
+      userKey:  uk,
+      created:  String(entry.created || ''),
+      saved:    !!entry.saved
+    });
+    if (out.length >= MAX_SAVED_ACCOUNTS) break;
+  }
+  return out;
 }
 
-async function resolveAuthCookie(req, driveHint) {
+function publicAccountsList(accounts) {
+  return (accounts || []).map(function (a) {
+    return { username: a.username, saved: !!a.saved };
+  });
+}
+
+async function loadAuthVault(req, driveHint) {
   var cookies = parseCookies(req);
   var rawToken = cookies[SESSION_COOKIE];
   if (!rawToken || !/^[a-f0-9]{32,128}$/i.test(rawToken)) return null;
@@ -166,47 +172,178 @@ async function resolveAuthCookie(req, driveHint) {
   if (!tLoad.success || !tLoad.content) return null;
 
   var tRec = parsePlayerRecord(tLoad.content);
-  if (!tRec || !tRec.userKey || (tRec.expiresAt && Date.now() > tRec.expiresAt)) {
+  if (!tRec || (tRec.expiresAt && Date.now() > tRec.expiresAt)) {
     await DOS.fileDelete(authDrive, '/', tPath, 'system');
     return null;
   }
 
-  var uLoad = await DOS.fileLoad(authDrive, '/', getUserAuthPath(tRec.userKey), 'system');
-  if (!uLoad.success || !uLoad.content) {
-    await DOS.fileDelete(authDrive, '/', tPath, 'system');
-    return null;
-  }
-
-  var authRec = parsePlayerRecord(uLoad.content);
-  if (!authRec) return null;
-
-  var gSt = parsePlayerStatus(authRec.status);
-  if (gSt.expired) {
-    authRec.status = 'player';
-    await saveUserAuthRecord(authDrive, tRec.userKey, authRec, false);
-  } else if (gSt.type === 'ban') {
-    await DOS.fileDelete(authDrive, '/', tPath, 'system');
-    return { banned: true, userKey: tRec.userKey };
+  var accounts = normalizeVaultAccounts(tRec.accounts);
+  // Migrate legacy single-user token files cleanly
+  if (accounts.length === 0 && tRec.userKey) {
+    accounts = [{
+      username: String(tRec.username || tRec.userKey).trim(),
+      userKey:  String(tRec.userKey).toLowerCase(),
+      created:  String(tRec.created || ''),
+      saved:    false
+    }];
   }
 
   return {
+    rawToken:  rawToken,
     tokenHash: tokenHash,
-    userKey:   tRec.userKey,
-    username:  String(authRec.username || tRec.username || tRec.userKey).trim(),
-    created:   authRec.created || tRec.created || '',
-    status:    authRec.status || 'player',
-    authRec:   authRec
+    authDrive: authDrive,
+    tRec:      tRec,
+    accounts:  accounts
   };
 }
 
+async function saveAuthVault(req, res, authDrive, rawToken, tRec, accounts) {
+  var token = rawToken || crypto.randomBytes(32).toString('hex');
+  var tokenHash = hashAuthToken(token);
+  var expTs = 'X' + DOS.futureTimestamp(AUTH_TOKEN_TTL_MINS);
+  var payload = JSON.stringify({
+    username:  tRec.username || null,
+    userKey:   tRec.userKey || null,
+    created:   tRec.created || '',
+    expiresAt: Date.now() + (AUTH_TOKEN_TTL_SEC * 1000),
+    accounts:  normalizeVaultAccounts(accounts)
+  });
+
+  await ensureDirPath(authDrive, 't');
+  var saveRes = await DOS.fileSave(authDrive, '/', 't/' + tokenHash, payload, 'system', 'system', expTs);
+  if (!saveRes.success) return null;
+
+  setAuthCookieHeader(req, res, token, AUTH_TOKEN_TTL_SEC);
+  return token;
+}
+
+async function issueAuthCookie(req, res, authDrive, userRec, opts) {
+  authDrive = authDrive || getUserAuthDrive(null);
+  if (!authDrive || !userRec || !userRec.userKey) return null;
+  opts = opts || {};
+
+  var userKey = String(userRec.userKey).toLowerCase();
+  var username = String(userRec.username || userKey).trim();
+  var created = userRec.created || DOS.timestamp();
+
+  var existing = await loadAuthVault(req, authDrive);
+  var accounts = existing ? existing.accounts.slice() : [];
+  var prevEntry = accounts.filter(function (a) { return a.userKey === userKey; })[0];
+  var keepSaved = (opts.savePassword !== undefined)
+    ? !!opts.savePassword
+    : (prevEntry ? !!prevEntry.saved : false);
+
+  accounts = accounts.filter(function (a) { return a.userKey !== userKey; });
+  accounts.unshift({
+    username: username,
+    userKey:  userKey,
+    created:  created,
+    saved:    keepSaved
+  });
+  accounts = accounts.slice(0, MAX_SAVED_ACCOUNTS);
+
+  var savedToken = await saveAuthVault(
+    req,
+    res,
+    authDrive,
+    existing ? existing.rawToken : null,
+    { username: username, userKey: userKey, created: created },
+    accounts
+  );
+  return {
+    token:    savedToken,
+    accounts: publicAccountsList(accounts)
+  };
+}
+
+async function resolveAuthVault(req, driveHint) {
+  var vault = await loadAuthVault(req, driveHint);
+  if (!vault) return { active: null, accounts: [] };
+
+  var accounts = vault.accounts.slice();
+  var active = null;
+
+  if (vault.tRec.userKey) {
+    var uLoad = await DOS.fileLoad(vault.authDrive, '/', getUserAuthPath(vault.tRec.userKey), 'system');
+    if (uLoad.success && uLoad.content) {
+      var authRec = parsePlayerRecord(uLoad.content);
+      if (authRec) {
+        var gSt = parsePlayerStatus(authRec.status);
+        if (gSt.expired) {
+          authRec.status = 'player';
+          await saveUserAuthRecord(vault.authDrive, vault.tRec.userKey, authRec, false);
+        }
+        if (gSt.type === 'ban') {
+          accounts = accounts.filter(function (a) { return a.userKey !== vault.tRec.userKey; });
+          active = { banned: true, userKey: vault.tRec.userKey };
+        } else {
+          active = {
+            tokenHash: vault.tokenHash,
+            userKey:   vault.tRec.userKey,
+            username:  String(authRec.username || vault.tRec.username || vault.tRec.userKey).trim(),
+            created:   authRec.created || vault.tRec.created || '',
+            status:    authRec.status || 'player',
+            authRec:   authRec
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    rawToken:  vault.rawToken,
+    tokenHash: vault.tokenHash,
+    authDrive: vault.authDrive,
+    active:    active,
+    accounts:  accounts
+  };
+}
+
+async function resolveAuthCookie(req, driveHint) {
+  var v = await resolveAuthVault(req, driveHint);
+  return v.active;
+}
+
 async function revokeAuthCookie(req, res, driveHint) {
-  var cookies = parseCookies(req);
-  var rawToken = cookies[SESSION_COOKIE];
-  var authDrive = getUserAuthDrive(driveHint);
-  if (rawToken && /^[a-f0-9]{32,128}$/i.test(rawToken) && authDrive) {
-    await DOS.fileDelete(authDrive, '/', 't/' + hashAuthToken(rawToken), 'system');
+  var vault = await loadAuthVault(req, driveHint);
+  if (vault && vault.accounts.length > 0) {
+    await saveAuthVault(
+      req, res, vault.authDrive, vault.rawToken,
+      { username: null, userKey: null, created: '' },
+      vault.accounts
+    );
+    return publicAccountsList(vault.accounts);
+  }
+  if (vault) {
+    await DOS.fileDelete(vault.authDrive, '/', 't/' + vault.tokenHash, 'system');
   }
   setAuthCookieHeader(req, res, '', 0);
+  return [];
+}
+
+async function forgetAuthAccount(req, res, driveHint, username) {
+  var targetKey = String(username || '').trim().toLowerCase();
+  var vault = await loadAuthVault(req, driveHint);
+  if (!vault || !targetKey) return { ok: true, user: null, accounts: [] };
+
+  var nextAccounts = vault.accounts.filter(function (a) { return a.userKey !== targetKey; });
+  var isCurrent = (vault.tRec.userKey === targetKey);
+  var nextUserRec = isCurrent
+    ? { username: null, userKey: null, created: '' }
+    : { username: vault.tRec.username || null, userKey: vault.tRec.userKey || null, created: vault.tRec.created || '' };
+
+  if (nextAccounts.length === 0 && !nextUserRec.userKey) {
+    await DOS.fileDelete(vault.authDrive, '/', 't/' + vault.tokenHash, 'system');
+    setAuthCookieHeader(req, res, '', 0);
+  } else {
+    await saveAuthVault(req, res, vault.authDrive, vault.rawToken, nextUserRec, nextAccounts);
+  }
+
+  return {
+    ok: true,
+    user: nextUserRec.userKey ? { username: nextUserRec.username, created: nextUserRec.created } : null,
+    accounts: publicAccountsList(nextAccounts)
+  };
 }
 
 var encodeZ = UNIVAC.encodeZ;
@@ -4523,8 +4660,11 @@ async function _proceedWithStartup() {
     saveUserSnapshot: saveUserSnapshot,
     issueAuthCookie:   issueAuthCookie,
     resolveAuthCookie: resolveAuthCookie,
-    revokeAuthCookie:  revokeAuthCookie
-  });
+    revokeAuthCookie:  revokeAuthCookie,
+    resolveAuthVault:   resolveAuthVault,
+    forgetAuthAccount:  forgetAuthAccount,
+    publicAccountsList: publicAccountsList
+});
 
   server.listen(PORT, '0.0.0.0', function () {
     Krystals.init(server);

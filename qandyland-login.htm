@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>qandy.net Account</title>
+<link rel="icon" type="image/png" href="/i/Zd.png">
+<script src="cylon-sdk.js"></script>
+<style id="qandyland-login-styles">
+  #qandy-login-root,
+  #qandy-login-root * {
+    box-sizing: border-box;
+  }
+
+  /* ── Shared / In-OS App Styling ───────────────────────────── */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #qandy-login-root.in-os {
+    min-height: 100%;
+    width: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
+    font-size: 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 10px 0 10px;
+  }
+
+  #qandy-login-root.in-os .c64-screen {
+    width: 100%;
+    max-width: 560px;
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #qandy-login-root.in-os .bottom-spacer {
+    flex: 0 0 auto;
+    height: 45vh;
+    min-height: 160px;
+  }
+
+  /* ── Power-On Mode ────────────────────────────────────────── */
+  #qandy-login-root.c64-boot {
+    width: 100%;
+    height: 100dvh;
+    background-color: var(--bg-color, #000000);
+    color: var(--fg-color, #ffffff);
+    font-family: var(--font-face, 'Courier New', Courier, monospace);
+    padding: clamp(6px, 2vmin, 14px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #qandy-login-root.c64-boot .c64-screen {
+    width: 100%;
+    max-width: 760px;
+    height: 100%;
+    max-height: 430px;
+    background-color: var(--menu-bg, #000000);
+    color: var(--menu-fg, #ffffff);
+    border: 3px solid var(--case-fg, #9ad284);
+    outline: 2px solid var(--case-bg, #000000);
+    padding: clamp(6px, 1.8vh, 14px) clamp(10px, 2.5vw, 22px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #qandy-login-root.c64-boot .c64-top {
+    text-align: center;
+    flex: 0 0 auto;
+  }
+
+  #qandy-login-root.c64-boot .c64-logo {
+    display: block;
+    margin: 0 auto 4px auto;
+    max-width: 100%;
+    max-height: clamp(40px, 18dvh, 100px);
+    width: auto;
+    height: auto;
+    image-rendering: pixelated;
+  }
+
+  #qandy-login-root.c64-boot .c64-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(8px, 2vw, 18px);
+    align-items: stretch;
+    margin: clamp(2px, 0.8vh, 6px) 0;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  #qandy-login-root.c64-boot .c64-col-login {
+    border-right: 2px solid var(--case-fg, #444444);
+    padding-right: clamp(8px, 2vw, 18px);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  #qandy-login-root.c64-boot .c64-col-preview {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  #qandy-login-root.c64-boot .c64-preview-body {
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  #qandy-login-root.c64-boot .c64-link-list {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: clamp(12px, 2.8vh, 15px);
+    line-height: 1.7;
+    text-align: left;
+    white-space: pre;
+    max-width: 100%;
+    overflow-x: auto;
+    color: var(--menu-fg, #ffffff);
+  }
+
+  #qandy-login-root.c64-boot .c64-col-title {
+    font-size: clamp(14px, 3.4vh, 18px);
+    font-weight: bold;
+    color: var(--menu-fg, #ffffff);
+    text-align: center;
+    letter-spacing: 1px;
+    margin-bottom: 2px;
+  }
+
+  #qandy-login-root.c64-boot .c64-subnote {
+    font-size: clamp(11px, 2.6vh, 14px);
+    color: var(--menu-fg, #70a4b2);
+    line-height: 1.3;
+  }
+
+  #qandy-login-root.c64-boot a,
+  #qandy-login-root.c64-boot .c64-link {
+    color: var(--html-link, #b8c76f);
+    font-weight: bold;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  #qandy-login-root.c64-boot a:hover,
+  #qandy-login-root.c64-boot .c64-link:hover {
+    color: var(--html-hover, #ffffff);
+  }
+  #qandy-login-root.c64-boot a:active,
+  #qandy-login-root.c64-boot .c64-link:active {
+    color: var(--html-active, #ff0000);
+  }
+
+  /* Boot Form Controls */
+  #qandy-login-root.c64-boot input[type="text"],
+  #qandy-login-root.c64-boot input[type="password"],
+  #qandy-login-root.c64-boot select {
+    width: 100%;
+    font-family: var(--font-face, 'Courier New', Courier, monospace);
+    font-size: clamp(13px, 3vh, 15px);
+    font-weight: bold;
+    padding: 4px 6px;
+    background: var(--input-bg, #111111);
+    color: var(--input-fg, #ffffff);
+    border: 2px solid var(--case-fg, #70a4b2);
+    border-radius: 0;
+    outline: none;
+  }
+  #qandy-login-root.c64-boot input::placeholder {
+    color: var(--input-fg, #70a4b2);
+    opacity: 0.7;
+  }
+  #qandy-login-root.c64-boot input:focus,
+  #qandy-login-root.c64-boot select:focus {
+    border-color: var(--sel-fg, #b8c76f);
+  }
+
+  #qandy-login-root.c64-boot button {
+    font-family: var(--font-face, 'Courier New', Courier, monospace);
+    font-size: clamp(12px, 2.9vh, 15px);
+    font-weight: bold;
+    padding: 4px 10px;
+    background: var(--key-bg, #222222);
+    color: var(--key-fg, #ffffff);
+    border: 2px solid var(--case-fg, #ffffff);
+    border-radius: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #qandy-login-root.c64-boot button:hover {
+    background: var(--key-hl-bg, #70a4b2);
+    color: var(--key-hl-fg, #000000);
+  }
+  #qandy-login-root.c64-boot button.primary {
+    background: var(--sel-bg, #9ad284);
+    color: var(--sel-fg, #000000);
+    border-color: var(--case-fg, #ffffff);
+  }
+  #qandy-login-root.c64-boot button.primary:hover {
+    filter: brightness(1.12);
+  }
+  #qandy-login-root.c64-boot button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  #qandy-login-root.c64-boot .acct-row {
+    display: flex;
+    gap: 4px;
+    align-items: stretch;
+  }
+  #qandy-login-root.c64-boot .acct-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #qandy-login-root.c64-boot .forget-btn {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    font-size: 12px;
+    background: var(--key-bg, #222222);
+  }
+
+  #qandy-login-root.c64-boot .save-pw-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: clamp(11px, 2.6vh, 13px);
+    color: var(--menu-fg, #70a4b2);
+    cursor: pointer;
+  }
+  #qandy-login-root.c64-boot .save-pw-row input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--sel-bg, #9ad284);
+  }
+
+  #qandy-login-root.c64-boot .saved-badge {
+    font-size: clamp(11px, 2.5vh, 13px);
+    color: var(--sel-fg, #9ad284);
+    background: var(--sel-bg, #111111);
+    border: 1px dashed var(--case-fg, #9ad284);
+    padding: 3px 6px;
+    text-align: center;
+  }
+
+  #qandy-login-root.c64-boot .c64-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  #qandy-login-root.c64-boot .status-banner {
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: bold;
+    border: 2px solid var(--case-fg, #9ad284);
+    background: var(--sel-bg, #111111);
+    color: var(--sel-fg, #9ad284);
+    text-align: center;
+    margin: 2px 0;
+  }
+  #qandy-login-root.c64-boot .status-banner.error {
+    border-color: #ff7777;
+    background: #661111;
+    color: #ffffff;
+  }
+
+  /* Registration & Message Reader inside Boot Frame */
+  #qandy-login-root.c64-boot .reg-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+  }
+  #qandy-login-root.c64-boot .reg-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 2px solid var(--case-fg, #444444);
+    padding-bottom: 4px;
+  }
+  #qandy-login-root.c64-boot .form-row {
+    display: flex;
+    gap: 6px;
+  }
+  #qandy-login-root.c64-boot .form-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  #qandy-login-root.c64-boot .form-field label {
+    font-size: 12px;
+    color: var(--menu-fg, #70a4b2);
+    font-weight: bold;
+  }
+  #qandy-login-root.c64-boot .reg-notice {
+    font-size: 11px;
+    line-height: 1.3;
+    padding: 5px 7px;
+    border: 1px dashed var(--case-fg, #b8c76f);
+    background: var(--input-bg, #111111);
+    color: var(--input-fg, #b8c76f);
+  }
+  #qandy-login-root.c64-boot .reg-tos-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 5px 7px;
+    border: 1px solid var(--case-fg, #70a4b2);
+    background: var(--input-bg, #111111);
+    color: var(--input-fg, #ffffff);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  #qandy-login-root.c64-boot .reg-tos-row input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 2px 0 0 0;
+    flex: 0 0 auto;
+  }
+
+  /* ── In-OS Mode Controls ──────────────────────────────────── */
+  #qandy-login-root.in-os .reg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+  }
+  #qandy-login-root.in-os .reg-title { font-size: 16px; font-weight: bold; }
+  #qandy-login-root.in-os .btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #qandy-login-root.in-os button {
+    font-family: inherit; font-size: 12px; font-weight: bold; padding: 5px 10px;
+    border-radius: 4px; cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #ffffff 22%);
+    color: var(--menu-fg, #000080); border: 1px solid var(--case-fg, #6b441a);
+  }
+  #qandy-login-root.in-os button.primary {
+    background: var(--sel-bg, #004400); color: var(--sel-fg, #fff8dc);
+  }
+  #qandy-login-root.in-os button:disabled { opacity: 0.45; cursor: not-allowed; }
+  #qandy-login-root.in-os a,
+  #qandy-login-root.in-os .panel-link {
+    color: var(--html-link, #000080); font-weight: bold; text-decoration: underline; cursor: pointer;
+  }
+  #qandy-login-root.in-os .status-banner {
+    padding: 6px 8px; border-radius: 4px; font-size: 12px; font-weight: bold;
+    border: 1px solid var(--case-fg, #6b441a);
+    color: var(--sel-fg, #fff8dc); background: var(--sel-bg, #004400);
+  }
+  #qandy-login-root.in-os .status-banner.error { background: #880000; color: #ffffff; }
+  #qandy-login-root.in-os .card {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 88%, #ffffff 12%);
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
+    border-radius: 4px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  #qandy-login-root.in-os .auth-form { display: flex; flex-direction: column; gap: 8px; }
+  #qandy-login-root.in-os .form-row { display: flex; gap: 8px; }
+  #qandy-login-root.in-os .form-field { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  #qandy-login-root.in-os .form-field label { font-size: 12px; font-weight: bold; }
+  #qandy-login-root.in-os input[type="text"],
+  #qandy-login-root.in-os input[type="password"],
+  #qandy-login-root.in-os select {
+    width: 100%; font-family: inherit; font-size: 14px; padding: 6px 8px; border-radius: 4px;
+    background: var(--input-bg, #2b1a08); color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  #qandy-login-root.in-os .acct-row { display: flex; gap: 6px; align-items: stretch; }
+  #qandy-login-root.in-os .acct-row select { flex: 1 1 auto; min-width: 0; }
+  #qandy-login-root.in-os .save-pw-row {
+    display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: bold; cursor: pointer;
+  }
+  #qandy-login-root.in-os .saved-badge {
+    font-size: 12px; padding: 5px 8px; border-radius: 4px;
+    background: color-mix(in srgb, var(--sel-bg, #004400) 15%, transparent);
+    border: 1px dashed var(--case-fg, #6b441a);
+  }
+  #qandy-login-root.in-os .reg-notice {
+    font-size: 12px; line-height: 1.4; padding: 6px 8px;
+    border: 1px dashed var(--case-fg, #6b441a); border-radius: 4px;
+  }
+  #qandy-login-root.in-os .reg-tos-row {
+    display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 55%, transparent);
+    border-radius: 4px; font-size: 13px; line-height: 1.4;
+  }
+  #qandy-login-root.in-os .account-name { font-size: 18px; font-weight: bold; }
+  #qandy-login-root.in-os .account-note { font-size: 12px; line-height: 1.4; opacity: 0.85; }
+
+  /* Shared BBCode styling */
+  #qandy-login-root .bb-headline { font-size: 16px; font-weight: bold; margin: 4px 0; }
+  #qandy-login-root .bb-pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  #qandy-login-root .bb-code {
+    background: rgba(0, 0, 0, 0.35); border: 1px solid currentColor;
+    padding: 5px 7px; margin: 5px 0; overflow-x: auto;
+  }
+  #qandy-login-root .bb-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+  #qandy-login-root .bb-quote { border-left: 3px solid currentColor; padding: 4px 8px; margin: 4px 0; }
+  #qandy-login-root .bb-img { max-width: 100%; max-height: 300px; height: auto; }
+  #qandy-login-root .bb-youtube { width: 100%; max-width: 440px; aspect-ratio: 16 / 9; border: 0; display: block; }
+  #qandy-login-root .msg-reader-meta { font-size: 11px; opacity: 0.85; }
+
+  @media (max-width: 480px) and (orientation: portrait) {
+    #qandy-login-root.c64-boot .c64-screen {
+      max-height: 100%;
+    }
+    #qandy-login-root.c64-boot .c64-cols {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    #qandy-login-root.c64-boot .c64-col-login {
+      border-right: none;
+      border-bottom: 2px solid var(--case-fg, #6c5eb5);
+      padding-right: 0;
+      padding-bottom: 10px;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="qandy-login-root" class="in-os">
+  <main class="c64-screen" id="qandy-login-main"></main>
+  <div class="bottom-spacer" id="qandy-login-spacer" aria-hidden="true"></div>
+</div>
+
+<script id="qandyland-login-script">
+(function () {
+  'use strict';
+
+  var MAX_SAVED_ACCOUNTS = 7;
+  var GITHUB_URL = 'https://github.com/Quintrix/cylon';
+  var powerCfg = window.__QANDY_POWER_ON__ || null;
+  var isBootModal = !!(powerCfg && typeof powerCfg.onBoot === 'function');
+  var isStandalonePage = (!isBootModal && window.parent === window);
+
+  var rootEl = document.getElementById('qandy-login-root');
+  var mainEl = document.getElementById('qandy-login-main');
+  var spacerEl = document.getElementById('qandy-login-spacer');
+  if (!rootEl || !mainEl) return;
+
+  if (isBootModal || isStandalonePage) {
+    rootEl.classList.remove('in-os');
+    rootEl.classList.add('c64-boot');
+    if (spacerEl) spacerEl.style.display = 'none';
+  } else {
+    rootEl.classList.remove('c64-boot');
+    rootEl.classList.add('in-os');
+  }
+
+  var STATE = {
+    hostBase: '',
+    user: null,             // { username, created }
+    accounts: [],           // [{ username, saved }] up to 7
+    selectedAccount: '__other__',
+    authTab: 'login',       // 'login' | 'register'
+    tosText: '',
+    readingMsg: null,
+    submitting: false,
+    statusMsg: '',
+    statusErr: false,
+    loginDraft: { user: '', pass: '', savePassword: false },
+    regDraft:   { user: '', pass: '', confirm: '', agree: false },
+    returnApp:   null,
+    returnTitle: '',
+    handoffGuest: null
+  };
+
+  function resolveHostBase() {
+    try {
+      if (typeof window.getHostBasePath === 'function') {
+        return window.getHostBasePath().replace(/\/+$/, '');
+      }
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      var p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function getDos() {
+    if (window.CylonDOS) return window.CylonDOS;
+    if (window.parent && window.parent.CylonDOS) return window.parent.CylonDOS;
+    return null;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c];
+    });
+  }
+
+  function fmtDate(ts) {
+    if (!ts || ts.length < 12) return ts || 'Unknown';
+    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
+  }
+
+  function setStatus(msg, isError) {
+    STATE.statusMsg = msg || '';
+    STATE.statusErr = !!isError;
+    var el = document.getElementById('qandy-login-status');
+    if (!el) return;
+    if (!STATE.statusMsg) {
+      el.innerHTML = '';
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    el.innerHTML = '<div class="status-banner' + (STATE.statusErr ? ' error' : '') + '">' + esc(STATE.statusMsg) + '</div>';
+  }
+
+  // Unified Auth bridge: direct CylonAuth in boot-modal mode, CylonSDK.auth in iframe/standalone
+  var authApi = {
+    getStatus: async function (force) {
+      if (isBootModal && window.CylonAuth) {
+        return await window.CylonAuth.getStatus(force);
+      }
+      if (window.CylonSDK && window.CylonSDK.auth) {
+        if (typeof window.CylonSDK.auth.getStatus === 'function') {
+          return await window.CylonSDK.auth.getStatus(force);
+        }
+        var u = await window.CylonSDK.auth.getUser(force);
+        return { user: u, accounts: [] };
+      }
+      return { user: null, accounts: [] };
+    },
+    login: async function (username, password, opts) {
+      if (isBootModal && window.CylonAuth) {
+        return await window.CylonAuth.login(username, password, opts);
+      }
+      if (window.CylonSDK && window.CylonSDK.auth) {
+        return await window.CylonSDK.auth.login(username, password, opts);
+      }
+      throw new Error('Auth service unavailable.');
+    },
+    register: async function (payload) {
+      if (isBootModal && window.CylonAuth) {
+        return await window.CylonAuth.register(payload);
+      }
+      if (window.CylonSDK && window.CylonSDK.auth) {
+        return await window.CylonSDK.auth.register(payload);
+      }
+      throw new Error('Auth service unavailable.');
+    },
+    logout: async function () {
+      if (isBootModal && window.CylonAuth) {
+        return await window.CylonAuth.logout();
+      }
+      if (window.CylonSDK && window.CylonSDK.auth) {
+        return await window.CylonSDK.auth.logout();
+      }
+      return { ok: true, user: null, accounts: [] };
+    },
+    forget: async function (username) {
+      if (isBootModal && window.CylonAuth) {
+        return await window.CylonAuth.forgetAccount(username);
+      }
+      if (window.CylonSDK && window.CylonSDK.auth && typeof window.CylonSDK.auth.forget === 'function') {
+        return await window.CylonSDK.auth.forget(username);
+      }
+      return { ok: false, error: 'Not supported.' };
+    }
+  };
+
+  async function authPublicCall(payloadObj) {
+    var body = new URLSearchParams();
+    body.append('c', 'AUTH:' + JSON.stringify(payloadObj));
+    var res = await fetch(STATE.hostBase + '/qandyland.js', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function parseBBCode(input, allowMsg) {
+    if (!input) return '';
+    var html = String(input)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\r?\n/g, '<br>');
+
+    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
+    html = html
+      .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, '<pre class="bb-pre">$1</pre>')
+      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
+      .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
+      .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
+      .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, '<div class="bb-headline">$1</div>')
+      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
+      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
+      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
+      .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, '<div class="bb-code"><pre>$1</pre></div>');
+
+    html = html.replace(
+      /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
+      '<font color="$1">$2</font>'
+    );
+
+    var decodeEnt = function (s) {
+      return s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+              .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    };
+
+    var safeUrl = function (u) {
+      if (/<br>/i.test(String(u || ''))) return null;
+      var raw = decodeEnt(String(u || '').trim());
+      return /^https?:\/\/[^\s"'<>]+$/i.test(raw) ? raw : null;
+    };
+
+    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, function (_, u) {
+      var r = safeUrl(u);
+      return r ? '<a href="' + esc(r) + '" target="_blank" rel="noopener noreferrer">' + u + '</a>' : u;
+    });
+    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, function (_, u, txt) {
+      var r = safeUrl(u);
+      return r ? '<a href="' + esc(r) + '" target="_blank" rel="noopener noreferrer">' + txt + '</a>' : txt;
+    });
+    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, function (_, u) {
+      var r = safeUrl(u);
+      return r ? '<img class="bb-img" src="' + esc(r) + '" alt="" />' : '';
+    });
+    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, function (_, id) {
+      return '<iframe class="bb-youtube" src="https://www.youtube.com/embed/' + id + '" allowfullscreen></iframe>';
+    });
+
+    for (var i = 0; i < 99; i++) {
+      var next = html.replace(
+        /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
+        '<blockquote class="bb-quote">$1</blockquote>'
+      );
+      if (next === html) break;
+      html = next;
+    }
+
+    if (allowMsg) {
+      html = html.replace(
+        /\[msg=([a-z0-9][a-z0-9_-]*-\d+-\d+)\]((?:(?!\[\/?msg\b)[\s\S])*?)\[\/msg\]/gi,
+        function (_, rawRef, labelHtml) {
+          var ref = String(rawRef).toLowerCase();
+          var label = labelHtml && labelHtml.trim() ? labelHtml : ('#' + ref);
+          return '<a href="#" class="panel-link" data-read-msg="' + esc(ref) + '">' + label + '</a>';
+        }
+      );
+    }
+
+    return html;
+  }
+
+  function collectActiveGuestSessions() {
+    var out = [];
+    var seen = new Set();
+
+    if (STATE.handoffGuest && STATE.handoffGuest.session) {
+      seen.add(STATE.handoffGuest.session);
+      out.push(STATE.handoffGuest);
+    }
+
+    try {
+      var p = (window.parent && window.parent !== window) ? window.parent : window;
+      var map = p.CylonRemoteDrives || {};
+      Object.keys(map).forEach(function (k) {
+        var entry = map[k];
+        if (entry && entry.isGuest && entry.session && !seen.has(entry.session)) {
+          seen.add(entry.session);
+          out.push({
+            session: entry.session,
+            drive: entry.remoteDrive || k,
+            serverUrl: entry.remoteUrl || ''
+          });
+        }
+      });
+    } catch (e) {}
+
+    return out;
+  }
+
+  async function ensureTosLoaded() {
+    if (STATE.tosText) return;
+    try {
+      var res = await authPublicCall({ action: 'tos' });
+      STATE.tosText = (res && res.ok && res.tos) ? res.tos : 'I agree to the Terms of Service.';
+    } catch (e) {
+      STATE.tosText = 'I agree to the Terms of Service.';
+    }
+  }
+
+  async function checkHandoff() {
+    if (isBootModal) return;
+    var dos = getDos();
+    if (!dos) return;
+
+    try {
+      if (await dos.exists('cylon:/a/cpanelHandoff')) {
+        var raw = (await dos.load('cylon:/a/cpanelHandoff') || '').trim();
+        await dos.save('cylon:/a/cpanelHandoff', '');
+        if (raw) {
+          var h = null;
+          try { h = JSON.parse(raw); } catch (e) {}
+          if (h && typeof h === 'object') {
+            STATE.returnApp = h.returnApp || null;
+            STATE.returnTitle = h.returnTitle || h.returnApp || '';
+            STATE.handoffGuest = h.guestSession
+              ? { session: h.guestSession, drive: h.drive || '', serverUrl: h.serverUrl || '' }
+              : null;
+
+            if (h.action === 'register') {
+              if (STATE.user) {
+                await authApi.logout();
+                STATE.user = null;
+              }
+              STATE.authTab = 'register';
+              STATE.readingMsg = null;
+              await ensureTosLoaded();
+              setStatus('');
+            } else if (h.action === 'login' && !STATE.user) {
+              STATE.authTab = 'login';
+              STATE.readingMsg = null;
+              if (h.username) selectOrPrefillUsername(h.username);
+            }
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  function normalizeAccounts(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(function (a) { return a && a.username; })
+      .slice(0, MAX_SAVED_ACCOUNTS)
+      .map(function (a) {
+        return { username: String(a.username), saved: !!a.saved };
+      });
+  }
+
+  function findAccountEntry(username) {
+    var key = String(username || '').toLowerCase();
+    for (var i = 0; i < STATE.accounts.length; i++) {
+      if (STATE.accounts[i].username.toLowerCase() === key) return STATE.accounts[i];
+    }
+    return null;
+  }
+
+  function syncSelectedAccount() {
+    if (STATE.selectedAccount !== '__other__' && findAccountEntry(STATE.selectedAccount)) {
+      return;
+    }
+    if (STATE.user && findAccountEntry(STATE.user.username)) {
+      STATE.selectedAccount = findAccountEntry(STATE.user.username).username;
+    } else if (STATE.accounts.length > 0) {
+      STATE.selectedAccount = STATE.accounts[0].username;
+    } else {
+      STATE.selectedAccount = '__other__';
+    }
+  }
+
+  function selectOrPrefillUsername(username) {
+    var entry = findAccountEntry(username);
+    if (entry) {
+      STATE.selectedAccount = entry.username;
+    } else {
+      STATE.selectedAccount = '__other__';
+      STATE.loginDraft.user = username;
+    }
+  }
+
+  function finishBootOrRedirect(bootOpts) {
+    if (isBootModal && powerCfg && typeof powerCfg.onBoot === 'function') {
+      powerCfg.onBoot(bootOpts || null);
+      return;
+    }
+    if (isStandalonePage) {
+      var q = (bootOpts && bootOpts.app)
+        ? ('?app=' + encodeURIComponent(bootOpts.app))
+        : '';
+      window.location.href = 'index.htm' + q;
+    }
+  }
+
+  async function doLogin() {
+    if (STATE.submitting) return;
+
+    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var u = chosen ? chosen.username : String(STATE.loginDraft.user || '').trim();
+    var useSaved = !!(chosen && chosen.saved);
+    var p = String(STATE.loginDraft.pass || '');
+    var savePw = useSaved ? true : !!STATE.loginDraft.savePassword;
+
+    if (!u) {
+      setStatus('Enter or select a username.', true);
+      return;
+    }
+    if (!useSaved && !p) {
+      setStatus('Enter password.', true);
+      return;
+    }
+
+    STATE.submitting = true;
+    var btn = document.getElementById('login-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      setStatus('Logging in...', false);
+      var res = await authApi.login(u, p, {
+        savePassword: savePw,
+        savedLogin: useSaved
+      });
+
+      if (!res || !res.ok) {
+        if (useSaved && chosen) {
+          chosen.saved = false;
+        }
+        setStatus((res && res.error) || 'Login failed.', true);
+        render();
+        return;
+      }
+
+      STATE.user = res.user;
+      if (Array.isArray(res.accounts)) {
+        STATE.accounts = normalizeAccounts(res.accounts);
+      } else {
+        // Fallback when backend hasn't been upgraded yet
+        var filtered = STATE.accounts.filter(function (a) { return a.username.toLowerCase() !== u.toLowerCase(); });
+        filtered.unshift({ username: res.user.username, saved: false });
+        STATE.accounts = filtered.slice(0, MAX_SAVED_ACCOUNTS);
+      }
+      STATE.selectedAccount = res.user.username;
+      STATE.loginDraft = { user: '', pass: '', savePassword: false };
+
+      if (isBootModal || isStandalonePage) {
+        finishBootOrRedirect(null);
+        return;
+      }
+
+      setStatus('Logged in! This browser will remember your session.', false);
+      render();
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      var b = document.getElementById('login-submit-btn');
+      if (b) b.disabled = false;
+    }
+  }
+
+  async function doForget(username) {
+    if (!username || STATE.submitting) return;
+    STATE.submitting = true;
+    try {
+      var res = await authApi.forget(username);
+      if (res && res.ok) {
+        if (Array.isArray(res.accounts)) {
+          STATE.accounts = normalizeAccounts(res.accounts);
+        } else {
+          STATE.accounts = STATE.accounts.filter(function (a) {
+            return a.username.toLowerCase() !== username.toLowerCase();
+          });
+        }
+        if (Object.prototype.hasOwnProperty.call(res, 'user')) {
+          STATE.user = res.user || null;
+        } else if (STATE.user && STATE.user.username.toLowerCase() === username.toLowerCase()) {
+          STATE.user = null;
+        }
+        STATE.selectedAccount = STATE.accounts.length > 0 ? STATE.accounts[0].username : '__other__';
+        STATE.loginDraft.pass = '';
+        setStatus('Removed ' + username + ' from saved list.', false);
+        render();
+      } else {
+        setStatus((res && res.error) || 'Could not remove account.', true);
+      }
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+    }
+  }
+
+  async function doRegister() {
+    if (STATE.submitting) return;
+    var u = String(STATE.regDraft.user || '').trim();
+    var p = String(STATE.regDraft.pass || '');
+    var c = String(STATE.regDraft.confirm || '');
+    var agreed = !!STATE.regDraft.agree;
+
+    if (!u || !p || !c) { setStatus('Enter username, password, and confirm password.', true); return; }
+    if (!/^[A-Z]/.test(u)) { setStatus('Username must start with a capital letter (A-Z).', true); return; }
+    if (u.length < 3) { setStatus('Username must be at least 3 characters.', true); return; }
+    if (u.length >= 16) { setStatus('Username must be under 16 characters.', true); return; }
+    if (!/^[A-Za-z0-9]+$/.test(u)) { setStatus('Username must be letters and numbers only.', true); return; }
+    if (/^guest/i.test(u)) { setStatus('Username cannot start with "guest".', true); return; }
+    if (p.length < 4) { setStatus('Password must be at least 4 characters.', true); return; }
+    if (/[\r\n]/.test(p) || p.indexOf('--') !== -1) { setStatus('Invalid characters in password.', true); return; }
+    if (p !== c) { setStatus('Passwords do not match.', true); return; }
+    if (!agreed) { setStatus('You must agree to the Terms of Service.', true); return; }
+
+    STATE.submitting = true;
+    var btn = document.getElementById('reg-submit-btn');
+    if (btn) btn.disabled = true;
+
+    try {
+      setStatus('Creating qandy.net account...', false);
+      var guestSessions = collectActiveGuestSessions();
+      var res = await authApi.register({
+        username: u,
+        password: p,
+        guestSessions: guestSessions
+      });
+
+      if (!res || !res.ok) {
+        setStatus((res && res.error) || 'Registration failed.', true);
+        return;
+      }
+
+      var dos = getDos();
+      if (!isBootModal && dos) {
+        try {
+          if (!(await dos.exists('cylon:/a'))) await dos.mkdir('cylon:/a');
+          await dos.save('cylon:/a/cpanelAccountCreated', JSON.stringify({
+            username: res.username,
+            returnApp: STATE.returnApp || '',
+            at: Date.now()
+          }));
+        } catch (e) {}
+      }
+
+      STATE.regDraft = { user: '', pass: '', confirm: '', agree: false };
+      STATE.handoffGuest = null;
+      STATE.readingMsg = null;
+      STATE.authTab = 'login';
+      STATE.selectedAccount = '__other__';
+      STATE.loginDraft = { user: res.username, pass: '', savePassword: false };
+
+      setStatus('Account created! Log in now with your password to verify it works.', false);
+      render();
+
+      var passEl = document.getElementById('login-pass');
+      if (passEl) {
+        if (!isBootModal && window.CylonSDK && typeof window.CylonSDK.focusInput === 'function') {
+          window.CylonSDK.focusInput(passEl);
+        } else {
+          passEl.focus();
+        }
+      }
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      STATE.submitting = false;
+      var b = document.getElementById('reg-submit-btn');
+      if (b) b.disabled = !STATE.regDraft.agree;
+    }
+  }
+
+  async function doLogout() {
+    var res = await authApi.logout();
+    STATE.user = null;
+    if (res && Array.isArray(res.accounts)) {
+      STATE.accounts = normalizeAccounts(res.accounts);
+    }
+    syncSelectedAccount();
+    setStatus('Logged out of qandy.net.', false);
+    render();
+  }
+
+  function returnToCaller() {
+    var app = STATE.returnApp;
+    var title = STATE.returnTitle || app;
+    STATE.returnApp = null;
+    STATE.returnTitle = '';
+    if (app && window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen(app, title);
+      if (typeof window.parent.PageClose === 'function') {
+        window.parent.PageClose('qandyland-login.htm');
+      }
+    }
+  }
+
+  function buildLoginFieldsHtml() {
+    syncSelectedAccount();
+    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var isSaved = !!(chosen && chosen.saved);
+    var showAccountPicker = STATE.accounts.length > 0;
+    var showUserInput = !showAccountPicker || STATE.selectedAccount === '__other__';
+
+    var html = '';
+    if (showAccountPicker) {
+      html += '<div class="acct-row">';
+      html += '<select id="login-account-select" aria-label="Saved Account">';
+      for (var i = 0; i < STATE.accounts.length; i++) {
+        var a = STATE.accounts[i];
+        var sel = (STATE.selectedAccount === a.username) ? ' selected' : '';
+        var tag = a.saved ? ' *' : '';
+        html += '<option value="' + esc(a.username) + '"' + sel + '>' + esc(a.username + tag) + '</option>';
+      }
+      if (STATE.accounts.length < MAX_SAVED_ACCOUNTS) {
+        html += '<option value="__other__"' + (STATE.selectedAccount === '__other__' ? ' selected' : '') + '>-- Other Username --</option>';
+      } else {
+        html += '<option value="__other__"' + (STATE.selectedAccount === '__other__' ? ' selected' : '') + '>-- Type Username --</option>';
+      }
+      html += '</select>';
+      if (chosen) {
+        html += '<button type="button" class="forget-btn" id="login-forget-btn" title="Remove saved username">X</button>';
+      }
+      html += '</div>';
+    }
+
+    if (showUserInput) {
+      html += '<input type="text" id="login-user" placeholder="username" maxlength="15" autocomplete="username" value="' + esc(STATE.loginDraft.user) + '">';
+    }
+
+    if (isSaved) {
+      html += '<div class="saved-badge">PASSWORD SAVED (1-CLICK LOGIN)</div>';
+    } else {
+      html += '<input type="password" id="login-pass" placeholder="password" autocomplete="current-password" value="' + esc(STATE.loginDraft.pass) + '">';
+      html += '<label class="save-pw-row"><input type="checkbox" id="login-save-pw"' + (STATE.loginDraft.savePassword ? ' checked' : '') + '> Save Password</label>';
+    }
+
+    return html;
+  }
+
+  function wireLoginControls() {
+    var selEl = document.getElementById('login-account-select');
+    if (selEl) {
+      selEl.addEventListener('change', function () {
+        STATE.selectedAccount = selEl.value;
+        STATE.loginDraft.pass = '';
+        setStatus('');
+        render();
+      });
+    }
+
+    var forgetBtn = document.getElementById('login-forget-btn');
+    if (forgetBtn) {
+      forgetBtn.onclick = function () {
+        doForget(STATE.selectedAccount);
+      };
+    }
+
+    var uEl = document.getElementById('login-user');
+    if (uEl) {
+      uEl.addEventListener('input', function () { STATE.loginDraft.user = uEl.value; });
+      uEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var pEl = document.getElementById('login-pass');
+          if (pEl) pEl.focus();
+          else doLogin();
+        }
+      });
+    }
+
+    var pEl = document.getElementById('login-pass');
+    if (pEl) {
+      pEl.addEventListener('input', function () { STATE.loginDraft.pass = pEl.value; });
+      pEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          doLogin();
+        }
+      });
+    }
+
+    var spEl = document.getElementById('login-save-pw');
+    if (spEl) {
+      spEl.addEventListener('change', function () {
+        STATE.loginDraft.savePassword = !!spEl.checked;
+      });
+    }
+
+    var subBtn = document.getElementById('login-submit-btn');
+    if (subBtn) subBtn.onclick = doLogin;
+
+    var regLink = document.getElementById('link-to-register');
+    if (regLink) {
+      regLink.onclick = async function (e) {
+        e.preventDefault();
+        STATE.authTab = 'register';
+        STATE.readingMsg = null;
+        setStatus('');
+        await ensureTosLoaded();
+        render();
+      };
+    }
+  }
+
+  function renderRegisterOrReader(targetContainer, includeHeaderBar) {
+    if (STATE.readingMsg) {
+      var m = STATE.readingMsg;
+      targetContainer.innerHTML =
+        '<div class="reg-box">' +
+          '<div class="reg-head">' +
+            '<strong>' + esc(m.boardName) + ' &rsaquo; ' + esc(m.topic) + '</strong>' +
+            '<button type="button" id="btn-close-msg">Back</button>' +
+          '</div>' +
+          '<div class="msg-reader-meta">#' + esc(m.code) + '-' + m.msgnum + '-' + m.idx + ' &middot; By ' + esc(m.author) + ' &middot; ' + esc(fmtDate(m.date)) + '</div>' +
+          '<div>' + parseBBCode(m.body, false) + '</div>' +
+        '</div>';
+      document.getElementById('btn-close-msg').onclick = function () {
+        STATE.readingMsg = null;
+        render();
+      };
+      return;
+    }
+
+    var d = STATE.regDraft;
+    var html = '<div class="reg-box">';
+    if (includeHeaderBar) {
+      html +=
+        '<div class="reg-head">' +
+          '<strong>Create qandy.net Account</strong>' +
+          '<button type="button" id="link-to-login">Back to Login</button>' +
+        '</div>';
+    }
+    html +=
+        '<div class="form-row">' +
+          '<div class="form-field">' +
+            '<label for="reg-user">Username</label>' +
+            '<input type="text" id="reg-user" placeholder="username" maxlength="15" value="' + esc(d.user) + '">' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="reg-pass">Password</label>' +
+            '<input type="password" id="reg-pass" placeholder="password" value="' + esc(d.pass) + '">' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label for="reg-confirm">Confirm</label>' +
+            '<input type="password" id="reg-confirm" placeholder="confirm" value="' + esc(d.confirm) + '">' +
+          '</div>' +
+        '</div>' +
+        '<div class="reg-notice">' +
+          'NOTICE: qandy.net is to be a sandbox inside a firewall to prevent corporate tracking, using their email services would be a violation of our objective. There is no \'forgot password\' option, if you lose your password you lose access to your account!' +
+        '</div>' +
+        '<div class="reg-tos-row">' +
+          '<input type="checkbox" id="reg-tos-agree"' + (d.agree ? ' checked' : '') + '>' +
+          '<div class="reg-tos-text">' + parseBBCode(STATE.tosText || 'I agree to the Terms of Service.', true) + '</div>' +
+        '</div>' +
+        '<div class="c64-actions">' +
+          '<button type="button" class="primary" id="reg-submit-btn"' + (d.agree ? '' : ' disabled') + '>Create Account</button>' +
+          (includeHeaderBar ? '' : '<a href="#" class="panel-link" id="link-to-login">Already have an account? Login</a>') +
+        '</div>' +
+      '</div>';
+
+    targetContainer.innerHTML = html;
+
+    var uEl = document.getElementById('reg-user');
+    var pEl = document.getElementById('reg-pass');
+    var cEl = document.getElementById('reg-confirm');
+    var aEl = document.getElementById('reg-tos-agree');
+    var sBtn = document.getElementById('reg-submit-btn');
+
+    uEl.addEventListener('input', function () { STATE.regDraft.user = uEl.value; });
+    pEl.addEventListener('input', function () { STATE.regDraft.pass = pEl.value; });
+    cEl.addEventListener('input', function () { STATE.regDraft.confirm = cEl.value; });
+    aEl.addEventListener('change', function () {
+      STATE.regDraft.agree = !!aEl.checked;
+      sBtn.disabled = !STATE.regDraft.agree;
+    });
+    cEl.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doRegister(); } });
+    sBtn.onclick = doRegister;
+
+    var backLogin = document.getElementById('link-to-login');
+    if (backLogin) {
+      backLogin.onclick = function (e) {
+        e.preventDefault();
+        STATE.authTab = 'login';
+        setStatus('');
+        render();
+      };
+    }
+
+    targetContainer.querySelectorAll('[data-read-msg]').forEach(function (link) {
+      link.onclick = async function (e) {
+        e.preventDefault();
+        var ref = link.getAttribute('data-read-msg');
+        try {
+          var res = await authPublicCall({ action: 'readmsg', ref: ref });
+          if (!res.ok) { setStatus(res.error || 'Could not load post.', true); return; }
+          STATE.readingMsg = res.post;
+          setStatus('');
+          render();
+        } catch (err) {
+          setStatus(err.message, true);
+        }
+      };
+    });
+  }
+
+  function renderC64Boot() {
+    if (STATE.authTab === 'register') {
+      mainEl.innerHTML =
+        '<div class="c64-top">' +
+          '<img class="c64-logo" src="qandyland.png" alt="Qandyland">' +
+        '</div>' +
+        '<div id="qandy-login-status" style="display:none;"></div>' +
+        '<div id="c64-reg-mount"></div>';
+      setStatus(STATE.statusMsg, STATE.statusErr);
+      renderRegisterOrReader(document.getElementById('c64-reg-mount'), true);
+      return;
+    }
+
+    var activeSessionBanner = '';
+    if (STATE.user) {
+      activeSessionBanner =
+        '<div class="saved-badge">SESSION ACTIVE: ' + esc(STATE.user.username) +
+        ' &middot; <a href="#" id="c64-logout-link">Logout</a></div>';
+    }
+
+    mainEl.innerHTML =
+      '<div id="qandy-login-status" style="display:none;"></div>' +
+      '<div class="c64-cols">' +
+        '<div class="c64-col-login">' +
+          '<img class="c64-logo" src="qandyland.png" alt="Qandyland">' +
+          '<div class="c64-col-title">Login</div>' +
+          activeSessionBanner +
+          buildLoginFieldsHtml() +
+          '<div class="c64-actions">' +
+            '<button type="button" class="primary" id="login-submit-btn">Login</button>' +
+            '<a href="#" class="c64-link" id="link-to-register">Create Account</a>' +
+          '</div>' +
+        '</div>' +
+        '<div class="c64-col-preview">' +
+          '<img class="c64-logo" src="cylon.png" alt="Cylon">' +
+          '<div class="c64-preview-body">' +
+            '<div class="c64-link-list">' +
+              '<a href="#" id="boot-link-queville">Queville</a>: Free to play!\n' +
+              '  <a href="#" id="boot-link-forums">Forums</a>: No email required!\n' +
+              '  <a href="' + GITHUB_URL + '" target="_blank" rel="noopener noreferrer">GitHub</a>: Get the Source Code!' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    setStatus(STATE.statusMsg, STATE.statusErr);
+    wireLoginControls();
+
+    var logoutLink = document.getElementById('c64-logout-link');
+    if (logoutLink) {
+      logoutLink.onclick = function (e) {
+        e.preventDefault();
+        doLogout();
+      };
+    }
+
+    var qLink = document.getElementById('boot-link-queville');
+    if (qLink) {
+      qLink.onclick = function (e) {
+        e.preventDefault();
+        finishBootOrRedirect({ app: 'cylon-queville.htm' });
+      };
+    }
+
+    var fLink = document.getElementById('boot-link-forums');
+    if (fLink) {
+      fLink.onclick = function (e) {
+        e.preventDefault();
+        finishBootOrRedirect({ app: 'cylon-forums.htm' });
+      };
+    }
+  }
+
+  function renderInOS() {
+    var headerBtns = '';
+    var titleText = STATE.user ? ('qandy.net — ' + STATE.user.username) : 'qandy.net Account';
+
+    if (STATE.user) {
+      if (STATE.returnApp) {
+        headerBtns += '<button type="button" class="primary" id="btn-return-app">Return to ' + esc(STATE.returnTitle || STATE.returnApp) + '</button>';
+      }
+      headerBtns += '<button type="button" id="btn-logout">Logout</button>';
+    } else {
+      headerBtns += '<button type="button" class="' + (STATE.authTab === 'login' ? 'primary' : '') + '" id="tab-login">Login</button>';
+      headerBtns += '<button type="button" class="' + (STATE.authTab === 'register' ? 'primary' : '') + '" id="tab-register">Create Account</button>';
+      if (STATE.returnApp) {
+        headerBtns += '<button type="button" id="btn-return-app">Back to ' + esc(STATE.returnTitle || STATE.returnApp) + '</button>';
+      }
+    }
+
+    mainEl.innerHTML =
+      '<div class="reg-header">' +
+        '<div class="reg-title">' + esc(titleText) + '</div>' +
+        '<div class="btn-group">' + headerBtns + '</div>' +
+      '</div>' +
+      '<div id="qandy-login-status" style="display:none;"></div>' +
+      '<div id="inos-content"></div>';
+
+    setStatus(STATE.statusMsg, STATE.statusErr);
+
+    var retBtn = document.getElementById('btn-return-app');
+    if (retBtn) retBtn.onclick = returnToCaller;
+
+    if (STATE.user) {
+      document.getElementById('btn-logout').onclick = doLogout;
+      var u = STATE.user;
+      document.getElementById('inos-content').innerHTML =
+        '<div class="card">' +
+          '<div class="account-name">Logged in as ' + esc(u.username) + '</div>' +
+          '<div><strong>Account Created:</strong> ' + esc(fmtDate(u.created)) + '</div>' +
+          '<div class="account-note">' +
+            'Your qandy.net login cookie is active for this browser. Queville, Forums, and other qandy.net services on this Qandy PC will log you in automatically until you click Logout.' +
+          '</div>' +
+          '<div class="btn-group">' +
+            (STATE.returnApp ? '<button type="button" class="primary" id="card-return-btn">Return to ' + esc(STATE.returnTitle || STATE.returnApp) + '</button>' : '') +
+            '<button type="button" id="card-logout-btn">Logout of qandy.net</button>' +
+          '</div>' +
+        '</div>';
+      document.getElementById('card-logout-btn').onclick = doLogout;
+      var cRet = document.getElementById('card-return-btn');
+      if (cRet) cRet.onclick = returnToCaller;
+      return;
+    }
+
+    document.getElementById('tab-login').onclick = function () {
+      STATE.authTab = 'login';
+      STATE.readingMsg = null;
+      setStatus('');
+      render();
+    };
+    document.getElementById('tab-register').onclick = async function () {
+      STATE.authTab = 'register';
+      STATE.readingMsg = null;
+      setStatus('');
+      await ensureTosLoaded();
+      render();
+    };
+
+    var contentEl = document.getElementById('inos-content');
+    if (STATE.authTab === 'login') {
+      contentEl.innerHTML =
+        '<div class="card">' +
+          '<div class="auth-form">' +
+            buildLoginFieldsHtml() +
+            '<div class="btn-group">' +
+              '<button type="button" class="primary" id="login-submit-btn">Login</button>' +
+              '<a href="#" class="panel-link" id="link-to-register">Create a new account</a>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      wireLoginControls();
+    } else {
+      var card = document.createElement('div');
+      card.className = 'card';
+      contentEl.appendChild(card);
+      renderRegisterOrReader(card, false);
+    }
+  }
+
+  function render() {
+    if (isBootModal || isStandalonePage) {
+      renderC64Boot();
+    } else {
+      renderInOS();
+    }
+  }
+
+  async function initApp() {
+    render();
+    try {
+      var st = await authApi.getStatus(true);
+      STATE.user = st.user || null;
+      STATE.accounts = normalizeAccounts(st.accounts);
+      syncSelectedAccount();
+    } catch (e) {
+      setStatus('Could not reach qandy.net server: ' + e.message, true);
+    }
+    await checkHandoff();
+    if (!STATE.user && STATE.authTab === 'register') {
+      await ensureTosLoaded();
+    }
+    render();
+  }
+
+  if (!isBootModal && window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange(function (user, accounts) {
+      STATE.user = user || null;
+      if (Array.isArray(accounts)) {
+        STATE.accounts = normalizeAccounts(accounts);
+      }
+      syncSelectedAccount();
+      render();
+    });
+
+    window.addEventListener('message', async function (e) {
+      if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+      if (!e.data || typeof e.data !== 'object') return;
+      if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+        var st = await authApi.getStatus(true);
+        STATE.user = st.user || null;
+        STATE.accounts = normalizeAccounts(st.accounts);
+        await checkHandoff();
+        if (!STATE.user && STATE.authTab === 'register') {
+          await ensureTosLoaded();
+        }
+        render();
+      }
+    });
+  }
+
+  STATE.hostBase = resolveHostBase();
+  initApp();
+})();
+</script>
+</body>
+</html>
