@@ -481,6 +481,29 @@
             flex: 1 1 0;
             min-height: 0;
             width: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: stretch;
+            gap: 4px;
+            padding-bottom: 6px;
+            box-sizing: border-box;
+        }
+        .qkeys-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 4px;
+            width: 100%;
+        }
+        .qkeys-action-btn {
+            padding: clamp(5px, 1.5vh, 8px) 4px;
+            font-size: clamp(10px, 2.8vh, 13px);
+            line-height: 1.2;
+            touch-action: manipulation;
+        }
+        .qkeys-action-btn:disabled {
+            opacity: 0.4;
+            cursor: default;
         }
 
         #qhud-tooltip {
@@ -612,7 +635,12 @@
 
             <!-- [Keys] Panel: Room above + Thumbpad -->
             <div id="qtab-keys" class="qtab-panel">
-                <div id="qkeys-extra"></div>
+                <div id="qkeys-extra">
+                    <div class="qkeys-actions">
+                        <button type="button" id="qkey-reset" class="qpad-btn qkeys-action-btn">Reset</button>
+                        <button type="button" id="qkey-logoff" class="qpad-btn qkeys-action-btn">Logoff</button>
+                    </div>
+                </div>
                 <div class="qpad-cross">
                     <div class="qpad-btn qpad-up" data-key="up" data-pop-passthrough="true">▲</div>
                     <div class="qpad-btn qpad-left" data-key="left" data-pop-passthrough="true">◀</div>
@@ -876,8 +904,12 @@ function escapeAttr(s) {
 function setSidebarLoggedIn(isLoggedIn) {
     const userLabel = document.getElementById('qhud-username');
     const logoutBtn = document.getElementById('qhud-logout-btn');
+    const resetKeyBtn = document.getElementById('qkey-reset');
+    const logoffKeyBtn = document.getElementById('qkey-logoff');
     if (userLabel) userLabel.textContent = isLoggedIn ? (loggedInUser || '') : '(Not logged in)';
     if (logoutBtn) logoutBtn.style.display = isLoggedIn ? 'inline-block' : 'none';
+    if (resetKeyBtn) resetKeyBtn.disabled = !isLoggedIn;
+    if (logoffKeyBtn) logoffKeyBtn.disabled = !isLoggedIn;
     if (!isLoggedIn) {
         window.playerInven = '';
         window.renderInventory('');
@@ -2731,6 +2763,28 @@ function initQuevilleControls() {
 
     if (stage && localStorage.getItem('queville_thumb_side') === 'left') {
         stage.classList.add('thumb-left');
+    }
+
+    const resetKeyBtn = document.getElementById('qkey-reset');
+    if (resetKeyBtn) {
+        resetKeyBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+        resetKeyBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!loggedInUser || (window.playerItem && window.playerItem.startsWith('Za'))) return;
+            window.CylonCommand('gfx reset');
+        });
+    }
+
+    const logoffKeyBtn = document.getElementById('qkey-logoff');
+    if (logoffKeyBtn) {
+        logoffKeyBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+        logoffKeyBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!loggedInUser || (window.playerItem && window.playerItem.startsWith('Za'))) return;
+            gfxClick('LO');
+        });
     }
 
     document.querySelectorAll('.qpad-thumb-toggle').forEach((toggleBtn) => {

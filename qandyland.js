@@ -2892,8 +2892,6 @@ async function plugboard(req, stacker, plugs, drive, session) {
   return respondRetro(stacker, output, session);
 }
 
-// ── DevTeam Remote GFX Map Editor (Independent of Plugboard) ──────────────────
-
 async function isDevTeamMember(driveName, userKey) {
   if (!driveName || !userKey || !(await DOS.dirExists(driveName, 'a'))) return false;
   var devLoad = await DOS.fileLoad(driveName, '/', 'a/playerDevTeam', 'system');
@@ -2905,6 +2903,8 @@ async function isDevTeamMember(driveName, userKey) {
   return members.indexOf(String(userKey).toLowerCase()) !== -1;
 }
 
+// ── DevTeam Remote GFX Map Editor (Independent of Plugboard) ──────────────────
+
 async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var player = session ? playerIndex.get(session) : null;
 
@@ -2914,9 +2914,8 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     res.end(JSON.stringify(Object.assign({ ok: !!ok, output: String(output == null ? '' : output) }, extra || {})));
   }
 
-  // 1. Must be logged in with a real account (not guest, not Za)
-  if (!player || !player.userKey) {
-    return sendDev(false, 'Error: [.4]DevTeam editing requires a logged-in account.[.]');
+  if (!player) {
+    return sendDev(false, 'Error: [.4]Not connected/logged in to server.[.]');
   }
 
   drive = DOS.resolveDriveName(player.drive || drive) || drive;
@@ -2925,7 +2924,7 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
     return sendDev(false, 'Error: [.4]Drive "' + drive + '" is not mounted.[.]');
   }
 
-  // Parse command before authorization so read-only `GFX:code <target>` is permitted
+  // Parse command before authorization
   var trimmed = String(rawCmd || '').trim();
   if (!trimmed) return sendDev(false, 'Error: [.4]Empty GFX command.[.]');
 
@@ -2934,26 +2933,41 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
   var argStr = spIdx === -1 ? '' : trimmed.substring(spIdx + 1).trim();
   var args   = argStr ? argStr.split(/\s+/) : [];
 
-  var isCodeRead = false;
-  if (sub === 'code' || sub === 'file') {
-    var preCodeMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
-    if (preCodeMatch && preCodeMatch[2] === undefined) {
-      isCodeRead = true;
+  if (sub === 'reset') {
+    // Any active player (registered or guest) may reset to spawn, but not unauthenticated Za sessions
+    if (!player.item || player.item.startsWith('Za')) {
+      return sendDev(false, 'Error: [.4]Login first before resetting.[.]');
     }
-  } else if (sub === 'qlist') {
-    isCodeRead = true;
-  }
-
-  // 2. Sysop authorization check for writes and all other dev commands
-  if (!isCodeRead) {
     if (driveObj.readOnly) {
       return sendDev(false, 'Error: [.4]Drive ' + drive + ':/ is read-only (ROM mode).[.]');
     }
+  } else {
+    // 1. Must be logged in with a real account (not guest, not Za)
+    if (!player.userKey) {
+      return sendDev(false, 'Error: [.4]DevTeam editing requires a logged-in account.[.]');
+    }
 
-    if (!(await isDevTeamMember(drive, player.userKey))) {
-      return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
-        reason: 'devteam_required'
-      });
+    var isCodeRead = false;
+    if (sub === 'code' || sub === 'file') {
+      var preCodeMatch = argStr.match(/^(\S+)(?:\s+([\s\S]+))?$/);
+      if (preCodeMatch && preCodeMatch[2] === undefined) {
+        isCodeRead = true;
+      }
+    } else if (sub === 'qlist') {
+      isCodeRead = true;
+    }
+
+    // 2. Sysop authorization check for writes and all other dev commands
+    if (!isCodeRead) {
+      if (driveObj.readOnly) {
+        return sendDev(false, 'Error: [.4]Drive ' + drive + ':/ is read-only (ROM mode).[.]');
+      }
+
+      if (!(await isDevTeamMember(drive, player.userKey))) {
+        return sendDev(false, 'Error: [.4]DevTeam Access Needed to Save Files[.]', {
+          reason: 'devteam_required'
+        });
+      }
     }
   }
 
@@ -3244,10 +3258,11 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
       var sectorChanged = !!(oldSec && oldSec !== targetSec);
       var isLoggedInPlayer = !!(player.fullPath && player.item && !player.item.startsWith('Za') && typeof UNIVAC === 'function');
       var hookOutput = '';
+      var pStatus = player.userKey ? (player.status || 'player') : 'guest';
 
       if (sectorChanged && isLoggedInPlayer && (await DOS.fileExists(drive, '/', 'w/' + oldSec + '/z')).exists) {
         var zRes = await UNIVAC(drive, player.fullPath, 'w/' + oldSec + '/z', session, {
-          playerStatus: player.status || 'player',
+          playerStatus: pStatus,
           suppressSectorHooks: true
         });
         if (zRes) {
@@ -3294,7 +3309,7 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
 
       if (sectorChanged && isLoggedInPlayer && (await DOS.fileExists(drive, '/', 'w/' + targetSec + '/a')).exists) {
         var aRes = await UNIVAC(drive, player.fullPath, 'w/' + targetSec + '/a', session, {
-          playerStatus: player.status || 'player'
+          playerStatus: pStatus
         });
         if (aRes) {
           player.map      = aRes.sector;
@@ -3307,7 +3322,10 @@ async function handleGfxDevCommand(req, res, rawCmd, drive, session) {
         }
       }
 
-      await saveUserSnapshot(player, session);
+      var resetAppCfg = await getDriveAppConfig(drive);
+      if (player.userKey && (!resetAppCfg.lazyProfile || player.hasProfile)) {
+        await saveUserSnapshot(player, session);
+      }
 
       var finalZ = parseInt(player.z, 10) || 0;
       var finalZStr = encodeZ(finalZ, gfxZBase);
