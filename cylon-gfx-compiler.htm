@@ -1901,7 +1901,7 @@ function normalizePunchSpaces(src) {
 
         switch (word) {
             case 'Xi': case 'Xj': case 'Wd': case 'Wm': case 'Wr': case 'Wu': case 'Wp': case 'Wx':
-            case 'Wy': case 'Wz': case 'Xh': case 'Wo': case 'Wk':
+            case 'Wy': case 'Wz': case 'Xh': case 'Wo': case 'Wk': case 'Xp':
                 consumeOperand();
                 break;
             case 'Xo':
@@ -3216,6 +3216,35 @@ function decompilepunchcode(initialCode) {
                             extraClass = 'is-warn';
                         }
                         humanText = `avatar ${parts.join('')}`;
+                        break;
+                    }
+
+                    case 'Xp': {
+                        renderSpriteBox(row.spritesEl, word, driveIconDir, opDesc, absOpStart, absOpEnd, wasNot);
+                        const op = readOperand2();
+                        if (wasNot) {
+                            let bodyStr = '?';
+                            if (op) {
+                                const { tok, start, end } = op;
+                                if (tok.length < 2) {
+                                    renderHalfText(row.spritesEl, tok, start, end, `Incomplete body "${tok}"`, 'is-unterminated');
+                                    bodyStr = tok;
+                                } else if (isRegisterToken(tok)) {
+                                    renderHalfText(row.spritesEl, tok, start, end, `Register: ${getRegisterDescription(tok)}`, 'is-reg');
+                                    bodyStr = tok;
+                                } else if (tok.charAt(0) === REG_PREFIX) {
+                                    renderHalfText(row.spritesEl, tok, start, end, `Invalid register "${tok}"`, 'is-unterminated');
+                                    bodyStr = tok;
+                                } else {
+                                    renderSpriteBox(row.spritesEl, tok, driveCharDir, `Avatar Body: ${tok}`, start, end, false);
+                                    bodyStr = tok;
+                                }
+                            }
+                            humanText = `pop body ${bodyStr}`;
+                        } else {
+                            const regStr = renderOperand(row.spritesEl, op, 'value');
+                            humanText = `save avatar head to ${regStr}`;
+                        }
                         break;
                     }
 

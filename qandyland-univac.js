@@ -820,6 +820,33 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           break;
         }
 
+        case 'Xp': {
+          var pToken = activeTape.slice(column, column + 2); column += 2;
+          if (!switchopen && pToken.length === 2) {
+            if (!ifnot) {
+              if (isAnyReg(pToken)) {
+                var curHead = (state.avatar && state.avatar.length >= 2)
+                  ? state.avatar.slice(0, 2)
+                  : '00';
+                setReg(pToken, curHead);
+              }
+            } else {
+              var bodyCode = (pToken.charAt(0) === REG_PREFIX) ? (register[pToken] || 'Za') : pToken;
+              if (linkOpt !== null) {
+                var objMeta = _parseObjPath(activeObjFile, zBase);
+                var targetId = objMeta ? objMeta.id : state.id;
+                var targetZ  = objMeta ? objMeta.zStr : state.zStr;
+                output += "S^XnXp" + targetId + targetZ + linkOpt + bodyCode + "^S";
+                linkOpt = null;
+              } else {
+                output += "S^Xp" + bodyCode + "^S";
+              }
+            }
+          }
+          ifnot = false;
+          break;
+        }
+
         case 'Wa': {
           var avatarStr = "";
           var endCol = activeTape.indexOf('--', column);
@@ -831,8 +858,31 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             column += 2;
           }
 
-          if (!switchopen && state.playerid && WA_RE.test(avatarStr)) {
-            state.avatar = avatarStr;
+          if (!switchopen && state.playerid) {
+            var resolvedAvatar = '';
+            var usedReg = false;
+            for (var ai = 0; ai + 2 <= avatarStr.length; ai += 2) {
+              var partTok = avatarStr.slice(ai, ai + 2);
+              if (partTok.charAt(0) === REG_PREFIX) {
+                usedReg = true;
+                resolvedAvatar += (register[partTok] || '');
+              } else {
+                resolvedAvatar += partTok;
+              }
+            }
+            if (usedReg && resolvedAvatar.length >= 4) {
+              var ah0 = resolvedAvatar.charAt(0);
+              var ab0 = resolvedAvatar.charAt(2);
+              var headWest = (ah0 === 'A' || ah0 === 'E');
+              if (headWest && (ab0 === 'D' || ab0 === 'H')) {
+                resolvedAvatar = resolvedAvatar.slice(0, 2) + String.fromCharCode(ab0.charCodeAt(0) - 1) + resolvedAvatar.slice(3);
+              } else if (!headWest && (ab0 === 'C' || ab0 === 'G')) {
+                resolvedAvatar = resolvedAvatar.slice(0, 2) + String.fromCharCode(ab0.charCodeAt(0) + 1) + resolvedAvatar.slice(3);
+              }
+            }
+            if (WA_RE.test(resolvedAvatar)) {
+              state.avatar = resolvedAvatar;
+            }
           }
           break;
         }

@@ -2451,6 +2451,30 @@ window.serverdown = function(code) {
         } else if (verb === 'Wa') {
             const endIdx = code.indexOf('--', col);
             col = endIdx < 0 ? code.length : endIdx + 2;
+        } else if (verb === 'Xp') {
+            const charDir = (window.CylonGFX && window.CylonGFX.gfxCharDir) ? window.CylonGFX.gfxCharDir : 'c/';
+            if (popNot) {
+                popNot = false;
+                const objId = code.substring(col, col + 2);
+                const objZ = code.substring(col + 2, col + 4);
+                const opt = code.substring(col + 4, col + 6);
+                const bodyCode = code.substring(col + 6, col + 8);
+                col += 8;
+                if (bodyCode.length === 2) {
+                    const target = escapeAttr('OC' + objId + objZ + opt);
+                    const safeBody = escapeAttr(bodyCode);
+                    const safeSrc = escapeAttr(encodeURIComponent(bodyCode));
+                    dialogParts.push(`<a href="gfx:${target}" title="${safeBody}" style="display:inline-block; vertical-align:middle; text-decoration:none; padding:2px; cursor:pointer;"><img src="${charDir}${safeSrc}.png" width="32" height="64" alt="${safeBody}" style="display:block; object-fit:contain; image-rendering:pixelated;"></a> `);
+                }
+            } else {
+                const bodyCode = code.substring(col, col + 2);
+                col += 2;
+                if (bodyCode.length === 2) {
+                    const safeBody = escapeAttr(bodyCode);
+                    const safeSrc = escapeAttr(encodeURIComponent(bodyCode));
+                    dialogParts.push(`<img src="${charDir}${safeSrc}.png" width="32" height="64" alt="${safeBody}" title="${safeBody}" style="vertical-align:middle; object-fit:contain; image-rendering:pixelated;"> `);
+                }
+            }
         } else if (verb === 'Wr') {
             const objId = code.substring(col, col + 2);
             const objZStr = code.substring(col + 2, col + 4);

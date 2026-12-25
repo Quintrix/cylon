@@ -6,7 +6,7 @@ _______________________________________________________________________________
       "Everything is a file. The filesystem is the physics engine."
 _______________________________________________________________________________
 
-
+(free registers = Wf Wj Xo Xq Xu Xv Xw Xy)
 
 Qandy Punch Code is a 2-character language of 'nouns' and 'verbs'. The first
 character is always an upper-case letter (A-Z) and the second character is a
@@ -293,7 +293,7 @@ ________________________________________________________________________________
        We          We
                    Move East (supports univacBootsOn, univacMoves, airLock,
                    roundWorld, edge scrolling, and avatar direction flip).
-
+ 
        Wg          Wg
                    Guest modal: emits S^Wg^S to prompt guest login/signup on
                    client. (Takes no operand; use XnWd$$ to pick up items.)
@@ -442,6 +442,10 @@ ________________________________________________________________________________
        Xn          Xn
                    NOT gate: flips the next logic condition or verb modifier.
 
+       Xp          Xp$$ 
+                   Sets register $$ to the player's avatar head
+                   XnXp displays body image $$ in the popup
+                                      
        Xr          Xr$$$$
                    Replace: replaces first occurrence of item1 with item2 in
                    player's inventory (e.g. XrZaIa = gain crab, XrIaZa = lose).
