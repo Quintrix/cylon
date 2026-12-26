@@ -56,11 +56,6 @@
     image-rendering: pixelated;
   }
 
-  .portal-logo-cylon {
-    max-width: calc(100% / 1.3);
-    zoom: 1.3;
-  }
-
   .portal-cols {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -69,7 +64,7 @@
   }
 
   .portal-col-login {
-    border-right: 2px solid #000000;
+    border-right: 2px solid #2b4436;
     padding-right: clamp(10px, 2.5vw, 22px);
     display: flex;
     flex-direction: column;
@@ -80,40 +75,136 @@
     text-align: center;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
+    justify-content: center;
   }
 
   .portal-preview-body {
     margin: auto 0;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 12px;
+    align-items: stretch;
+    gap: 10px;
     width: 100%;
   }
 
-  .portal-link-list {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    column-gap: 0.8ch;
-    row-gap: 6px;
+  .launcher-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    width: 100%;
+  }
+
+  .launcher-btn,
+  .launcher-btn:visited {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 14px;
+    border: 2px solid #88b694;
+    border-radius: 3px;
+    text-decoration: none;
+    color: #ffffff;
+    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.25), 0 3px 0 rgba(0, 0, 0, 0.75);
+    touch-action: manipulation;
+    transition: transform 0.08s ease, filter 0.12s ease;
+  }
+
+  .launcher-btn:hover {
+    filter: brightness(1.15);
+    color: #ffffff;
+    text-decoration: none;
+  }
+
+  .launcher-btn:active {
+    transform: translateY(1px);
+    color: #ffffff;
+    text-decoration: none;
+  }
+
+  .launcher-main {
+    display: flex;
     align-items: baseline;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: clamp(13px, 2.6vh, 15px);
-    line-height: 1.5;
+    flex-wrap: wrap;
+    gap: 4px 8px;
     text-align: left;
-    width: fit-content;
-    max-width: 100%;
   }
 
-  .portal-link-key {
-    text-align: right;
-    white-space: nowrap;
-    color: #e8f0eb;
+  .launcher-title {
+    font-size: clamp(15px, 3vh, 17px);
+    font-weight: bold;
+    color: #ffffff;
+    letter-spacing: 0.4px;
   }
 
-  .portal-link-desc {
-    color: #00ff00;
+  .launcher-desc {
+    font-size: clamp(12px, 2.3vh, 14px);
+    font-weight: bold;
+  }
+
+  .launcher-arrow {
+    font-size: 16px;
+    font-weight: bold;
+    flex-shrink: 0;
+    opacity: 0.9;
+  }
+
+  /* Launcher Color Themes (AOL-style short & wide blocks) */
+  .launcher-green {
+    background: linear-gradient(180deg, #1e7e45 0%, #11522b 100%);
+    border-color: #7dff9b;
+  }
+  .launcher-green .launcher-desc,
+  .launcher-green .launcher-arrow {
+    color: #b8ffd0;
+  }
+
+  .launcher-blue {
+    background: linear-gradient(180deg, #1f619d 0%, #123b63 100%);
+    border-color: #66d9ff;
+  }
+  .launcher-blue .launcher-desc,
+  .launcher-blue .launcher-arrow {
+    color: #b3ecff;
+  }
+
+  .launcher-gold {
+    background: linear-gradient(180deg, #b57714 0%, #754a08 100%);
+    border-color: #ffd866;
+  }
+  .launcher-gold .launcher-desc,
+  .launcher-gold .launcher-arrow {
+    color: #fff0b3;
+  }
+
+  .launcher-purple {
+    background: linear-gradient(180deg, #6f358c 0%, #441e59 100%);
+    border-color: #d699ff;
+  }
+  .launcher-purple .launcher-desc,
+  .launcher-purple .launcher-arrow {
+    color: #ecd1ff;
+  }
+
+  .launcher-red {
+    background: linear-gradient(180deg, #a62b2b 0%, #681717 100%);
+    border-color: #ff8585;
+  }
+  .launcher-red .launcher-desc,
+  .launcher-red .launcher-arrow {
+    color: #ffd1d1;
+  }
+
+  .launcher-teal {
+    background: linear-gradient(180deg, #157a7e 0%, #0c4d50 100%);
+    border-color: #6ef7f0;
+  }
+  .launcher-teal .launcher-desc,
+  .launcher-teal .launcher-arrow {
+    color: #c2fffc;
   }
 
   .portal-col-title {
@@ -209,7 +300,8 @@
     gap: 5px;
     align-items: stretch;
   }
-  .acct-row select {
+  .acct-row select,
+  .acct-row input {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -217,6 +309,13 @@
     flex: 0 0 auto;
     padding: 4px 8px;
     font-size: 12px;
+  }
+
+  .save-opts-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 
   .save-pw-row {
@@ -233,6 +332,10 @@
     height: 15px;
     margin: 0;
     accent-color: #9ad284;
+  }
+  .save-pw-row input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .saved-badge {
@@ -370,20 +473,50 @@
 
   var MAX_SAVED_ACCOUNTS = 7;
   var GITHUB_URL = 'https://github.com/Quintrix/cylon';
+
+  // Easy-to-extend launcher buttons (themes: green, blue, gold, purple, red, teal)
+  var LAUNCHERS = [
+    {
+      title: 'Queville',
+      desc: 'Free to Play!',
+      href: 'cylon.htm?load=cylon-queville.htm',
+      theme: 'green'
+    },
+    {
+      title: 'Forums',
+      desc: 'No email required!',
+      href: 'cylon.htm?load=cylon-forums.htm',
+      theme: 'blue'
+    },
+    {
+      title: 'Desktop',
+      desc: 'Easy to Use!',
+      href: 'cylon.htm',
+      theme: 'gold'
+    },
+    {
+      title: 'GitHub',
+      desc: 'Get the Source Code!',
+      href: GITHUB_URL,
+      external: true,
+      theme: 'purple'
+    }
+  ];
+
   var mainEl = document.getElementById('qandy-portal-main');
 
   var STATE = {
     hostBase: '',
     user: null,
     accounts: [],
-    selectedAccount: '__other__',
+    selectedAccount: null,
     authTab: 'login',       // 'login' | 'register'
     tosText: '',
     readingMsg: null,
     submitting: false,
     statusMsg: '',
     statusErr: false,
-    loginDraft: { user: '', pass: '', savePassword: false },
+    loginDraft: { user: '', pass: '', saveUser: true, savePassword: false },
     regDraft:   { user: '', pass: '', confirm: '', agree: false }
   };
 
@@ -525,7 +658,11 @@
   }
 
   function syncSelectedAccount() {
-    if (STATE.selectedAccount !== '__other__' && findAccountEntry(STATE.selectedAccount)) {
+    if (STATE.selectedAccount === '__other__') {
+      if (STATE.accounts.length === 0) STATE.selectedAccount = null;
+      else return;
+    }
+    if (STATE.selectedAccount && findAccountEntry(STATE.selectedAccount)) {
       return;
     }
     if (STATE.user && findAccountEntry(STATE.user.username)) {
@@ -533,7 +670,7 @@
     } else if (STATE.accounts.length > 0) {
       STATE.selectedAccount = STATE.accounts[0].username;
     } else {
-      STATE.selectedAccount = '__other__';
+      STATE.selectedAccount = null;
     }
   }
 
@@ -550,11 +687,14 @@
   async function doLogin() {
     if (STATE.submitting) return;
 
-    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var chosen = (STATE.selectedAccount && STATE.selectedAccount !== '__other__')
+      ? findAccountEntry(STATE.selectedAccount)
+      : null;
     var u = chosen ? chosen.username : String(STATE.loginDraft.user || '').trim();
     var useSaved = !!(chosen && chosen.saved);
     var p = String(STATE.loginDraft.pass || '');
-    var savePw = useSaved ? true : !!STATE.loginDraft.savePassword;
+    var saveUser = chosen ? true : !!STATE.loginDraft.saveUser;
+    var savePw = useSaved ? true : (saveUser && !!STATE.loginDraft.savePassword);
 
     if (!u) {
       setStatus('Enter or select a username.', true);
@@ -575,6 +715,7 @@
         action: 'login',
         username: u,
         password: p,
+        saveUser: saveUser,
         savePassword: savePw,
         savedLogin: useSaved
       });
@@ -586,7 +727,7 @@
         return;
       }
 
-      window.location.href = 'cylon.htm';
+      window.location.href = 'cylon.htm?load=cylon-cpanel.htm';
     } catch (err) {
       setStatus(err.message, true);
     } finally {
@@ -614,7 +755,8 @@
         } else if (STATE.user && STATE.user.username.toLowerCase() === username.toLowerCase()) {
           STATE.user = null;
         }
-        STATE.selectedAccount = STATE.accounts.length > 0 ? STATE.accounts[0].username : '__other__';
+        STATE.selectedAccount = STATE.accounts.length > 0 ? STATE.accounts[0].username : null;
+        STATE.loginDraft.user = '';
         STATE.loginDraft.pass = '';
         setStatus('Removed ' + username + ' from saved list.', false);
         render();
@@ -662,8 +804,8 @@
       STATE.regDraft = { user: '', pass: '', confirm: '', agree: false };
       STATE.readingMsg = null;
       STATE.authTab = 'login';
-      STATE.selectedAccount = '__other__';
-      STATE.loginDraft = { user: res.username, pass: '', savePassword: false };
+      STATE.selectedAccount = STATE.accounts.length > 0 ? '__other__' : null;
+      STATE.loginDraft = { user: res.username, pass: '', saveUser: true, savePassword: false };
 
       setStatus('Account created! Log in now with your password to verify it works.', false);
       render();
@@ -690,15 +832,36 @@
     render();
   }
 
+  function buildLaunchersHtml() {
+    var html = '<div class="launcher-list">';
+    for (var i = 0; i < LAUNCHERS.length; i++) {
+      var item = LAUNCHERS[i];
+      var themeClass = 'launcher-' + esc(item.theme || 'green');
+      var attrs = item.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+      html +=
+        '<a class="launcher-btn ' + themeClass + '" href="' + esc(item.href) + '"' + attrs + '>' +
+          '<span class="launcher-main">' +
+            '<span class="launcher-title">' + esc(item.title) + '</span>' +
+            '<span class="launcher-desc">' + esc(item.desc) + '</span>' +
+          '</span>' +
+          '<span class="launcher-arrow" aria-hidden="true">&raquo;</span>' +
+        '</a>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   function buildLoginFieldsHtml() {
     syncSelectedAccount();
-    var chosen = (STATE.selectedAccount !== '__other__') ? findAccountEntry(STATE.selectedAccount) : null;
+    var chosen = (STATE.selectedAccount && STATE.selectedAccount !== '__other__')
+      ? findAccountEntry(STATE.selectedAccount)
+      : null;
     var isSaved = !!(chosen && chosen.saved);
-    var showAccountPicker = STATE.accounts.length > 0;
-    var showUserInput = !showAccountPicker || STATE.selectedAccount === '__other__';
+    var hasAccounts = STATE.accounts.length > 0;
+    var typingUser = !hasAccounts || STATE.selectedAccount === '__other__';
 
     var html = '';
-    if (showAccountPicker) {
+    if (!typingUser) {
       html += '<div class="acct-row">';
       html += '<select id="login-account-select" aria-label="Saved Account">';
       for (var i = 0; i < STATE.accounts.length; i++) {
@@ -707,7 +870,7 @@
         var tag = a.saved ? ' *' : '';
         html += '<option value="' + esc(a.username) + '"' + sel + '>' + esc(a.username + tag) + '</option>';
       }
-      html += '<option value="__other__"' + (STATE.selectedAccount === '__other__' ? ' selected' : '') + '>' +
+      html += '<option value="__other__">' +
         (STATE.accounts.length < MAX_SAVED_ACCOUNTS ? '-- Other Username --' : '-- Type Username --') +
         '</option>';
       html += '</select>';
@@ -715,17 +878,28 @@
         html += '<button type="button" class="forget-btn" id="login-forget-btn" title="Remove saved username">X</button>';
       }
       html += '</div>';
-    }
-
-    if (showUserInput) {
-      html += '<input type="text" id="login-user" placeholder="username" maxlength="15" autocomplete="username" value="' + esc(STATE.loginDraft.user) + '">';
+    } else {
+      html += '<div class="acct-row">';
+      html += '<input type="text" id="login-user" placeholder="username" maxlength="15" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="' + esc(STATE.loginDraft.user) + '">';
+      if (hasAccounts) {
+        html += '<button type="button" class="forget-btn" id="login-back-accounts-btn" title="Back to saved accounts">&times;</button>';
+      }
+      html += '</div>';
     }
 
     if (isSaved) {
       html += '<div class="saved-badge">PASSWORD SAVED (1-CLICK LOGIN)</div>';
     } else {
-      html += '<input type="password" id="login-pass" placeholder="password" autocomplete="current-password" value="' + esc(STATE.loginDraft.pass) + '">';
-      html += '<label class="save-pw-row"><input type="checkbox" id="login-save-pw"' + (STATE.loginDraft.savePassword ? ' checked' : '') + '> Save Password</label>';
+      html += '<input type="password" id="login-pass" placeholder="password" autocomplete="one-time-code" autocorrect="off" spellcheck="false" value="' + esc(STATE.loginDraft.pass) + '">';
+      if (typingUser) {
+        html +=
+          '<div class="save-opts-row">' +
+            '<label class="save-pw-row"><input type="checkbox" id="login-save-user"' + (STATE.loginDraft.saveUser ? ' checked' : '') + '> Save User</label>' +
+            '<label class="save-pw-row"><input type="checkbox" id="login-save-pw"' + (STATE.loginDraft.saveUser && STATE.loginDraft.savePassword ? ' checked' : '') + (STATE.loginDraft.saveUser ? '' : ' disabled') + '> Save Password</label>' +
+          '</div>';
+      } else {
+        html += '<label class="save-pw-row"><input type="checkbox" id="login-save-pw"' + (STATE.loginDraft.savePassword ? ' checked' : '') + '> Save Password</label>';
+      }
     }
 
     return html;
@@ -737,9 +911,28 @@
       selEl.addEventListener('change', function () {
         STATE.selectedAccount = selEl.value;
         STATE.loginDraft.pass = '';
+        STATE.loginDraft.savePassword = false;
+        if (STATE.selectedAccount === '__other__') {
+          STATE.loginDraft.user = '';
+          STATE.loginDraft.saveUser = true;
+        }
         setStatus('');
         render();
+        if (STATE.selectedAccount === '__other__') {
+          var newUserEl = document.getElementById('login-user');
+          if (newUserEl) newUserEl.focus();
+        }
       });
+    }
+
+    var backBtn = document.getElementById('login-back-accounts-btn');
+    if (backBtn) {
+      backBtn.onclick = function () {
+        STATE.selectedAccount = STATE.accounts.length > 0 ? STATE.accounts[0].username : null;
+        STATE.loginDraft.pass = '';
+        setStatus('');
+        render();
+      };
     }
 
     var forgetBtn = document.getElementById('login-forget-btn');
@@ -771,10 +964,27 @@
       });
     }
 
+    var suEl = document.getElementById('login-save-user');
     var spEl = document.getElementById('login-save-pw');
+
+    if (suEl) {
+      suEl.addEventListener('change', function () {
+        STATE.loginDraft.saveUser = !!suEl.checked;
+        if (!STATE.loginDraft.saveUser && STATE.loginDraft.savePassword) {
+          STATE.loginDraft.savePassword = false;
+          if (spEl) spEl.checked = false;
+        }
+        if (spEl) spEl.disabled = !STATE.loginDraft.saveUser;
+      });
+    }
+
     if (spEl) {
       spEl.addEventListener('change', function () {
         STATE.loginDraft.savePassword = !!spEl.checked;
+        if (STATE.loginDraft.savePassword && !STATE.loginDraft.saveUser) {
+          STATE.loginDraft.saveUser = true;
+          if (suEl) suEl.checked = true;
+        }
       });
     }
 
@@ -827,15 +1037,15 @@
         '<div class="form-row">' +
           '<div class="form-field">' +
             '<label for="reg-user">Username</label>' +
-            '<input type="text" id="reg-user" placeholder="username" maxlength="15" value="' + esc(d.user) + '">' +
+            '<input type="text" id="reg-user" placeholder="username" maxlength="15" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="' + esc(d.user) + '">' +
           '</div>' +
           '<div class="form-field">' +
             '<label for="reg-pass">Password</label>' +
-            '<input type="password" id="reg-pass" placeholder="password" value="' + esc(d.pass) + '">' +
+            '<input type="password" id="reg-pass" placeholder="password" autocomplete="new-password" autocorrect="off" spellcheck="false" value="' + esc(d.pass) + '">' +
           '</div>' +
           '<div class="form-field">' +
             '<label for="reg-confirm">Confirm</label>' +
-            '<input type="password" id="reg-confirm" placeholder="confirm" value="' + esc(d.confirm) + '">' +
+            '<input type="password" id="reg-confirm" placeholder="confirm" autocomplete="new-password" autocorrect="off" spellcheck="false" value="' + esc(d.confirm) + '">' +
           '</div>' +
         '</div>' +
         '<div class="reg-notice">' +
@@ -923,14 +1133,8 @@
           '</div>' +
         '</div>' +
         '<div class="portal-col-preview">' +
-          '<img class="portal-logo portal-logo-cylon" src="cylon.png" alt="Cylon">' +
           '<div class="portal-preview-body">' +
-            '<div class="portal-link-list">' +
-              '<span class="portal-link-key"><a href="cylon.htm?load=cylon-queville.htm">Queville</a>:</span><span class="portal-link-desc">Free to play!</span>' +
-              '<span class="portal-link-key"><a href="cylon.htm?load=cylon-forums.htm">Forums</a>:</span><span class="portal-link-desc">No email required!</span>' +
-              '<span class="portal-link-key"><a href="cylon.htm">Desktop</a>:</span><span class="portal-link-desc">Cylon OS Desktop!</span>' +
-              '<span class="portal-link-key"><a href="' + GITHUB_URL + '" target="_blank" rel="noopener noreferrer">GitHub</a>:</span><span class="portal-link-desc">Get the Source Code!</span>' +
-            '</div>' +
+            buildLaunchersHtml() +
           '</div>' +
         '</div>' +
       '</div>';

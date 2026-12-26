@@ -178,8 +178,8 @@ async function loadAuthVault(req, driveHint) {
   }
 
   var accounts = normalizeVaultAccounts(tRec.accounts);
-  // Migrate legacy single-user token files cleanly
-  if (accounts.length === 0 && tRec.userKey) {
+  // Migrate legacy single-user token files cleanly (only when accounts array is absent)
+  if (!Array.isArray(tRec.accounts) && tRec.userKey) {
     accounts = [{
       username: String(tRec.username || tRec.userKey).trim(),
       userKey:  String(tRec.userKey).toLowerCase(),
@@ -229,18 +229,21 @@ async function issueAuthCookie(req, res, authDrive, userRec, opts) {
   var existing = await loadAuthVault(req, authDrive);
   var accounts = existing ? existing.accounts.slice() : [];
   var prevEntry = accounts.filter(function (a) { return a.userKey === userKey; })[0];
-  var keepSaved = (opts.savePassword !== undefined)
+  var saveUser = (opts.saveUser !== undefined) ? !!opts.saveUser : true;
+  var keepSaved = saveUser && ((opts.savePassword !== undefined)
     ? !!opts.savePassword
-    : (prevEntry ? !!prevEntry.saved : false);
+    : (prevEntry ? !!prevEntry.saved : false));
 
   accounts = accounts.filter(function (a) { return a.userKey !== userKey; });
-  accounts.unshift({
-    username: username,
-    userKey:  userKey,
-    created:  created,
-    saved:    keepSaved
-  });
-  accounts = accounts.slice(0, MAX_SAVED_ACCOUNTS);
+  if (saveUser) {
+    accounts.unshift({
+      username: username,
+      userKey:  userKey,
+      created:  created,
+      saved:    keepSaved
+    });
+    accounts = accounts.slice(0, MAX_SAVED_ACCOUNTS);
+  }
 
   var savedToken = await saveAuthVault(
     req,

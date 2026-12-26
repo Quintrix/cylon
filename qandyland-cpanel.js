@@ -616,7 +616,8 @@ async function handleRequest(req, res, rawPayload, session) {
         const uName = String(body.username || '').trim();
         const uPass = String(body.password || '');
         const useSaved = !!body.savedLogin;
-        const savePassword = useSaved ? true : !!body.savePassword;
+        const saveUser = useSaved ? true : (body.saveUser !== undefined ? !!body.saveUser : true);
+        const savePassword = saveUser && (useSaved ? true : !!body.savePassword);
 
         const authDrive = deps.getUserAuthDrive(null);
         if (!authDrive) {
@@ -674,7 +675,7 @@ async function handleRequest(req, res, rawPayload, session) {
           username: exactName,
           userKey:  userKey,
           created:  authRec.created || DOS.timestamp()
-        }, { savePassword });
+        }, { saveUser, savePassword });
 
         const accounts = (issued && Array.isArray(issued.accounts)) ? issued.accounts : [];
 

@@ -527,18 +527,17 @@ window.onload = async function() {
             .map(entry => entry.name.substring(entry.name.lastIndexOf('/') + 1))
             .sort((a, b) => a.localeCompare(b));
 
-        const menuItems = [];
-        for (const fname of candidates) {
-            let html = '';
-            try {
-                html = await jdos.load(`${osDrive}:/${fname}`);
-            } catch (e) {}
-            const meta = extractAppMetaFromHtml(html, fname);
-            menuItems.push({
-                label: fname,
-                action: () => addHtmToDesktop(z, osDrive, fname, meta.iconId, meta.title)
-            });
-        }
+        const menuItems = candidates.map(fname => ({
+            label: fname,
+            action: async () => {
+                let html = '';
+                try {
+                    html = await jdos.load(`${osDrive}:/${fname}`);
+                } catch (e) {}
+                const meta = extractAppMetaFromHtml(html, fname);
+                await addHtmToDesktop(z, osDrive, fname, meta.iconId, meta.title);
+            }
+        }));
 
         if (menuItems.length === 0) {
             menuItems.push({

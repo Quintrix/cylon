@@ -181,6 +181,15 @@ function decodeMathValue(str) {
   return 0;
 }
 
+function isMathToken(str) {
+  if (!str || typeof str !== 'string' || str.length !== 2) return false;
+  var c0 = str.charAt(0);
+  var c1 = str.charAt(1);
+  if (c0 >= '0' && c0 <= '9' && c1 >= '0' && c1 <= '9') return true;
+  if (MATH_UPPER.indexOf(c0) === -1) return false;
+  return QANDY_LOWER.indexOf(c1) !== -1 || QANDY_SYM.indexOf(c1) !== -1;
+}
+
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 async function isPersistentLoginDrive(drive) {
@@ -507,19 +516,25 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
     return null;
   }
 
-  function getRegValue(valStr) {
-    if (!valStr || valStr.length !== 2) return 0;
-    if (valStr.charAt(0) === REG_PREFIX) {
-      return resolveToValue(register[valStr] || "00");
+  function resolveRawToken(token) {
+    if (!token || token.length !== 2) return '';
+    if (token.charAt(0) === REG_PREFIX) {
+      return isAnyReg(token) ? (register[token] || '00') : '';
     }
-    return resolveToValue(valStr);
+    return token;
   }
 
   function resolveToValue(str) {
-    if (/^\d{2}$/.test(str)) {
-      return parseInt(str, 10);
+    if (!str) return 0;
+    if (isMathToken(str)) {
+      return decodeMathValue(str);
     }
     return (str.charCodeAt(0) * 100) + str.charCodeAt(1);
+  }
+
+  function getRegValue(valStr) {
+    var raw = resolveRawToken(valStr);
+    return resolveToValue(raw);
   }
 
   function getPushReg(regKey) {
@@ -976,14 +991,12 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           var value2 = activeTape.slice(column, column + 2); column += 2;
 
           if (!switchopen && isAnyReg(target)) {
-            var v1 = parseInt(getRegValue(value1), 10);
-            var v2 = parseInt(getRegValue(value2), 10);
+            var v1 = getSingleMathVal(value1);
+            var v2 = getSingleMathVal(value2);
             var min = Math.min(v1, v2);
             var max = Math.max(v1, v2);
             var roll = Math.floor(Math.random() * (max - min + 1)) + min;
-            if (roll < 0) roll = 0;
-            if (roll > 99) roll = 99;
-            setReg(target, roll.toString().padStart(2, '0'));
+            setReg(target, encodeMathValue(roll));
           }
           break;
         }
@@ -994,17 +1007,10 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
           var value2 = activeTape.slice(column, column + 2); column += 2;
 
           if (!switchopen && isAnyReg(target)) {
-            var v1 = parseInt(getRegValue(value1), 10);
-            var v2 = parseInt(getRegValue(value2), 10);
-            var result;
-            if (ifnot) {
-              result = v1 - v2;
-              if (result < 0) { result = 0; }
-            } else {
-              result = v1 + v2;
-              if (result > 99) { result = 99; }
-            }
-            setReg(target, result.toString().padStart(2, '0'));
+            var v1 = getSingleMathVal(value1);
+            var v2 = getSingleMathVal(value2);
+            var result = ifnot ? (v1 - v2) : (v1 + v2);
+            setReg(target, encodeMathValue(result));
           }
           ifnot = false;
           break;
@@ -1025,9 +1031,11 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
         case 'Xe': {
           var value1 = activeTape.slice(column, column + 2); column += 2;
           var value2 = activeTape.slice(column, column + 2); column += 2;
-          var v1 = getRegValue(value1);
-          var v2 = getRegValue(value2);
-          var result = (v1 == v2);
+          var raw1 = resolveRawToken(value1);
+          var raw2 = resolveRawToken(value2);
+          var result = (isMathToken(raw1) && isMathToken(raw2))
+            ? (decodeMathValue(raw1) === decodeMathValue(raw2))
+            : (raw1 === raw2);
           if (ifnot) result = !result;
           if (!result) { switchopen = true; }
           ifnot = false;
@@ -1665,7 +1673,7 @@ async function UNIVAC(driveName, itemfile, objfile, sessionToken, options) {
             var atkLoad = await _deps.fileLoad(driveName, '/', 'a/univacTag', 'UNIVAC');
             var atkSpec = (atkLoad.success && atkLoad.content) ? atkLoad.content.trim() : '';
             if (atkSpec.length === 2 && atkSpec !== '00') {
-              var attackVal = getRegValue(atkSpec).toString().padStart(2, '0');
+              var attackVal = encodeMathValue(getSingleMathVal(atkSpec));
               var myTeamId = state.id;
 
               var listRes = typeof _deps.fileList === 'function'

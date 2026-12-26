@@ -1026,7 +1026,7 @@ async function bootMount() {
     var run = function (cmd) { return window.injectAndExecute(cmd, { boot: true }); };
     var bootParam = (new URLSearchParams(window.location.search).get('boot') || '').toLowerCase();
 
-    if (bootParam !== 'ram') {
+    if (bootParam !== 'ram' && bootParam !== 'fetch') {
         var dbs = window.indexedDB && window.indexedDB.databases ? await window.indexedDB.databases() : [];
         var dbExists = dbs.some(function(db) { return db.name === 'CylonDOS'; });
 
@@ -1041,14 +1041,16 @@ async function bootMount() {
             }
         }
     } else {
-        printDOS("[.2]Boot override (?boot=ram): bypassing IndexedDB.[.]\n");
+        printDOS("[.2]Boot override (?boot=" + bootParam + "): bypassing IndexedDB.[.]\n");
     }
 
-    if (await run('mount cylon.json ram cylon') && await run('cylon:')) {
+    if (bootParam !== 'ram' && await run('mount cylon-fetch.json fetch cylon') && await run('cylon:')) {
+        printDOS("[.2]System booted to Fetch drive, run 'install' to setup indexDB[.]\n");
+    } else if (await run('mount cylon.json ram cylon') && await run('cylon:')) {
         printDOS("[.2]System booted to RAM drive, run 'install' to setup indexDB[.]\n");
     } else {
         if (await run('mount ram:') && await run('ram:')) {
-            printDOS("[.2]Booted to RAM drive (cylon.json not found).\nInput 'export cylon.json' to download your work later[.]\n");
+            printDOS("[.2]Booted to RAM drive (cylon-fetch.json / cylon.json not found).\nInput 'export cylon.json' to download your work later[.]\n");
         } else {
             printDOS("[.3]Boot failed: could not mount any drive.[.]\n");
         }

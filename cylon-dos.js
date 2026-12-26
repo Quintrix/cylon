@@ -16,7 +16,7 @@
  *
  * Public API
  *   Mount table:  mount(source, name, opts)  umount(name)  mounts()
- *                 opts.type = 'idb' | 'ls' | 'ram' | 'rom' (or a "type:" prefix on source)
+ *                 opts.type = 'idb' | 'ls' | 'ram' | 'rom' | 'fetch' (or a "type:" prefix on source)
  *                 setDrive(name)  pwd()  mountedDrive  cwd
  *   Partitions:   disks()  partitions()  getPartition(ref)
  *                 createPartition(name, bytes)  resizePartition(ref, bytes)
@@ -43,6 +43,8 @@
   var MANIFEST_KEY = '_dir.sys!';
   var ARCHIVE_FORMAT = 'qandy-ramdrive';
   var ARCHIVE_VERSION = 2;
+  var FETCH_ARCHIVE_FORMAT = 'qandy-fetch';
+  var FETCH_ARCHIVE_VERSION = 1;
   var MAX_NAME_BYTES = 255;
   var MAX_FILE_BYTES = 1024 * 1024 * 1024 * 1024;
   var MAX_ENTRIES = 20000;
@@ -424,14 +426,137 @@
     };
   }
 
+  function fetchBackend(store, baseUrl, opts) {
+    opts = opts || {};
+    var inFlight = Object.create(null);
+    function copy(e) { return e ? Object.assign({}, e) : undefined; }
+
+    function resolveFetchUrl(entry) {
+      var rel = entry.fetchUrl || entry.fetchSrc || entry.path;
+      if (/^https?:\/\//i.test(rel)) return rel;
+      if (baseUrl) {
+        try { return new URL(rel, baseUrl).href; } catch (err) {}
+      }
+      if (typeof global.getHostBasePath === 'function') {
+        return global.getHostBasePath().replace(/\/+$/, '') + '/' + String(rel).replace(/^\/+/, '');
+      }
+      return rel;
+    }
+
+    async function materialize(path) {
+      var e = store.get(path);
+      if (!e) return undefined;
+      if (e.type !== 'file' || !e.fetch || e.fetched) return copy(e);
+
+      if (inFlight[path]) return await inFlight[path];
+
+      inFlight[path] = (async function () {
+        if (typeof global.fetch !== 'function') fail('fetch is not available');
+        var url = resolveFetchUrl(e);
+        var res;
+        try {
+          res = await global.fetch(url, { cache: 'no-store' });
+        } catch (err) {
+          fail('cannot fetch ' + path + ': ' + (err && err.message || err));
+        }
+        if (!res.ok) fail('cannot fetch ' + path + ': HTTP ' + res.status);
+        var text = await res.text();
+        var size = utf8Length(text);
+        if (size > MAX_FILE_BYTES) fail('file too large: ' + path);
+
+        var cur = store.get(path);
+        if (!cur) return undefined;
+        if (!cur.fetch || cur.fetched) return copy(cur);
+
+        var ts = cur.timestamp;
+        var lastMod = res.headers.get('Last-Modified');
+        if (lastMod) {
+          var d = new Date(lastMod);
+          if (!isNaN(d.getTime())) {
+            function p(n) { return String(n).padStart(2, '0'); }
+            ts = String(d.getFullYear()) + p(d.getMonth() + 1) + p(d.getDate()) +
+              p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+          }
+        }
+
+        cur.content = text;
+        cur.size = size;
+        cur.timestamp = ts;
+        cur.fetched = true;
+        store.set(path, cur);
+        return copy(cur);
+      })();
+
+      try {
+        return await inFlight[path];
+      } finally {
+        delete inFlight[path];
+      }
+    }
+
+    var backend = {
+      type: 'fetch',
+      readOnly: !!opts.readOnly,
+      get: async function (path) { return await materialize(path); },
+      subtree: async function (prefix) {
+        return store.keys()
+          .filter(function (k) { return !prefix || k.indexOf(prefix + '/') === 0; })
+          .map(function (k) { return copy(store.get(k)); });
+      },
+      list: async function (dir) {
+        var all = await backend.subtree(dir);
+        return all.filter(function (e) { return parentPath(e.path) === dir; });
+      },
+      all: function () { return backend.subtree(''); },
+      usage: async function () {
+        var used = 0, keys = store.keys();
+        keys.forEach(function (k) {
+          var e = store.get(k);
+          if (e && e.type === 'file') used += (e.size || 0);
+        });
+        return { used: used, count: keys.length, quota: opts.quota || null };
+      },
+      commit: async function (ops) {
+        if (backend.readOnly) fail('read-only file system');
+        var usage = await backend.usage();
+        var old = Object.create(null);
+        commitPaths(ops).forEach(function (p) { old[p] = copy(store.get(p)); });
+        var plan = planCommit(usage, old, ops);
+        plan.paths.forEach(function (p) {
+          if (plan.cur[p] === undefined) {
+            store.del(p);
+          } else {
+            var next = copy(plan.cur[p]);
+            if (next.type === 'file' && next.content != null) {
+              next.fetch = false;
+              next.fetched = true;
+            }
+            store.set(p, next);
+          }
+        });
+        return true;
+      }
+    };
+    return backend;
+  }
+
   /* ------------------------------------------------------------------ */
   /* Archives (shared by rom: mounts and importDrive)                    */
   /* ------------------------------------------------------------------ */
 
-  function decodeArchive(input) {
+  function decodeArchive(input, expectedFormat) {
     var archive = typeof input === 'string' ? JSON.parse(input) : input;
     if (!archive || typeof archive !== 'object') fail('invalid archive');
-    if (archive.format && archive.format !== ARCHIVE_FORMAT) fail('unsupported archive format: ' + archive.format);
+    if (expectedFormat === FETCH_ARCHIVE_FORMAT) {
+      if (archive.format !== FETCH_ARCHIVE_FORMAT) {
+        fail('not a fetch drive archive (expected format "' + FETCH_ARCHIVE_FORMAT + '")');
+      }
+    } else {
+      if (archive.format === FETCH_ARCHIVE_FORMAT) {
+        fail('fetch archive must be mounted with type "fetch"');
+      }
+      if (archive.format && archive.format !== ARCHIVE_FORMAT) fail('unsupported archive format: ' + archive.format);
+    }
     if (Array.isArray(archive.entries)) return archive;
     if (archive.files && typeof archive.files === 'object') {
       return Object.assign({}, archive, {
@@ -445,7 +570,9 @@
 
   // Validates raw archive entries, adds missing parent directories, and
   // returns entries sorted parents-first.
-  function normalizeEntries(raws) {
+  function normalizeEntries(raws, options) {
+    options = options || {};
+    var allowFetch = !!options.allowFetch;
     var map = Object.create(null);
     raws.forEach(function (raw) {
       var rawName = String(raw.name == null ? '' : raw.name);
@@ -454,6 +581,13 @@
       var base = { path: path, timestamp: raw.timestamp || timestamp(), owner: raw.owner || '', session: raw.session || '' };
       if (isDir) {
         map[path] = Object.assign(base, { type: 'directory', content: '', size: 0, readOnly: false });
+      } else if (allowFetch && raw.fetch === true && raw.content == null) {
+        var stubSize = Number(raw.size) || 0;
+        if (stubSize > MAX_FILE_BYTES) fail('archive contains an oversized file: ' + path);
+        map[path] = Object.assign(base, {
+          type: 'file', content: null, size: stubSize, readOnly: !!raw.readOnly,
+          fetch: true, fetched: false, fetchSrc: raw.src ? String(raw.src) : ''
+        });
       } else {
         var content = String(raw.content == null ? '' : raw.content);
         var size = utf8Length(content);
@@ -674,7 +808,7 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
   var MOUNT_TYPES = {
     idb: 'idb', indexdb: 'idb', indexeddb: 'idb',
     ls: 'ls', localstorage: 'ls',
-    ram: 'ram', rom: 'rom', host: 'host'
+    ram: 'ram', rom: 'rom', fetch: 'fetch', host: 'host'
   };
 
   function mountType(text) {
@@ -698,18 +832,18 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
     await migrate();
 
     // The caller states the device type: either options.type ('idb', 'ls',
-    // 'ram', 'rom') or an explicit "type:" prefix on the source. The source's
+    // 'ram', 'rom', 'fetch') or an explicit "type:" prefix on the source. The source's
     // spelling (.json, http://) is never used to guess what it is.
     var kind = null, rest = source;
-    var scheme = /^(idb|rom|ram|ls|host):([\s\S]*)$/i.exec(source);
+    var scheme = /^(idb|rom|ram|ls|fetch|host):([\s\S]*)$/i.exec(source);
     if (scheme) { kind = scheme[1].toLowerCase(); rest = scheme[2].trim(); }
     if (options.type != null && String(options.type).trim() !== '') {
       var wanted = mountType(options.type);
-      if (!wanted) fail('unknown mount type: ' + options.type + ' (use idb, ls, ram or rom)');
+      if (!wanted) fail('unknown mount type: ' + options.type + ' (use idb, ls, ram, rom or fetch)');
       if (kind && kind !== wanted) fail('source says "' + kind + ':" but the mount type is "' + wanted + '"');
       kind = wanted;
     }
-    if (!kind) fail('mount type required: idb, ls, ram or rom (' + source + ')');
+    if (!kind) fail('mount type required: idb, ls, ram, rom or fetch (' + source + ')');
 
     // --- BACKEND SECURITY ENFORCEMENT ---
     var restLower = rest.toLowerCase();
@@ -727,6 +861,9 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
         if (!isInstalled) {
             fail('Security Violation: Cannot mount desktop to localStorage unless Cylon OS is installed.[.]');
         }
+    }
+    if (kind === 'fetch' && restLower.endsWith('.gfx')) {
+        fail('Security Violation: .gfx files cannot be mounted as a fetch drive.[.]');
     }
     // ----------------------------------------
 
@@ -800,32 +937,48 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
       
       m = { name: actualDriveName, type: 'ls', source: 'ls:' + rest, sourceUrl: sourceUrl,
             readOnly: !!options.readOnly, backend: kvBackend('ls', store, { quota: options.quota || RAM_DEFAULT_QUOTA }) };
-      
-    } else if (kind === 'ls') {
-      if (!global.localStorage) fail('localStorage is not available');
-      
-      // Smart detection: is this a drive name to connect to, or a file to fetch?
-      var isFile = rest.indexOf('/') !== -1 || rest.toLowerCase().endsWith('.gfx') || rest.toLowerCase().endsWith('.json') || rest.toLowerCase().startsWith('http');
-      var actualDriveName = name || (isFile ? sourceName(rest) : rest);
-      
-      if (!DRIVE_RE.test(actualDriveName)) fail('invalid localStorage drive name: ' + actualDriveName);
-      
-      var store = lsStore(actualDriveName);
-      
-      // If a file was specified, fetch and populate localStorage automatically
-      if (isFile) {
-        var archive = decodeArchive(await loadArchiveText(rest, options));
-        var entries = normalizeEntries(archive.entries);
-        var quota = options.quota || RAM_DEFAULT_QUOTA;
-        
-        var total = entries.reduce(function (n, e) { return n + e.size; }, 0);
-        if (total > quota) fail('ls image too large (' + formatSize(total) + ') for quota (' + formatSize(quota) + ')');
-        
-        entries.forEach(function (e) { store.set(e.path, e); });
+    } else if (kind === 'fetch') {
+      if (!rest) fail('fetch index source required (e.g. cylon-fetch.json)');
+      var loaded = await loadArchiveText(rest, options);
+      var archive = decodeArchive(loaded.text, FETCH_ARCHIVE_FORMAT);
+      var entries = normalizeEntries(archive.entries, { allowFetch: true });
+      var quota = options.quota || RAM_DEFAULT_QUOTA;
+      var baseUrl = '';
+      if (loaded.url && !/^file:/i.test(loaded.url)) {
+        baseUrl = loaded.url.substring(0, loaded.url.lastIndexOf('/') + 1);
+      } else if (archive.baseUrl) {
+        baseUrl = String(archive.baseUrl);
+        if (baseUrl && !baseUrl.endsWith('/')) baseUrl += '/';
+      } else if (typeof global.getHostBasePath === 'function') {
+        baseUrl = global.getHostBasePath().replace(/\/+$/, '') + '/';
       }
-      
-      m = { name: actualDriveName, type: 'ls', source: 'ls:' + rest, readOnly: !!options.readOnly,
-            backend: kvBackend('ls', store, { quota: options.quota || RAM_DEFAULT_QUOTA }) };
+
+      var store = memStore();
+      var ramUsed = 0;
+      entries.forEach(function (e) {
+        if (e.type === 'file' && e.fetch && !e.fetched) {
+          var rel = e.fetchSrc || e.path;
+          if (!/^https?:\/\//i.test(rel) && baseUrl) {
+            try { e.fetchUrl = new URL(rel, baseUrl).href; } catch (err) {}
+          }
+        } else if (e.type === 'file') {
+          ramUsed += e.size;
+        }
+        store.set(e.path, e);
+      });
+      if (ramUsed > quota) fail('fetch image too large (' + formatSize(ramUsed) + ') for quota (' + formatSize(quota) + ')');
+
+      var derived = sourceName(rest) ||
+        (archive.drive && DRIVE_RE.test(String(archive.drive)) ? String(archive.drive) : '');
+      if (!name && !DRIVE_RE.test(derived)) fail('cannot derive a drive name; specify one');
+      m = {
+        name: name || derived,
+        type: 'fetch',
+        source: rest.charAt(0) === '{' ? '(inline)' : rest,
+        sourceUrl: loaded.url,
+        readOnly: !!options.readOnly,
+        backend: fetchBackend(store, baseUrl, { quota: quota, readOnly: !!options.readOnly })
+      };
     } else {
       fail('host folder devices are not implemented yet');
     }
@@ -1012,6 +1165,13 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
     await requireParent(d.mount, to);
     var items = [entry];
     if (entry.type === 'directory') items = items.concat(await s.mount.backend.subtree(from));
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type === 'file' && items[i].content == null) {
+        var fetched = await s.mount.backend.get(items[i].path);
+        if (!fetched) fail('file not found: ' + items[i].path);
+        items[i] = fetched;
+      }
+    }
     var puts = items.map(function (e) {
       return {
         path: to + e.path.substring(from.length), type: e.type, content: e.type === 'file' ? e.content : '',
@@ -1147,13 +1307,19 @@ try { res = await global.fetch(spec, { cache: 'no-store' }); } catch (e) { fail(
     return manifestText(await m.backend.all());
   }
 
-async function exportDrive(name, options) {
+  async function exportDrive(name, options) {
     options = options || {};
     var m = name ? mounts[String(name).replace(/:$/, '')] : current();
     if (!m) fail(name ? 'drive not mounted: ' + name : 'no drive mounted');
     var entries = await m.backend.all();
     if (typeof options.filter === 'function') {
       entries = entries.filter(options.filter);
+    }
+    for (var ei = 0; ei < entries.length; ei++) {
+      if (entries[ei].type === 'file' && entries[ei].content == null) {
+        var fetchedEntry = await m.backend.get(entries[ei].path);
+        if (fetchedEntry) entries[ei] = fetchedEntry;
+      }
     }
     entries.sort(function (a, b) { return a.path < b.path ? -1 : 1; });
 
@@ -1258,9 +1424,9 @@ async function exportDrive(name, options) {
     get cwd() { var m = current(); return m && m.cwd ? '/' + m.cwd + '/' : '/'; },
     constants: {
       MANIFEST_KEY: MANIFEST_KEY, ARCHIVE_FORMAT: ARCHIVE_FORMAT, ARCHIVE_VERSION: ARCHIVE_VERSION,
+      FETCH_ARCHIVE_FORMAT: FETCH_ARCHIVE_FORMAT, FETCH_ARCHIVE_VERSION: FETCH_ARCHIVE_VERSION,
       DEFAULT_QUOTA: DEFAULT_QUOTA, MIN_QUOTA: MIN_QUOTA, MAX_QUOTA: MAX_QUOTA, MAX_FILE_BYTES: MAX_FILE_BYTES,
       DISK: DISK
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
-

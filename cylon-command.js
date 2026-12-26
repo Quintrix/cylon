@@ -99,6 +99,7 @@
     '  krystals [action] [opts]       Manage WebSocket hardware (type "help krystals")',
     '  export [drive] [filename]      Export a drive as JSON',
     '  livecd [drive] <file|<c>>      Export core Live CD JSON to file or clipboard',
+    '  fetchcd [drive] <file|<c>>     Export fetch-drive index JSON to file or clipboard',
     '  import <file> [type] [drive]   Import JSON (creates/mounts drive if type given)',
     '  install [desktop file] [-y]    Install Cylon OS with selected desktop',
     '  uninstall [-y]                 Delete Cylon DOS from indexDB',
@@ -123,14 +124,16 @@
     'Mount Command Help:\n',
     '  mount                               Show the mount table',
     '  mount <file> <where> [name] [-r]    Mount a drive. <where> says what kind:',
-    '                                        idb  IndexedDB partition named <file>',
-    '                                        ls   localStorage drive named <file>   (-s <size>)',
-    '                                        ram  RAM drive loaded from <file|url>  (-s <size>)',
-    '                                        rom  read-only image from <file|url>',
+    '                                        idb    IndexedDB partition named <file>',
+    '                                        ls     localStorage drive named <file>   (-s <size>)',
+    '                                        ram    RAM drive loaded from <file|url>  (-s <size>)',
+    '                                        rom    read-only image from <file|url>',
+    '                                        fetch  RAM + lazy HTTP fetch from <file|url>',
     '  mount ram:                          Blank RAM drive named "ram"\n',
     '  The drive is named after <file> unless you give a [name]. Examples:',
     '    mount cylon.json idb',
     '    mount cylon.json ram',
+    '    mount cylon-fetch.json fetch cylon',
     '    mount https://example.com/live.json rom live\n'
   ].join('\n');
 
@@ -435,7 +438,7 @@
   var MOUNT_WHERE = {
     idb: 'idb', indexdb: 'idb', indexeddb: 'idb',
     ls: 'ls', localstorage: 'ls',
-    ram: 'ram', rom: 'rom'
+    ram: 'ram', rom: 'rom', fetch: 'fetch'
   };
 
   async function mountCommand(dos, args, flags) {
@@ -478,19 +481,22 @@
     if (inferredType === 'ls' && (sLower.endsWith('.json') || sLower === 'cylon')) {
         throw new Error('Security Violation: .json files (and the cylon OS drive) cannot be mounted to localStorage.[.]');
     }
+    if (inferredType === 'fetch' && sLower.endsWith('.gfx')) {
+        throw new Error('Security Violation: .gfx files cannot be mounted as a fetch drive.[.]');
+    }
         
     var driveName;
     if (where) {
       options.type = where;
       driveName = args[2];
-    } else if (/^(idb|rom|ram|ls|host):/i.test(source)) {
-      driveName = args[1];            
+    } else if (/^(idb|rom|ram|ls|fetch|host):/i.test(source)) {
+      driveName = args[1];
     } else if (inferredType && !args[1]) {
       options.type = inferredType; // Accept auto-inferred type seamlessly
     } else if (args[1]) {
-      throw new Error('unknown mount location: ' + args[1] + ' (use idb, ls, ram or rom)');
+      throw new Error('unknown mount location: ' + args[1] + ' (use idb, ls, ram, rom or fetch)');
     } else {
-      return usage('mount <file> <idb|ls|ram|rom> [name] [-r] [-s size]');
+      return usage('mount <file> <idb|ls|ram|rom|fetch> [name] [-r] [-s size]');
     }
     
     var name = await dos.mount(source, driveName, options);
@@ -1176,6 +1182,124 @@ async function handleCylonCommand(line) {
           lcdAnchor.click();
           setTimeout(function () { URL.revokeObjectURL(lcdUrl); }, 1000);
           return { handled: true, output: warn + 'Live CD exported to ' + lcdFile + stats };
+
+        case 'fetchcd':
+          if (typeof LIVECD === 'undefined' || typeof PAGES === 'undefined') {
+            throw new Error('LIVECD/PAGES are not defined (cylon.htm did not load)');
+          }
+
+          var fcdDrive = null;
+          var fcdFile = null;
+          if (args.length >= 2) {
+            fcdDrive = args[0];
+            fcdFile = args[1];
+          } else if (args.length === 1) {
+            fcdFile = args[0];
+          } else {
+            return { handled: true, output: usage('fetchcd [drive] <filename|<c>>') };
+          }
+
+          var inlineExact = Object.create(null);
+          inlineExact['cylon.cfg'] = true;
+          var inlineDirs = ['a', 'cylon-theme'];
+
+          var stubFiles = Object.create(null);
+          var reqExact = [];
+          var reqDirs = [];
+
+          LIVECD.forEach(function (item) {
+            var clean = String(item).replace(/^\/+/, '');
+            if (clean.endsWith('/')) reqDirs.push({ raw: item, dir: clean.slice(0, -1) });
+            else if (clean) { reqExact.push({ raw: item, path: clean }); stubFiles[clean] = true; }
+          });
+          PAGES.forEach(function (item) {
+            var clean = String(item).replace(/^\/+/, '');
+            if (clean && !clean.endsWith('/')) stubFiles[clean] = true;
+          });
+
+          function isInlinePath(p) {
+            if (inlineExact[p]) return true;
+            for (var i = 0; i < inlineDirs.length; i++) {
+              var d = inlineDirs[i];
+              if (p === d || p.indexOf(d + '/') === 0) return true;
+            }
+            return false;
+          }
+
+          var fcdMatched = Object.create(null);
+          var rawJson = await dos.exportDrive(fcdDrive, {
+            filter: function (entry) {
+              var p = entry.path;
+              if (p === 'a/gfxEditTarget') return false;
+              if (isInlinePath(p) || stubFiles[p]) {
+                for (var i = 0; i < reqExact.length; i++) {
+                  if (p === reqExact[i].path) fcdMatched[reqExact[i].raw] = true;
+                }
+                for (var j = 0; j < reqDirs.length; j++) {
+                  var d = reqDirs[j].dir;
+                  if (p === d || p.indexOf(d + '/') === 0) fcdMatched[reqDirs[j].raw] = true;
+                }
+                return true;
+              }
+              return false;
+            }
+          });
+
+          var parsedFcd = JSON.parse(rawJson);
+          var inlineCount = 0;
+          var stubCount = 0;
+          var fcdEntries = (parsedFcd.entries || []).map(function (e) {
+            if (e.type === 'directory' || isInlinePath(e.name)) {
+              if (e.type === 'file') inlineCount++;
+              return e;
+            }
+            stubCount++;
+            return {
+              name: e.name,
+              type: 'file',
+              fetch: true,
+              size: e.size,
+              timestamp: e.timestamp,
+              readOnly: !!e.readOnly
+            };
+          });
+
+          var fcdHead = JSON.stringify({
+            format: dos.constants.FETCH_ARCHIVE_FORMAT,
+            version: dos.constants.FETCH_ARCHIVE_VERSION,
+            drive: parsedFcd.drive,
+            created: new Date().toISOString()
+          });
+          var fcdLines = fcdEntries.map(function (e) { return JSON.stringify(e); });
+          var fcdJson = fcdHead.slice(0, -1) + ',"entries":[\n' + fcdLines.join(',\n') + '\n]}';
+
+          var fcdMissing = [];
+          LIVECD.forEach(function (item) {
+            if (!fcdMatched[item]) fcdMissing.push(item);
+          });
+          var fcdWarn = fcdMissing.length ? ('Warning: missing on drive: ' + fcdMissing.join(', ') + '\n') : '';
+          var fcdStats = ' (' + inlineCount + ' inline, ' + stubCount + ' fetch, ' + dos.formatSize(fcdJson.length) + ')';
+
+          if (fcdFile === '<c>') {
+            if (!navigator.clipboard) {
+              return { handled: true, output: 'Error: [.4]Clipboard API not supported in this environment.[.]' };
+            }
+            try {
+              await navigator.clipboard.writeText(fcdJson);
+              return { handled: true, output: fcdWarn + 'Fetch CD exported to clipboard' + fcdStats + '.' };
+            } catch (e) {
+              return { handled: true, output: 'Error writing to clipboard: [.4]' + e.message + '[.]' };
+            }
+          }
+
+          var fcdBlob = new Blob([fcdJson], { type: 'application/json' });
+          var fcdUrl = URL.createObjectURL(fcdBlob);
+          var fcdAnchor = document.createElement('a');
+          fcdAnchor.href = fcdUrl;
+          fcdAnchor.download = fcdFile;
+          fcdAnchor.click();
+          setTimeout(function () { URL.revokeObjectURL(fcdUrl); }, 1000);
+          return { handled: true, output: fcdWarn + 'Fetch CD exported to ' + fcdFile + fcdStats };
 
         case 'import':
           if (!args[0]) return { handled: true, output: usage('import <file|<c>> [type] [drive]') };

@@ -396,13 +396,13 @@ ________________________________________________________________________________
                    Close logic switch: resets switchopen = false and
                    ifnot = false.
 
-       Xd          Xd$r##
-                   Dice roll: sets register $r to a random integer between the
-                   current value of $r and ## (clamped 00-99).
+       Xd$r##      Dice roll: sets register $r to a random integer between the
+                   current value of $r and ## (00-99 or Base 52 Aa-Z^, 0-1351;
+                   < 100 stored as 00-99, >= 100 stored as Dw-Z^).
 
-       Xe          Xe####
-                   If equal: keeps switch closed if arg1 == arg2 (use XnXe for
-                   !=). Supports 00-99, registers, or 2-char codes.
+       Xe####      If equal: keeps switch closed if arg1 == arg2 (use XnXe for
+                   !=). 00-99 and Aa-Dv are equivalent (0-99); Dw-Z^ = 100-1351.
+                   Also supports registers and 2-char codes.
 
        Xf          Xf$$##
                    Big math if equal: compares big math pair value of $$ and ##
@@ -431,13 +431,12 @@ ________________________________________________________________________________
                    is less than ## ($$ < ##). Use XnXk$$## for strictly
                    greater than ($$ > ##).
 
-       Xl          Xl####
-                   If less than: executes block if arg1 < arg2.
-                   Use XnXl#### for greater than (>).
+       Xl####      If less than: executes block if arg1 < arg2 (00-99 / Aa-Z^,
+                   0-1351). Use XnXl#### for greater than (>).
 
-       Xm          Xm$r##
-                   Math: adds ## to value in register $r (clamped 00-99).
-                   Use XnXm$r## to subtract ## from $r (clamped 00-99).
+       Xm$r##      Math: adds ## to single register $r (00-99 / Aa-Z^, clamped
+                   0-1351; < 100 stored as 00-99, >= 100 stored as Dw-Z^).
+                   Use XnXm$r## to subtract. Never pushes into $r + 1.
 
        Xn          Xn
                    NOT gate: flips the next logic condition or verb modifier.
