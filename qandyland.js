@@ -27,6 +27,7 @@ const Command  = require('./qandyland-command.js');
 const Upstash  = require('./qandyland-upstash.js');
 const Forums   = require('./qandyland-forums.js');
 const CPanel   = require('./qandyland-cpanel.js');
+const Messages = require('./qandyland-messages.js');
 
 UNIVAC.inject({
   fileLoad:        DOS.fileLoad,
@@ -1044,7 +1045,10 @@ async function getDriveAppConfig(drive) {
 
   if (wRes.success) {
     cfg.world = parseBoolSetting(wRes.content, true);
-  } else if (!(await DOS.dirExists(resolved, 'w')) && (await DOS.dirExists(resolved, 'f/forums'))) {
+  } else if (
+    !(await DOS.dirExists(resolved, 'w')) &&
+    ((await DOS.dirExists(resolved, 'f/forums')) || (await DOS.dirExists(resolved, 'p/messages')))
+  ) {
     cfg.world = false;
   }
 
@@ -4431,6 +4435,14 @@ var server = http.createServer(function (req, res) {
         });
       }
 
+      var isMsgReq = (typeof command === 'string' && command.indexOf('MSG:') === 0);
+
+      if (isMsgReq) {
+        return await enqueueSession(session, function () {
+          return Messages.handleRequest(req, res, command.slice(4), session);
+        });
+      }
+
       var isAuthReq = (typeof command === 'string' &&
         (command.indexOf('AUTH:') === 0 || command.indexOf('CPANEL:') === 0));
 
@@ -4638,6 +4650,18 @@ async function _proceedWithStartup() {
     parseStatus: parsePlayerStatus,
     parseDuration: parseDurationToStatus,
     getUserAuthDrive: typeof getUserAuthDrive === 'function' ? getUserAuthDrive : (() => DOS.resolveDriveName('qandy')),
+    resolveAuthCookie: resolveAuthCookie,
+    revokeAuthCookie:  revokeAuthCookie
+  });
+
+  await Messages.init({
+    dos:               DOS,
+    forums:            Forums,
+    getPlayers:        function () { return playerIndex; },
+    getKicked:         function () { return kickedSessions; },
+    removeFromWorld:   removePlayerFromWorld,
+    parseStatus:       parsePlayerStatus,
+    getUserAuthDrive:  typeof getUserAuthDrive === 'function' ? getUserAuthDrive : function () { return DOS.resolveDriveName('qandy'); },
     resolveAuthCookie: resolveAuthCookie,
     revokeAuthCookie:  revokeAuthCookie
   });

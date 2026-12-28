@@ -621,14 +621,7 @@
 
     <!-- Main 640px Panel -->
     <main id="forum-main" class="panel-box">
-      <div id="composer">
-        <input type="text" id="comp-subject" placeholder="Topic Title" maxlength="60">
-        <textarea id="comp-body" placeholder="Write your message..." maxlength="8000"></textarea>
-        <div class="comp-actions">
-          <button type="button" class="primary" id="comp-submit-btn">Post</button>
-          <button type="button" id="comp-cancel-btn">Cancel</button>
-        </div>
-      </div>
+      <div id="composer"></div>
 
       <div id="subbar">
         <div class="subbar-actions">
@@ -657,6 +650,7 @@
     userAvatar: '',
     userAvatarBg: '',
     userAvatarOwner: '',
+    msgUnread: 0,
     categories: [],
     boards: [],
     curBoard: null,
@@ -684,10 +678,12 @@
     searchResults: [],
     searchExecuted: false,
     composerMode: null, // 'post' | 'reply' | 'edit' | 'signature'
-    editIdx: 0,
-    submitting: false,
     hostBase: ''
   };
+
+  const esc = window.CylonSDK.esc;
+  const fmtDate = window.CylonSDK.fmtDate;
+  const parseBBCode = window.CylonSDK.bbcode;
 
   function resolveHostBase() {
     try {
@@ -703,17 +699,6 @@
   }
 
   function endpointUrl() { return STATE.hostBase + '/qandyland.js'; }
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-    }[c]));
-  }
-
-  function fmtDate(ts) {
-    if (!ts || ts.length < 12) return ts || '';
-    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
-  }
 
   function scrollPageTop() {
     window.scrollTo(0, 0);
@@ -732,125 +717,20 @@
     if (typeof window.hpop === 'function') window.hpop();
   }
 
-  // ── BBCode Formatter ───────────────────────────────────────────────────────
-
-  function parseBBCode(input, options = {}) {
-    if (!input) return '';
-
-    const {
-      linkProxy = '',
-      inPopup = false,
-      allowMsg = false
-    } = options;
-
-    // 1. Escape raw HTML first
-    let html = String(input)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/\r?\n/g, '<br>');
-
-    // 2. Escaped brackets
-    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
-
-    // 3. Simple formatting tags (inline styles when inside popHtm sandbox)
-    const preOpen   = inPopup ? '<pre style="margin:4px 0;white-space:pre-wrap;overflow-x:auto;">' : '<pre class="bb-pre">';
-    const h1Open    = inPopup ? '<div style="font-size:17px;font-weight:bold;margin:4px 0;">' : '<div class="bb-headline">';
-    const codeOpen  = inPopup
-      ? '<div style="border:1px solid currentColor;background:rgba(0,0,0,0.12);padding:6px 8px;margin:6px 0;border-radius:3px;"><pre style="margin:0;white-space:pre-wrap;overflow-x:auto;font-family:inherit;">'
-      : '<div class="bb-code"><pre>';
-    const quoteOpen = inPopup
-      ? '<blockquote style="margin:6px 0;padding:6px 10px;border-left:3px solid currentColor;background:rgba(0,0,0,0.08);">'
-      : '<blockquote class="bb-quote">';
-
-    html = html
-      .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, `${preOpen}$1</pre>`)
-      .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
-      .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
-      .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
-      .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, `${h1Open}$1</div>`)
-      .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
-      .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
-      .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
-      .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, `${codeOpen}$1</pre></div>`);
-
-    // 4. Color (restrict to safe color names or hex codes)
-    html = html.replace(
-      /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
-      '<font color="$1">$2</font>'
-    );
-
-    // 5. URLs & Images (block javascript:/data:/control chars)
-    const decodeBasicEntities = (s) =>
-      s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-       .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-
-    const extractSafeUrl = (u) => {
-      if (/<br>/i.test(String(u || ''))) return null;
-      const raw = decodeBasicEntities(String(u || '').trim());
-      if (!/^https?:\/\/[^\s"'<>]+$/i.test(raw)) return null;
-      return raw;
-    };
-
-    const makeLink = (rawEscapedUrl, labelHtml) => {
-      const rawUrl = extractSafeUrl(rawEscapedUrl);
-      if (!rawUrl) return labelHtml;
-      const finalUrl = linkProxy ? (linkProxy + encodeURIComponent(rawUrl)) : rawUrl;
-      if (inPopup) {
-        return `<a href="gfx:url:${encodeURIComponent(finalUrl)}" style="color:inherit;text-decoration:underline;">${labelHtml}</a>`;
-      }
-      return `<a href="${esc(finalUrl)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`;
-    };
-
-    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, (_, url) => makeLink(url, url));
-    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, url, text) => makeLink(url, text));
-
-    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, (_, url) => {
-      const rawUrl = extractSafeUrl(url);
-      if (!rawUrl) return '';
-      const imgStyle = inPopup
-        ? 'max-width:100%;max-height:400px;height:auto;vertical-align:middle;'
-        : '';
-      return `<img class="bb-img" src="${esc(rawUrl)}"${imgStyle ? ` style="${imgStyle}"` : ''} alt="" />`;
-    });
-
-    // 6. YouTube (allow only valid video ID characters)
-    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, (_, id) => {
-      const watchUrl = `https://www.youtube.com/watch?v=${id}`;
-      if (inPopup) {
-        return `<a href="gfx:url:${encodeURIComponent(watchUrl)}" style="color:inherit;text-decoration:underline;">[Watch on YouTube]</a>`;
-      }
-      return `<iframe class="bb-youtube" src="https://www.youtube.com/embed/${id}" allowfullscreen></iframe>`;
-    });
-
-    // 7. Nested [quote]...[/quote] (innermost-out, safe up to 99 levels)
-    for (let i = 0; i < 99; i++) {
-      const next = html.replace(
-        /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
-        `${quoteOpen}$1</blockquote>`
-      );
-      if (next === html) break;
-      html = next;
+  function showBusyPop(label) {
+    if (typeof window.setPopForce === 'function') window.setPopForce('visible');
+    if (typeof window.pop === 'function') {
+      window.pop(`<div style="padding:10px 18px;font-weight:bold;white-space:nowrap;">${esc(label)}</div>`, 'center');
     }
+  }
 
-    // 8. System-only [msg=<code>-<msgnum>-<idx>]...[/msg] links (no nesting)
-    if (allowMsg) {
-      html = html.replace(
-        /\[msg=([a-z0-9][a-z0-9_-]*-\d+-\d+)\]((?:(?!\[\/?msg\b)[\s\S])*?)\[\/msg\]/gi,
-        (_, rawRef, labelHtml) => {
-          const ref = String(rawRef).toLowerCase();
-          const label = labelHtml && labelHtml.trim() ? labelHtml : ('#' + ref);
-          if (inPopup) {
-            return `<a href="gfx:msg:${encodeURIComponent(ref)}" style="color:inherit;text-decoration:underline;">${label}</a>`;
-          }
-          return `<a href="#" class="panel-link" data-open-msg="${esc(ref)}">${label}</a>`;
-        }
-      );
+  async function withBusyPop(label, fn) {
+    showBusyPop(label);
+    try {
+      return await fn();
+    } finally {
+      clearPopupForceAndHide();
     }
-
-    return html;
   }
 
   // ── Queville Character Sprite Compositing (via cylon-gfx.js) ───────────────
@@ -907,6 +787,7 @@
     STATE.userAvatar = '';
     STATE.userAvatarBg = '';
     STATE.userAvatarOwner = '';
+    STATE.msgUnread = 0;
     closeComposer();
     renderHeader();
     renderSidebar();
@@ -1026,20 +907,35 @@
   }
 
   async function doLogout() {
-    try {
-      if (window.CylonSDK && window.CylonSDK.auth) {
-        await window.CylonSDK.auth.logout();
-      } else if (STATE.session) {
-        await postRaw('LO');
-      }
-    } catch (e) {}
+    await withBusyPop('Logging out...', async () => {
+      try {
+        if (window.CylonSDK && window.CylonSDK.auth) {
+          await window.CylonSDK.auth.logout();
+        } else if (STATE.session) {
+          await postRaw('LO');
+        }
+      } catch (e) {}
+    });
     STATE.session = null;
     STATE.user = null;
     STATE.userAvatar = '';
     STATE.userAvatarBg = '';
     STATE.userAvatarOwner = '';
+    STATE.msgUnread = 0;
     closeComposer();
     await loadIndex();
+  }
+
+  async function fetchMsgSummary() {
+    if (!STATE.user) { STATE.msgUnread = 0; return; }
+    try {
+      const txt = await postRaw('MSG:' + JSON.stringify({ action: 'summary' }));
+      const data = JSON.parse(txt);
+      if (data && data.ok) {
+        STATE.msgUnread = data.unread || 0;
+        renderSidebar();
+      }
+    } catch (e) {}
   }
 
   async function syncLoggedInAvatar() {
@@ -1136,6 +1032,7 @@
       renderAll();
       scrollPageTop();
       syncLoggedInAvatar();
+      fetchMsgSummary();
     } catch (err) {
       showStatus(err.message);
     }
@@ -1343,104 +1240,90 @@
         renderAll();
       }
       syncLoggedInAvatar();
+      fetchMsgSummary();
     } catch (err) {
       showStatus(err.message);
     }
   }
 
-  // ── Composer (Top-Anchored above Virtual Keyboard) ─────────────────────────
+  // ── Composer (Shared via CylonSDK) ─────────────────────────────────────────
+
+  const COMPOSER = window.CylonSDK.createComposer(document.getElementById('composer'), {
+    onSubmit: async (vals) => {
+      const mode = vals.mode;
+      const meta = vals.meta || {};
+      try {
+        if (mode === 'post') {
+          const res = await withBusyPop('Posting...', () =>
+            forumCall({ action: 'post', code: STATE.curBoard.code, title: vals.subject, body: vals.body })
+          );
+          if (!res.ok) { showStatus(res.error); return; }
+          showStatus('');
+          await loadThread(STATE.curBoard.code, res.msgnum, 1);
+        } else if (mode === 'reply') {
+          const res = await withBusyPop('Posting Reply...', () =>
+            forumCall({ action: 'reply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, body: vals.body })
+          );
+          if (!res.ok) { showStatus(res.error); return; }
+          showStatus('');
+          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, res.totalPages || 1);
+        } else if (mode === 'edit') {
+          const payload = { action: 'editpost', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: meta.idx || 0, body: vals.body };
+          if ((meta.idx || 0) === 0) payload.title = vals.subject;
+          const res = await withBusyPop('Saving Edit...', () => forumCall(payload));
+          if (!res.ok) { showStatus(res.error); return; }
+          showStatus('');
+          await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
+        } else if (mode === 'signature') {
+          const res = await withBusyPop('Saving Signature...', () =>
+            forumCall({ action: 'savesig', signature: vals.body })
+          );
+          if (!res.ok) { showStatus(res.error); return; }
+          showStatus('');
+          if (STATE.user) STATE.user.signature = vals.body;
+          const targetUser = (STATE.curProfile && STATE.curProfile.username) || (STATE.user && STATE.user.username);
+          if (targetUser) await loadProfile(targetUser);
+          else closeComposer();
+        }
+      } catch (err) {
+        showStatus(err.message);
+      }
+    }
+  });
 
   function openComposer(mode, opts) {
     if (!STATE.user) { openAuthPopup('login', 'Log in to post.'); return; }
     opts = opts || {};
     STATE.composerMode = mode;
-    STATE.editIdx = opts.idx || 0;
-
-    const comp   = document.getElementById('composer');
-    const subjEl = document.getElementById('comp-subject');
-    const bodyEl = document.getElementById('comp-body');
-    const btnEl  = document.getElementById('comp-submit-btn');
-
-    bodyEl.maxLength = 8000;
-    bodyEl.placeholder = 'Write your message...';
 
     if (mode === 'post') {
-      subjEl.style.display = 'block';
-      subjEl.value = '';
-      bodyEl.value = '';
-      btnEl.textContent = 'Post Topic';
+      COMPOSER.open({ mode, showSubject: true, subject: '', body: '', submitLabel: 'Post Topic' });
     } else if (mode === 'reply') {
-      subjEl.style.display = 'none';
-      bodyEl.value = opts.prefill || '';
-      btnEl.textContent = 'Post Reply';
+      COMPOSER.open({ mode, showSubject: false, body: opts.prefill || '', submitLabel: 'Post Reply' });
     } else if (mode === 'edit') {
-      subjEl.style.display = opts.idx === 0 ? 'block' : 'none';
-      subjEl.value = opts.title || '';
-      bodyEl.value = opts.body || '';
-      btnEl.textContent = 'Save Edit';
+      COMPOSER.open({
+        mode,
+        showSubject: opts.idx === 0,
+        subject: opts.title || '',
+        body: opts.body || '',
+        submitLabel: 'Save Edit',
+        meta: { idx: opts.idx || 0 }
+      });
     } else if (mode === 'signature') {
-      subjEl.style.display = 'none';
-      bodyEl.maxLength = 255;
-      bodyEl.placeholder = 'Write your signature (max 255 chars)...';
-      bodyEl.value = opts.signature || '';
-      btnEl.textContent = 'Save Signature';
-    }
-
-    comp.classList.add('open');
-    scrollPageTop();
-
-    if (window.CylonSDK && typeof window.CylonSDK.focusInput === 'function') {
-      window.CylonSDK.focusInput(subjEl.style.display !== 'none' ? subjEl : bodyEl);
+      COMPOSER.open({
+        mode,
+        showSubject: false,
+        bodyMaxLength: 255,
+        bodyPlaceholder: 'Write your signature (max 255 chars)...',
+        body: opts.signature || '',
+        submitLabel: 'Save Signature'
+      });
     }
   }
 
   function closeComposer() {
     STATE.composerMode = null;
-    document.getElementById('composer').classList.remove('open');
-  }
-
-  async function submitComposer() {
-    if (STATE.submitting) return;
-    const subj = document.getElementById('comp-subject').value;
-    const body = document.getElementById('comp-body').value;
-    const btnEl = document.getElementById('comp-submit-btn');
-
-    STATE.submitting = true;
-    btnEl.disabled = true;
-
-    try {
-      if (STATE.composerMode === 'post') {
-        const res = await forumCall({ action: 'post', code: STATE.curBoard.code, title: subj, body });
-        if (!res.ok) { showStatus(res.error); return; }
-        showStatus('');
-        await loadThread(STATE.curBoard.code, res.msgnum, 1);
-      } else if (STATE.composerMode === 'reply') {
-        const res = await forumCall({ action: 'reply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, body });
-        if (!res.ok) { showStatus(res.error); return; }
-        showStatus('');
-        await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, res.totalPages || 1);
-      } else if (STATE.composerMode === 'edit') {
-        const payload = { action: 'editpost', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: STATE.editIdx, body };
-        if (STATE.editIdx === 0) payload.title = subj;
-        const res = await forumCall(payload);
-        if (!res.ok) { showStatus(res.error); return; }
-        showStatus('');
-        await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
-      } else if (STATE.composerMode === 'signature') {
-        const res = await forumCall({ action: 'savesig', signature: body });
-        if (!res.ok) { showStatus(res.error); return; }
-        showStatus('');
-        if (STATE.user) STATE.user.signature = body;
-        const targetUser = (STATE.curProfile && STATE.curProfile.username) || (STATE.user && STATE.user.username);
-        if (targetUser) await loadProfile(targetUser);
-        else closeComposer();
-      }
-    } catch (err) {
-      showStatus(err.message);
-    } finally {
-      STATE.submitting = false;
-      btnEl.disabled = false;
-    }
+    COMPOSER.close();
   }
 
   // ── Permissions Helper ─────────────────────────────────────────────────────
@@ -1480,6 +1363,7 @@
   function openModStatusPopup(kind, targetUser) {
     clearPopupForceAndHide();
     const needsDur = (kind === 'mute' || kind === 'ban');
+    let busy = false;
     window.popInput({
       id: 'forum-modstatus',
       title: kind.toUpperCase() + ' ' + targetUser + '?',
@@ -1493,7 +1377,10 @@
       ]
     }, async (act, vals) => {
       if (act !== 'yes') { window.hpopInput(); return; }
+      if (busy) return;
+      busy = true;
       try {
+        window.updatePopInput({ message: 'Updating...' });
         const res = await forumCall({ action: 'setstatus', username: targetUser, kind, duration: vals.duration || '' });
         if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
         window.hpopInput();
@@ -1501,12 +1388,15 @@
         showStatus(targetUser + ' status updated to: ' + res.status);
       } catch (err) {
         window.updatePopInput({ message: err.message });
+      } finally {
+        busy = false;
       }
     });
   }
 
   function openRankPopup(targetUser, currentRank) {
     clearPopupForceAndHide();
+    let busy = false;
     window.popInput({
       id: 'forum-rank',
       title: 'Change Rank: ' + targetUser,
@@ -1535,7 +1425,10 @@
       ]
     }, async (act, vals) => {
       if (act !== 'save') { window.hpopInput(); return; }
+      if (busy) return;
+      busy = true;
       try {
+        window.updatePopInput({ message: 'Saving...' });
         const res = await forumCall({ action: 'setrank', username: targetUser, rank: vals.rank });
         if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
         window.hpopInput();
@@ -1543,6 +1436,8 @@
         showStatus(targetUser + ' rank changed to ' + res.rank + ' (session kicked).');
       } catch (err) {
         window.updatePopInput({ message: err.message });
+      } finally {
+        busy = false;
       }
     });
   }
@@ -1551,6 +1446,7 @@
     clearPopupForceAndHide();
     const others = STATE.boards.filter(b => b.code !== STATE.curBoard.code);
     if (!others.length) return;
+    let busy = false;
     window.popInput({
       id: 'forum-move',
       title: 'Move Thread',
@@ -1564,13 +1460,18 @@
       ]
     }, async (act, vals) => {
       if (act !== 'move') { window.hpopInput(); return; }
+      if (busy) return;
+      busy = true;
       try {
+        window.updatePopInput({ message: 'Moving...' });
         const res = await forumCall({ action: 'move', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, destCode: vals.dest });
         if (!res.ok) { window.updatePopInput({ message: res.error }); return; }
         window.hpopInput();
         await loadThread(res.destCode, res.msgnum, 1);
       } catch (err) {
         window.updatePopInput({ message: err.message });
+      } finally {
+        busy = false;
       }
     });
   }
@@ -1594,6 +1495,7 @@
     if (isEdit) actions.push({ label: 'Delete Board', action: 'delete' });
     actions.push({ label: 'Cancel', action: 'cancel', kind: 'link' });
 
+    let busy = false;
     window.popInput({
       id: 'forum-board-admin',
       title: isEdit ? ('Edit Board: ' + existingBoard.code) : 'Add New Board',
@@ -1605,14 +1507,19 @@
       if (act === 'cancel') { window.hpopInput(); return; }
       if (act === 'delete' && isEdit) {
         openConfirmPopup('Delete Board?', 'Permanently delete "' + existingBoard.name + '" and ALL its posts?', 'Yes, Delete', async () => {
-          const dRes = await forumCall({ action: 'delboard', code: existingBoard.code });
+          const dRes = await withBusyPop('Deleting Board...', () =>
+            forumCall({ action: 'delboard', code: existingBoard.code })
+          );
           if (!dRes.ok) showStatus(dRes.error);
           else await loadIndex();
         });
         return;
       }
       if (act === 'save') {
+        if (busy) return;
+        busy = true;
         try {
+          window.updatePopInput({ message: 'Saving...' });
           const res = await forumCall({
             action: isEdit ? 'editboard' : 'addboard',
             code: isEdit ? existingBoard.code : vals.code,
@@ -1627,6 +1534,8 @@
           await loadIndex();
         } catch (err) {
           window.updatePopInput({ message: err.message });
+        } finally {
+          busy = false;
         }
       }
     });
@@ -1654,10 +1563,12 @@
         };
       } else {
         const uname = STATE.user.username;
+        const msgLabel = STATE.msgUnread > 0 ? `Messages (${STATE.msgUnread} new)` : 'Messages';
         loginBox.innerHTML = `
           <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(uname)}</a>
           ${avatarHtml(64, uname, STATE.userAvatar, STATE.userAvatarBg)}
           <div class="sidebar-player-rank">${esc(STATE.user.rank)}</div>
+          <a href="#" class="panel-link" id="side-messages-link" style="font-size:12px;">${esc(msgLabel)}</a>
           <a href="#" class="panel-link sidebar-logout-link" id="side-logout-link">Logout</a>`;
         hydrateAvatarBoxes(loginBox);
 
@@ -1667,6 +1578,12 @@
         };
         const av = loginBox.querySelector('.avatar-box');
         if (av) av.onclick = () => loadProfile(uname);
+        document.getElementById('side-messages-link').onclick = (e) => {
+          e.preventDefault();
+          if (window.parent && typeof window.parent.PageOpen === 'function') {
+            window.parent.PageOpen('cylon-messages.htm', 'Messages');
+          }
+        };
         document.getElementById('side-logout-link').onclick = (e) => {
           e.preventDefault();
           doLogout();
@@ -1811,20 +1728,30 @@
     if (document.getElementById('btn-stick')) {
       document.getElementById('btn-stick').onclick = async () => {
         try {
-          await forumCall({ action: 'stick', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          const res = await withBusyPop(
+            STATE.curThread.stick ? 'Unpinning...' : 'Pinning...',
+            () => forumCall({ action: 'stick', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum })
+          );
+          if (!res.ok) { showStatus(res.error); return; }
           await refreshCurrentView();
         } catch (err) { showStatus(err.message); }
       };
       document.getElementById('btn-lock').onclick = async () => {
         try {
-          await forumCall({ action: 'lock', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          const res = await withBusyPop(
+            STATE.curThread.lock ? 'Unlocking...' : 'Locking...',
+            () => forumCall({ action: 'lock', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum })
+          );
+          if (!res.ok) { showStatus(res.error); return; }
           await refreshCurrentView();
         } catch (err) { showStatus(err.message); }
       };
       document.getElementById('btn-move').onclick = openMoveThreadPopup;
       document.getElementById('btn-del-thread').onclick = () => {
         openConfirmPopup('Delete Thread?', 'Delete "' + STATE.curThread.topic + '" and all replies?', 'Yes, Delete', async () => {
-          const res = await forumCall({ action: 'delthread', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum });
+          const res = await withBusyPop('Deleting Thread...', () =>
+            forumCall({ action: 'delthread', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum })
+          );
           if (!res.ok) showStatus(res.error);
           else await loadBoard(STATE.curBoard.code, 1);
         });
@@ -2015,7 +1942,10 @@
               <div><strong>Status:</strong> ${esc(p.status)}</div>
               <div><strong>Last Login:</strong> ${esc(p.lastLogin ? fmtDate(p.lastLogin) : 'Unknown')}</div>
               ${bgSelectHtml}
-              <div style="margin-top:4px;"><button type="button" id="btn-prof-posts">View Posts</button></div>
+              <div class="btn-group" style="margin-top:4px;">
+                <button type="button" id="btn-prof-posts">View Posts</button>
+                ${u ? `<button type="button" class="primary" id="btn-prof-msg">Send Message</button>` : ''}
+              </div>
             </div>
           </div>
           <div class="profile-sig-section">
@@ -2041,7 +1971,9 @@
         saveBgBtn.onclick = async () => {
           saveBgBtn.disabled = true;
           try {
-            const res = await forumCall({ action: 'saveavatar', avatarBg: bgSelect.value });
+            const res = await withBusyPop('Saving...', () =>
+              forumCall({ action: 'saveavatar', avatarBg: bgSelect.value })
+            );
             if (!res.ok) { showStatus(res.error); return; }
             p.avatarBg = res.avatarBg || '';
             STATE.userAvatarBg = p.avatarBg;
@@ -2059,6 +1991,14 @@
       document.getElementById('btn-prof-posts').onclick = () => {
         executeSearch({ q: '', board: '', user: p.username, newOnly: false, recentOnly: false, page: 1 });
       };
+      const msgBtn = document.getElementById('btn-prof-msg');
+      if (msgBtn) {
+        msgBtn.onclick = () => {
+          if (window.parent && typeof window.parent.PageOpen === 'function') {
+            window.parent.PageOpen('cylon-messages.htm', 'Messages', { composeTo: p.username });
+          }
+        };
+      }
       const editBtn = document.getElementById('btn-edit-sig');
       if (editBtn) {
         editBtn.onclick = () => openComposer('signature', { signature: p.signature || '' });
@@ -2218,7 +2158,10 @@
     if (bMove) {
       e.stopPropagation();
       try {
-        await forumCall({ action: 'moveboard', code: bMove.getAttribute('data-code'), dir: bMove.getAttribute('data-bmove') });
+        const res = await withBusyPop('Saving...', () =>
+          forumCall({ action: 'moveboard', code: bMove.getAttribute('data-code'), dir: bMove.getAttribute('data-bmove') })
+        );
+        if (!res.ok) { showStatus(res.error); return; }
         await loadIndex();
       } catch (err) { showStatus(err.message); }
       return;
@@ -2285,32 +2228,32 @@
     if (delEl) {
       const rIdx = parseInt(delEl.getAttribute('data-del-reply'), 10);
       openConfirmPopup('Delete Reply?', 'Delete reply #' + (rIdx + 1) + '?', 'Yes, Delete', async () => {
-        const res = await forumCall({ action: 'delreply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: rIdx });
+        const res = await withBusyPop('Deleting...', () =>
+          forumCall({ action: 'delreply', code: STATE.curBoard.code, msgnum: STATE.curThread.msgnum, idx: rIdx })
+        );
         if (!res.ok) showStatus(res.error);
         else await loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
       });
     }
   });
 
-  document.getElementById('comp-submit-btn').onclick = submitComposer;
-  document.getElementById('comp-cancel-btn').onclick = closeComposer;
-
   window.addEventListener('message', async (e) => {
     if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'QANDY_LAUNCH_PARAMS' && e.data.params) {
       const msgRef = e.data.params.msg ? String(e.data.params.msg).trim() : '';
+      const profUser = e.data.params.profile ? String(e.data.params.profile).trim() : '';
       if (msgRef) {
-        if (STATE.initialLoaded) {
-          openMsgRef(msgRef);
-        } else {
-          STATE.pendingMsgRef = msgRef;
-        }
+        if (STATE.initialLoaded) openMsgRef(msgRef);
+        else STATE.pendingMsgRef = msgRef;
+      } else if (profUser) {
+        if (STATE.initialLoaded) loadProfile(profUser);
+        else STATE.pendingProfileUser = profUser;
       }
       return;
     }
     if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
-      // ...existing QANDY_PAGE_ACTIVATED code...
+      fetchMsgSummary();
       return;
     }
     if (e.data.type !== 'gfx') return;
@@ -2349,6 +2292,7 @@
         STATE.userAvatar = '';
         STATE.userAvatarBg = '';
         STATE.userAvatarOwner = '';
+        STATE.msgUnread = 0;
         closeComposer();
         loadIndex();
       } else if (masterUser && (!STATE.user || STATE.user.username.toLowerCase() !== masterUser.username.toLowerCase())) {
@@ -2365,6 +2309,10 @@
         const ref = STATE.pendingMsgRef;
         STATE.pendingMsgRef = null;
         openMsgRef(ref);
+      } else if (STATE.pendingProfileUser) {
+        const pu = STATE.pendingProfileUser;
+        STATE.pendingProfileUser = null;
+        loadProfile(pu);
       }
     })
     .catch(err => showStatus('Could not load forums: ' + err.message));

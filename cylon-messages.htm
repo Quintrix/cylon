@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Qandy Messages</title>
+<link rel="icon" type="image/png" href="/i/Bu.png">
+<script src="cylon-sdk.js"></script>
+<script src="cylon-gfx.js"></script>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    width: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
+    font-size: 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    width: 100%;
+    padding: 10px 10px 0 10px;
+  }
+
+  #portal-body {
+    width: 100%;
+    max-width: 812px;
+    flex: 1 0 auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .panel-box {
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.32);
+    padding: 10px 12px;
+  }
+
+  .panel-box a,
+  .panel-link {
+    color: var(--html-link, #000080);
+    font-weight: bold;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .panel-box a:visited { color: var(--html-visited, #4b0082); }
+  .panel-box a:hover,
+  .panel-link:hover { color: var(--html-hover, #cc0000); }
+  .panel-box a:active,
+  .panel-link:active { color: var(--html-active, #ff0000); }
+
+  #portal-sidebar {
+    flex: 0 0 164px;
+    width: 164px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #login-box,
+  #folders-box,
+  #prefs-box {
+    width: 100%;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sidebar-box-title {
+    font-size: 13px;
+    font-weight: bold;
+  }
+
+  .login-links {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    font-size: 14px;
+  }
+
+  .sidebar-player-name {
+    font-size: 14px;
+    font-weight: bold;
+    word-break: break-word;
+  }
+
+  .sidebar-player-rank {
+    font-size: 12px;
+    font-weight: bold;
+    opacity: 0.85;
+  }
+
+  .sidebar-guest-hat {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+  }
+
+  .folder-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .folder-btn {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 8px;
+    font-size: 12px;
+    text-align: left;
+  }
+  .folder-btn.active {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+
+  .quota-line {
+    font-size: 11px;
+    font-weight: bold;
+    opacity: 0.88;
+    margin-top: 2px;
+  }
+
+  #msg-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 640px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .btn-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #ffffff 22%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+    touch-action: manipulation;
+  }
+  button:hover {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 64%, #ffffff 36%);
+  }
+  button.primary {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+  button.primary:hover { filter: brightness(1.12); }
+  button.danger {
+    background: transparent;
+    color: var(--html-active, #ff0000);
+    border: 1px dashed var(--html-active, #ff0000);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  #subbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .subbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .msg-loc {
+    font-size: 13px;
+    line-height: 1.35;
+    word-break: break-word;
+  }
+
+  #composer {
+    display: none;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 90%, #000000 10%);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
+    padding: 8px;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #composer.open { display: flex; }
+
+  .comp-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  input[type="text"], input[type="password"], select, textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 14px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  textarea { resize: vertical; min-height: 92px; }
+
+  #status-area:empty { display: none; }
+
+  .status-banner {
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    border: 1px solid var(--case-fg, #6b441a);
+    color: var(--sel-fg, #fff8dc);
+    background: var(--sel-bg, #004400);
+  }
+
+  #content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 88%, #ffffff 12%);
+    border: 1px solid color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
+    border-radius: 4px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .card.clickable { cursor: pointer; }
+  .card.clickable:hover {
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 74%, #ffffff 26%);
+    border-color: var(--case-fg, #6b441a);
+  }
+  .card.unread {
+    border-left: 4px solid var(--sel-bg, #004400);
+  }
+
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .card-title {
+    font-weight: bold;
+    font-size: 15px;
+    color: var(--html-link, #000080);
+    word-break: break-word;
+  }
+  .card-meta {
+    font-size: 11px;
+    opacity: 0.85;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: bold;
+    text-transform: uppercase;
+    border: 1px solid var(--case-fg, #6b441a);
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    margin-right: 4px;
+  }
+
+  .avatar-box {
+    flex: 0 0 auto;
+    position: relative;
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 4px;
+    overflow: hidden;
+    cursor: pointer;
+    background: var(--bg-color, #006000);
+  }
+
+  .message-body {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.45;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 12px;
+    font-weight: bold;
+  }
+
+  .empty-note {
+    text-align: center;
+    padding: 24px 12px;
+    opacity: 0.8;
+  }
+
+  .bottom-spacer {
+    flex: 0 0 auto;
+    height: 45vh;
+    min-height: 200px;
+  }
+
+  @media (max-width: 619px) {
+    #portal-body { flex-direction: column; align-items: stretch; }
+    #portal-sidebar { width: 100%; flex: 0 0 auto; align-items: center; }
+    #login-box, #folders-box, #prefs-box { max-width: 260px; }
+    #msg-main { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="portal-body">
+    <aside id="portal-sidebar" aria-label="Messages Sidebar">
+      <div id="login-box" class="panel-box"></div>
+      <div id="folders-box" class="panel-box" style="display:none;"></div>
+      <div id="prefs-box" class="panel-box" style="display:none;"></div>
+    </aside>
+
+    <main id="msg-main" class="panel-box">
+      <div id="status-area"></div>
+      <div id="composer"></div>
+
+      <div id="subbar">
+        <div class="subbar-actions">
+          <div class="btn-group" id="nav-btns"></div>
+        </div>
+        <div class="msg-loc" id="msg-loc"><strong>Messages</strong></div>
+      </div>
+
+      <div id="content"></div>
+    </main>
+  </div>
+
+  <div class="bottom-spacer" aria-hidden="true"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const esc = window.CylonSDK.esc;
+  const fmtDate = window.CylonSDK.fmtDate;
+  const parseBBCode = window.CylonSDK.bbcode;
+
+  const FOLDER_LABELS = {
+    inbox: 'InBox',
+    saved: 'Saved',
+    sent:  'Sent',
+    trash: 'Trash'
+  };
+
+  const STATE = {
+    hostBase: '',
+    user: null,
+    view: 'list', // 'list' | 'read'
+    folder: 'inbox',
+    page: 1,
+    totalPages: 1,
+    counts: { inbox: 0, saved: 0, sent: 0, trash: 0 },
+    unread: 0,
+    total: 0,
+    limit: 50,
+    whoCan: 'anyone',
+    messages: [],
+    curMessage: null,
+    pendingComposeTo: null,
+    initialLoaded: false
+  };
+
+  function resolveHostBase() {
+    try {
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      const p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function showStatus(msg) {
+    const el = document.getElementById('status-area');
+    el.innerHTML = msg ? `<div class="status-banner">${esc(msg)}</div>` : '';
+  }
+
+  async function msgCall(payload) {
+    const body = new URLSearchParams();
+    body.append('c', 'MSG:' + JSON.stringify(payload));
+    const res = await fetch(STATE.hostBase + '/qandyland.js', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      credentials: 'include',
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function openForumProfile(username) {
+    if (!username) return;
+    if (window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen('cylon-forums.htm', 'Forums', { profile: username });
+    }
+  }
+
+  function openAuthLogin() {
+    if (window.parent && typeof window.parent.PageOpen === 'function') {
+      window.parent.PageOpen('qandy-login.htm', 'qandy.net Account');
+    } else {
+      showStatus('Please log in at qandy-login.htm.');
+    }
+  }
+
+  function clearPopupForceAndHide() {
+    if (typeof window.setPopForce === 'function') window.setPopForce('hidden');
+    if (typeof window.hpop === 'function') window.hpop();
+  }
+
+  function showBusyPop(label) {
+    if (typeof window.setPopForce === 'function') window.setPopForce('visible');
+    if (typeof window.pop === 'function') {
+      window.pop(`<div style="padding:10px 18px;font-weight:bold;white-space:nowrap;">${esc(label)}</div>`, 'center');
+    }
+  }
+
+  async function withBusyPop(label, fn) {
+    showBusyPop(label);
+    try {
+      return await fn();
+    } finally {
+      clearPopupForceAndHide();
+    }
+  }
+
+  async function doLogout() {
+    await withBusyPop('Logging out...', async () => {
+      try {
+        if (window.CylonSDK && window.CylonSDK.auth) {
+          await window.CylonSDK.auth.logout();
+        }
+      } catch (e) {}
+    });
+    STATE.user = null;
+    STATE.messages = [];
+    STATE.curMessage = null;
+    COMPOSER.close();
+    renderAll();
+  }
+
+  function openConfirmPopup(title, subtitle, yesLabel, onYes) {
+    if (typeof window.popInput !== 'function') {
+      onYes();
+      return;
+    }
+    clearPopupForceAndHide();
+    window.popInput({
+      id: 'msg-confirm',
+      title,
+      subtitle,
+      align: 'center',
+      width: '290px',
+      force: true,
+      actions: [
+        { label: yesLabel || 'Yes', action: 'yes', primary: true },
+        { label: 'No', action: 'no' }
+      ]
+    }, async (act) => {
+      window.hpopInput();
+      if (act === 'yes') {
+        try { await onYes(); } catch (err) { showStatus(err.message); }
+      }
+    });
+  }
+
+  const COMPOSER = window.CylonSDK.createComposer(document.getElementById('composer'), {
+    onSubmit: async (vals) => {
+      try {
+        const res = await withBusyPop('Sending...', () => msgCall({
+          action: 'send',
+          to: vals.to,
+          title: vals.subject,
+          body: vals.body
+        }));
+        if (!res.ok) { showStatus(res.error); return; }
+        COMPOSER.close();
+        showStatus('Message sent to ' + res.to + '.');
+        await loadFolder(STATE.folder, 1, true);
+      } catch (err) {
+        showStatus(err.message);
+      }
+    }
+  });
+
+  function openSendComposer(opts = {}) {
+    if (!STATE.user) { openAuthLogin(); return; }
+    if (STATE.user.muted) { showStatus('You are muted and cannot send messages.'); return; }
+    showStatus('');
+    COMPOSER.open({
+      mode: 'send',
+      showTo: true,
+      to: opts.to || '',
+      toReadOnly: !!opts.toReadOnly,
+      showSubject: true,
+      subject: opts.subject || '',
+      subjectPlaceholder: 'Message Subject',
+      body: opts.body || '',
+      bodyPlaceholder: 'Write your message...',
+      submitLabel: 'Send'
+    });
+  }
+
+  async function loadFolder(folder, page, keepStatus) {
+    try {
+      const data = await msgCall({ action: 'folder', folder: folder || STATE.folder, page: page || 1 });
+      if (!data.ok) {
+        if (data.loggedOut) {
+          STATE.user = null;
+          STATE.messages = [];
+          STATE.curMessage = null;
+          renderAll();
+          return;
+        }
+        showStatus(data.error);
+        return;
+      }
+      if (!keepStatus) showStatus('');
+      STATE.user = data.user;
+      STATE.folder = data.folder;
+      STATE.page = data.page;
+      STATE.totalPages = data.totalPages;
+      STATE.counts = data.counts;
+      STATE.unread = data.unread;
+      STATE.total = data.total;
+      STATE.limit = data.limit;
+      STATE.whoCan = data.whoCan;
+      STATE.messages = data.messages || [];
+      STATE.curMessage = null;
+      STATE.view = 'list';
+      renderAll();
+      window.scrollTo(0, 0);
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function openMessage(num) {
+    try {
+      const meta = STATE.messages.find(x => x.num === num);
+      const callRead = () => msgCall({ action: 'read', folder: STATE.folder, num });
+      const data = (meta && meta.unread)
+        ? await withBusyPop('Opening...', callRead)
+        : await callRead();
+      if (!data.ok) { showStatus(data.error); return; }
+      showStatus('');
+      STATE.curMessage = data.message;
+      STATE.folder = data.message.folder;
+      STATE.counts = data.counts;
+      STATE.unread = data.unread;
+      STATE.total = data.total;
+      STATE.view = 'read';
+      COMPOSER.close();
+      renderAll();
+      window.scrollTo(0, 0);
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function moveMessage(num, from, to) {
+    try {
+      const res = await withBusyPop('Moving...', () => msgCall({ action: 'move', num, from, to }));
+      if (!res.ok) { showStatus(res.error); return; }
+      showStatus('Moved message to ' + FOLDER_LABELS[to] + '.');
+      await loadFolder(STATE.folder, STATE.page, true);
+    } catch (err) {
+      showStatus(err.message);
+    }
+  }
+
+  async function deleteMessage(num, folder) {
+    const isPerm = (folder === 'sent' || folder === 'trash');
+    const runDel = async () => {
+      const res = await withBusyPop('Deleting...', () => msgCall({ action: 'delete', num, folder }));
+      if (!res.ok) { showStatus(res.error); return; }
+      showStatus(isPerm ? 'Message permanently deleted.' : 'Moved message to Trash.');
+      await loadFolder(STATE.folder, STATE.page, true);
+    };
+
+    if (isPerm) {
+      openConfirmPopup('Delete Permanently?', 'Permanently delete this message?', 'Yes, Delete', runDel);
+    } else {
+      await runDel();
+    }
+  }
+
+  function renderSidebar() {
+    const loginBox = document.getElementById('login-box');
+    const foldersBox = document.getElementById('folders-box');
+    const prefsBox = document.getElementById('prefs-box');
+
+    if (!STATE.user) {
+      loginBox.innerHTML = `
+        <div class="login-links">
+          <img src="${esc(STATE.hostBase + '/i/Lc.png')}" class="sidebar-guest-hat" alt="">
+          <a href="#" class="panel-link" id="side-login-link">Login</a>
+          <a href="#" class="panel-link" id="side-forums-link">Forums</a>
+        </div>`;
+      document.getElementById('side-login-link').onclick = (e) => { e.preventDefault(); openAuthLogin(); };
+      document.getElementById('side-forums-link').onclick = (e) => {
+        e.preventDefault();
+        if (window.parent && typeof window.parent.PageOpen === 'function') {
+          window.parent.PageOpen('cylon-forums.htm', 'Forums');
+        }
+      };
+      foldersBox.style.display = 'none';
+      prefsBox.style.display = 'none';
+      return;
+    }
+
+    const u = STATE.user;
+    loginBox.innerHTML = `
+      <a href="#" class="panel-link sidebar-player-name" id="side-user-link">${esc(u.username)}</a>
+      <div class="avatar-box" id="side-avatar" style="width:64px;height:64px;"></div>
+      <div class="sidebar-player-rank">${esc(u.rank)}</div>
+      <a href="#" class="panel-link" id="side-forums-link" style="font-size:12px;">Forums</a>
+      <a href="#" class="panel-link" id="side-logout-link" style="font-size:12px;">Logout</a>`;
+
+    if (window.CylonGFX && typeof window.CylonGFX.renderAvatar === 'function') {
+      window.CylonGFX.renderAvatar(document.getElementById('side-avatar'), u.avatar || '', u.avatarBg || '');
+    }
+    document.getElementById('side-user-link').onclick = (e) => { e.preventDefault(); openForumProfile(u.username); };
+    document.getElementById('side-avatar').onclick = () => openForumProfile(u.username);
+    document.getElementById('side-forums-link').onclick = (e) => {
+      e.preventDefault();
+      if (window.parent && typeof window.parent.PageOpen === 'function') {
+        window.parent.PageOpen('cylon-forums.htm', 'Forums');
+      }
+    };
+    document.getElementById('side-logout-link').onclick = (e) => { e.preventDefault(); doLogout(); };
+
+    foldersBox.style.display = 'flex';
+    let fHtml = `<div class="sidebar-box-title">Folders</div><div class="folder-list">`;
+    for (const f of ['inbox', 'saved', 'sent', 'trash']) {
+      const active = (STATE.folder === f) ? ' active' : '';
+      const count = STATE.counts[f] || 0;
+      const label = (f === 'inbox' && STATE.unread > 0)
+        ? `${FOLDER_LABELS[f]} (${STATE.unread} new)`
+        : FOLDER_LABELS[f];
+      fHtml += `<button type="button" class="folder-btn${active}" data-folder="${f}"><span>${esc(label)}</span><span>${count}</span></button>`;
+    }
+    fHtml += `</div><div class="quota-line">Used: ${STATE.total} / ${STATE.limit}</div>`;
+    foldersBox.innerHTML = fHtml;
+
+    foldersBox.querySelectorAll('[data-folder]').forEach(btn => {
+      btn.onclick = () => loadFolder(btn.getAttribute('data-folder'), 1);
+    });
+
+    prefsBox.style.display = 'flex';
+    prefsBox.innerHTML = `
+      <div class="sidebar-box-title">Who Can Message Me</div>
+      <select id="whocan-select">
+        <option value="anyone"${STATE.whoCan === 'anyone' ? ' selected' : ''}>Anyone</option>
+        <option value="nobody"${STATE.whoCan === 'nobody' ? ' selected' : ''}>Nobody</option>
+      </select>`;
+    document.getElementById('whocan-select').onchange = async (e) => {
+      const sel = e.target;
+      const nextVal = sel.value;
+      try {
+        const res = await withBusyPop('Saving...', () => msgCall({ action: 'whocan', whoCan: nextVal }));
+        if (res.ok) {
+          STATE.whoCan = res.whoCan;
+          showStatus('Privacy updated: ' + (res.whoCan === 'nobody' ? 'Nobody' : 'Anyone'));
+        } else {
+          sel.value = STATE.whoCan;
+          showStatus(res.error);
+        }
+      } catch (err) {
+        sel.value = STATE.whoCan;
+        showStatus(err.message);
+      }
+    };
+  }
+
+  function renderHeader() {
+    const locEl = document.getElementById('msg-loc');
+    const navEl = document.getElementById('nav-btns');
+
+    if (!STATE.user) {
+      locEl.innerHTML = '<strong>Messages</strong>';
+      navEl.innerHTML = `<button type="button" class="primary" id="btn-login">Login</button>`;
+      document.getElementById('btn-login').onclick = openAuthLogin;
+      return;
+    }
+
+    const folderLabel = FOLDER_LABELS[STATE.folder] || 'InBox';
+    if (STATE.view === 'read' && STATE.curMessage) {
+      locEl.innerHTML = `<span class="panel-link" id="loc-folder">${esc(folderLabel)}</span> &rsaquo; <strong>${esc(STATE.curMessage.title)}</strong>`;
+    } else {
+      locEl.innerHTML = `<strong>Messages &rsaquo; ${esc(folderLabel)}</strong>`;
+    }
+
+    let btns = '';
+    if (STATE.view === 'read') {
+      btns += `<button type="button" id="btn-back">Back</button>`;
+    }
+    btns += `<button type="button" id="btn-refresh">Refresh</button>`;
+    if (STATE.folder === 'trash' && (STATE.counts.trash || 0) > 0 && STATE.view === 'list') {
+      btns += `<button type="button" class="danger" id="btn-empty-trash">Empty Trash</button>`;
+    }
+    if (!STATE.user.muted) {
+      btns += `<button type="button" class="primary" id="btn-send-msg">+ Send Message</button>`;
+    }
+    navEl.innerHTML = btns;
+
+    if (document.getElementById('loc-folder')) {
+      document.getElementById('loc-folder').onclick = () => loadFolder(STATE.folder, STATE.page);
+    }
+    if (document.getElementById('btn-back')) {
+      document.getElementById('btn-back').onclick = () => loadFolder(STATE.folder, STATE.page);
+    }
+    document.getElementById('btn-refresh').onclick = () => {
+      if (STATE.view === 'read' && STATE.curMessage) openMessage(STATE.curMessage.num);
+      else loadFolder(STATE.folder, STATE.page);
+    };
+    if (document.getElementById('btn-empty-trash')) {
+      document.getElementById('btn-empty-trash').onclick = () => {
+        openConfirmPopup('Empty Trash?', 'Permanently delete all messages in Trash?', 'Empty Trash', async () => {
+          const res = await withBusyPop('Emptying Trash...', () => msgCall({ action: 'emptytrash' }));
+          if (!res.ok) showStatus(res.error);
+          else {
+            showStatus(`Trash emptied (${res.deleted} removed).`);
+            await loadFolder('trash', 1, true);
+          }
+        });
+      };
+    }
+    if (document.getElementById('btn-send-msg')) {
+      document.getElementById('btn-send-msg').onclick = () => openSendComposer();
+    }
+  }
+
+  function renderContent() {
+    const out = document.getElementById('content');
+
+    if (!STATE.user) {
+      out.innerHTML = `<div class="empty-note">Please log in to view and send Private Messages.</div>`;
+      return;
+    }
+
+    if (STATE.view === 'read' && STATE.curMessage) {
+      const m = STATE.curMessage;
+      const peerLabel = (m.folder === 'sent') ? 'To' : 'From';
+      let acts = '';
+      if (!STATE.user.muted && m.folder !== 'sent') {
+        const reTitle = /^Re:/i.test(m.title) ? m.title : ('Re: ' + m.title);
+        acts += `<button type="button" class="primary" id="msg-reply-btn">Reply</button>`;
+        acts += `<button type="button" id="msg-quote-btn">Quote</button>`;
+      }
+      if (m.folder === 'inbox' || m.folder === 'trash') {
+        acts += `<button type="button" id="msg-save-btn">Save</button>`;
+      }
+      if (m.folder === 'trash') {
+        acts += `<button type="button" id="msg-restore-btn">Move to InBox</button>`;
+      }
+      acts += `<button type="button" class="danger" id="msg-del-btn">${(m.folder === 'sent' || m.folder === 'trash') ? 'Delete Permanently' : 'Delete'}</button>`;
+
+      out.innerHTML = `
+        <div class="card">
+          <div class="card-title">${esc(m.title)}</div>
+          <div class="card-meta">
+            <span>${peerLabel}: <span class="panel-link" data-profile-user="${esc(m.peer)}">${esc(m.peer)}</span></span>
+            <span>${esc(fmtDate(m.date))}</span>
+          </div>
+          <div class="message-body" style="margin-top:6px;">${parseBBCode(m.body)}</div>
+          <div class="btn-group" style="margin-top:8px;">${acts}</div>
+        </div>`;
+
+      out.querySelectorAll('[data-profile-user]').forEach(el => {
+        el.onclick = () => openForumProfile(el.getAttribute('data-profile-user'));
+      });
+      if (document.getElementById('msg-reply-btn')) {
+        document.getElementById('msg-reply-btn').onclick = () => {
+          const reTitle = /^Re:/i.test(m.title) ? m.title : ('Re: ' + m.title);
+          openSendComposer({ to: m.peer, subject: reTitle, body: '' });
+        };
+      }
+      if (document.getElementById('msg-quote-btn')) {
+        document.getElementById('msg-quote-btn').onclick = () => {
+          const reTitle = /^Re:/i.test(m.title) ? m.title : ('Re: ' + m.title);
+          openSendComposer({ to: m.peer, subject: reTitle, body: `[quote]${m.peer} wrote:\n${m.body}[/quote]\n\n` });
+        };
+      }
+      if (document.getElementById('msg-save-btn')) {
+        document.getElementById('msg-save-btn').onclick = () => moveMessage(m.num, m.folder, 'saved');
+      }
+      if (document.getElementById('msg-restore-btn')) {
+        document.getElementById('msg-restore-btn').onclick = () => moveMessage(m.num, m.folder, 'inbox');
+      }
+      document.getElementById('msg-del-btn').onclick = () => deleteMessage(m.num, m.folder);
+      return;
+    }
+
+    if (!STATE.messages.length) {
+      out.innerHTML = `<div class="empty-note">No messages in ${esc(FOLDER_LABELS[STATE.folder])}.</div>`;
+      return;
+    }
+
+    let html = '';
+    for (const m of STATE.messages) {
+      const peerLabel = (STATE.folder === 'sent') ? 'To' : 'From';
+      const badge = m.unread ? '<span class="badge">New</span>' : '';
+      const rowCls = 'card clickable' + (m.unread ? ' unread' : '');
+      let rowBtns = '';
+      if (STATE.folder === 'inbox' || STATE.folder === 'trash') {
+        rowBtns += `<button type="button" data-move-saved="${m.num}">Save</button>`;
+      }
+      rowBtns += `<button type="button" class="danger" data-del-msg="${m.num}">Del</button>`;
+
+      html += `
+        <div class="${rowCls}" data-open-msg="${m.num}">
+          <div class="card-top">
+            <div class="card-title">${badge}${esc(m.title)}</div>
+            <div class="btn-group">${rowBtns}</div>
+          </div>
+          <div class="card-meta">
+            <span>${peerLabel}: <span class="panel-link" data-profile-user="${esc(m.peer)}">${esc(m.peer)}</span></span>
+            <span>${esc(fmtDate(m.date))}</span>
+          </div>
+        </div>`;
+    }
+
+    if (STATE.totalPages > 1) {
+      html += `<div class="pager">
+        <button type="button" data-mpage="${STATE.page - 1}" ${STATE.page <= 1 ? 'disabled' : ''}>Prev</button>
+        <span>Page ${STATE.page} / ${STATE.totalPages}</span>
+        <button type="button" data-mpage="${STATE.page + 1}" ${STATE.page >= STATE.totalPages ? 'disabled' : ''}>Next</button>
+      </div>`;
+    }
+    out.innerHTML = html;
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderSidebar();
+    renderContent();
+  }
+
+  document.getElementById('content').addEventListener('click', (e) => {
+    const profEl = e.target.closest('[data-profile-user]');
+    if (profEl) {
+      e.stopPropagation();
+      openForumProfile(profEl.getAttribute('data-profile-user'));
+      return;
+    }
+
+    const saveEl = e.target.closest('[data-move-saved]');
+    if (saveEl) {
+      e.stopPropagation();
+      moveMessage(parseInt(saveEl.getAttribute('data-move-saved'), 10), STATE.folder, 'saved');
+      return;
+    }
+
+    const delEl = e.target.closest('[data-del-msg]');
+    if (delEl) {
+      e.stopPropagation();
+      deleteMessage(parseInt(delEl.getAttribute('data-del-msg'), 10), STATE.folder);
+      return;
+    }
+
+    const openEl = e.target.closest('[data-open-msg]');
+    if (openEl) {
+      openMessage(parseInt(openEl.getAttribute('data-open-msg'), 10));
+      return;
+    }
+
+    const pgEl = e.target.closest('[data-mpage]');
+    if (pgEl && !pgEl.disabled) {
+      loadFolder(STATE.folder, parseInt(pgEl.getAttribute('data-mpage'), 10));
+    }
+  });
+
+  window.addEventListener('message', (e) => {
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
+
+    if (e.data.type === 'QANDY_LAUNCH_PARAMS' && e.data.params) {
+      const toUser = e.data.params.composeTo ? String(e.data.params.composeTo).trim() : '';
+      if (toUser) {
+        if (STATE.initialLoaded) {
+          openSendComposer({ to: toUser });
+        } else {
+          STATE.pendingComposeTo = toUser;
+        }
+      }
+      return;
+    }
+
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      loadFolder(STATE.folder, STATE.page, true);
+    }
+  });
+
+  window.keydown = function(key) {
+    if (key === 'Escape' && COMPOSER.isOpen()) {
+      COMPOSER.close();
+    }
+  };
+
+  STATE.hostBase = resolveHostBase();
+  if (window.CylonGFX) {
+    window.CylonGFX.gfxTileDir = STATE.hostBase + '/t/';
+    window.CylonGFX.gfxCharDir = STATE.hostBase + '/c/';
+  }
+
+  if (window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange((masterUser) => {
+      if (!masterUser && STATE.user) {
+        STATE.user = null;
+        STATE.messages = [];
+        STATE.curMessage = null;
+        COMPOSER.close();
+        renderAll();
+      } else if (masterUser && (!STATE.user || STATE.user.username.toLowerCase() !== masterUser.username.toLowerCase())) {
+        loadFolder('inbox', 1);
+      }
+    });
+  }
+
+  loadFolder('inbox', 1)
+    .then(() => {
+      STATE.initialLoaded = true;
+      if (STATE.pendingComposeTo) {
+        const toUser = STATE.pendingComposeTo;
+        STATE.pendingComposeTo = null;
+        openSendComposer({ to: toUser });
+      }
+    })
+    .catch(err => showStatus('Could not load messages: ' + err.message));
+})();
+</script>
+</body>
+</html>

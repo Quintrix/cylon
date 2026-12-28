@@ -26,7 +26,7 @@ window.gfxItemID = function(i) {
         "Bd": "Fishing Pole",
         "Be": "Lantern",
         "Bf": "Wand",
-
+        
         // Game Items
         "Ca": "Bucket",
         "Cb": "Bucket of Water",
@@ -37,6 +37,8 @@ window.gfxItemID = function(i) {
         "Cg": "Red Key",
         "Ch": "Crystal Key",
         "Ci": "Treasure Chest",
+        
+        "Dq": "Lunar Lander",
 
         // Stacked Items
         "Ea": "Match",

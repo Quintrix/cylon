@@ -248,7 +248,7 @@ async function hydrateTree(subDir) {
         const k = fScan.keys[i];
         const relFile = subDir + '/' + k.substring(filePrefix.length);
         const val = mget.values[i] == null ? '' : mget.values[i];
-        await DOS.fileSave(fDrive, '/', relFile, val, 'system', 'system');
+        await saveWithDirFallback(fDrive, relFile, val, 'system');
       }
       console.log('  [Forums] Hydrated ' + fScan.keys.length + ' file(s) from ' + qDrive + ':/' + subDir + '/');
     }

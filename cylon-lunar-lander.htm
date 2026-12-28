@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="/i/Dq.png">
+    <title>Lunar Lander</title>
+    <script src="cylon-sdk.js"></script>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-color, #000);
+            color: var(--fg-color, #0f0);
+            font-family: var(--font-face, monospace);
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #lander-stage {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+        }
+        #lander-stage.thumb-left {
+            flex-direction: row-reverse;
+        }
+        #lander-stage.portrait {
+            flex-direction: column;
+            justify-content: flex-start;
+        }
+
+        #game-wrapper {
+            position: relative;
+            flex: 0 0 auto;
+            background: var(--bg-color, #000);
+            border: 1px solid var(--sel-bg, #333);
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #game-overlay {
+            position: absolute;
+            inset: 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 12px;
+            background: rgba(0, 0, 0, 0.55);
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+        #game-overlay.visible {
+            display: flex;
+        }
+        #overlay-title {
+            font-size: clamp(18px, 4vw, 30px);
+            font-weight: bold;
+            margin-bottom: 6px;
+            text-shadow: 0 0 8px currentColor;
+        }
+        #overlay-sub {
+            font-size: clamp(12px, 2.5vw, 15px);
+            color: var(--fg-color, #0f0);
+            line-height: 1.4;
+        }
+        #overlay-hint {
+            margin-top: 10px;
+            font-size: clamp(11px, 2.2vw, 13px);
+            color: var(--text-fg2, #ffe066);
+        }
+
+        /* --- Sidebar Controls --- */
+        #lander-controls {
+            flex: 1 1 0;
+            min-width: 0;
+            min-height: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 6px;
+            box-sizing: border-box;
+        }
+
+        #lander-stage.portrait #lander-controls {
+            width: 100%;
+            height: auto;
+            flex-direction: row;
+            align-items: stretch;
+        }
+
+        #hud-col {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            flex: 1 1 0;
+            min-height: 0;
+            min-width: 0;
+        }
+
+        #telemetry-box {
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 4px;
+            background: var(--menu-bg, rgba(16, 16, 16, 0.4));
+            color: var(--menu-fg, var(--fg-color, #0f0));
+            padding: 6px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: clamp(10px, 2.5vh, 13px);
+        }
+
+        .tele-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+            color: var(--fg-color, #0f0);
+            border-bottom: 1px dashed var(--sel-bg, #333);
+            padding-bottom: 3px;
+        }
+
+        .tele-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+        .tele-lbl {
+            opacity: 0.85;
+        }
+        .tele-val {
+            font-weight: bold;
+            color: var(--fg-color, #0f0);
+            font-variant-numeric: tabular-nums;
+        }
+        .tele-val.warn {
+            color: var(--text-fg2, #ffe066);
+        }
+        .tele-val.danger {
+            color: var(--text-fg3, #ff6666);
+        }
+
+        .fuel-track {
+            width: 100%;
+            height: 7px;
+            background: var(--input-bg, #111);
+            border: 1px solid var(--sel-bg, #333);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        #fuel-fill {
+            width: 100%;
+            height: 100%;
+            background: var(--fg-color, #0f0);
+            transition: width 0.08s linear;
+        }
+
+        .action-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 4px;
+            flex: 0 0 auto;
+        }
+
+        .q-btn {
+            background: var(--menu-bg, #222);
+            color: var(--menu-fg, #aaa);
+            border: 1px solid var(--sel-bg, #444);
+            border-radius: 4px;
+            padding: clamp(4px, 1.2vh, 7px) 4px;
+            font-family: inherit;
+            font-size: clamp(10px, 2.6vh, 12px);
+            font-weight: bold;
+            cursor: pointer;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .q-btn:active,
+        .q-btn.active {
+            background: var(--sel-bg, #333);
+            color: var(--sel-fg, #0f0);
+            border-color: var(--fg-color, #0f0);
+        }
+
+        /* --- Thumbpad Cross --- */
+        #thumbpad-wrap {
+            flex: 0 0 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 4px;
+        }
+        #lander-stage.portrait #thumbpad-wrap {
+            justify-content: center;
+        }
+
+        .qpad-legend {
+            font-size: clamp(9px, 2vh, 11px);
+            opacity: 0.75;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .qpad-cross {
+            width: min(88%, 38vh, 180px);
+            aspect-ratio: 1 / 1;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-rows: repeat(3, minmax(0, 1fr));
+            gap: clamp(2px, 0.9vh, 5px);
+            touch-action: none;
+        }
+        #lander-stage.portrait .qpad-cross {
+            width: min(38vw, 34vh, 165px);
+        }
+
+        .qpad-btn {
+            background: var(--key-bg, #222);
+            color: var(--key-fg, #fff);
+            border: 1px solid var(--case-fg, #444);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: inherit;
+            font-size: clamp(13px, 4vh, 21px);
+            font-weight: bold;
+            cursor: pointer;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            box-sizing: border-box;
+        }
+        .qpad-btn:active,
+        .qpad-btn.active {
+            background: var(--key-hl-bg, #666);
+            color: var(--key-hl-fg, #fff);
+            border-color: var(--key-fg, #fff);
+        }
+
+        .qpad-up    { grid-column: 2; grid-row: 1; }
+        .qpad-left  { grid-column: 1; grid-row: 2; }
+        .qpad-enter {
+            grid-column: 2;
+            grid-row: 2;
+            font-size: clamp(8px, 2.2vh, 11px);
+        }
+        .qpad-right { grid-column: 3; grid-row: 2; }
+        .qpad-down  { grid-column: 2; grid-row: 3; }
+
+        .qpad-side-btn {
+            width: 68%;
+            height: 68%;
+            justify-self: center;
+            align-self: center;
+            font-size: clamp(10px, 2.8vh, 15px);
+            padding: 0;
+            margin: 0;
+        }
+        .qpad-side-left { grid-column: 1; grid-row: 3; }
+        .qpad-side-right { grid-column: 3; grid-row: 3; display: none; }
+
+        #lander-stage.thumb-left .qpad-side-left { display: none; }
+        #lander-stage.thumb-left .qpad-side-right { display: flex; }
+        #lander-stage.portrait .qpad-side-btn { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="lander-stage">
+    <div id="game-wrapper">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div id="game-overlay">
+            <div id="overlay-title"></div>
+            <div id="overlay-sub"></div>
+            <div id="overlay-hint">Press ENTER or SPACE to continue</div>
+        </div>
+    </div>
+
+    <div id="lander-controls">
+        <div id="hud-col">
+            <div id="telemetry-box">
+                <div class="tele-head">
+                    <span>M:<span id="hud-mission">1</span></span>
+                    <span>SCORE:<span id="hud-score">0</span></span>
+                </div>
+                <div class="tele-row">
+                    <span class="tele-lbl">FUEL</span>
+                    <span class="tele-val" id="hud-fuel">1000</span>
+                </div>
+                <div class="fuel-track"><div id="fuel-fill"></div></div>
+                <div class="tele-row">
+                    <span class="tele-lbl">ALT</span>
+                    <span class="tele-val" id="hud-alt">0</span>
+                </div>
+                <div class="tele-row">
+                    <span class="tele-lbl">V.SPD</span>
+                    <span class="tele-val" id="hud-vspd">0.00</span>
+                </div>
+                <div class="tele-row">
+                    <span class="tele-lbl">H.SPD</span>
+                    <span class="tele-val" id="hud-hspd">0.00</span>
+                </div>
+                <div class="tele-row">
+                    <span class="tele-lbl">ANGLE</span>
+                    <span class="tele-val" id="hud-ang">0°</span>
+                </div>
+            </div>
+
+            <div class="action-grid">
+                <button type="button" id="btn-new" class="q-btn">New</button>
+                <button type="button" id="btn-pause" class="q-btn">Pause</button>
+                <button type="button" id="btn-sound" class="q-btn active">Sound</button>
+                <button type="button" id="btn-help" class="q-btn">Help</button>
+            </div>
+        </div>
+
+        <div id="thumbpad-wrap">
+            <div class="qpad-legend">▲THRUST ◀▶TURN ▼LVL</div>
+            <div class="qpad-cross">
+                <div class="qpad-btn qpad-up" data-ctrl="thrust" title="Main Thrust">▲</div>
+                <div class="qpad-btn qpad-left" data-ctrl="left" title="Rotate Left">◀</div>
+                <div class="qpad-btn qpad-enter" data-ctrl="enter" title="Start / Pause / Retry">ENTER</div>
+                <div class="qpad-btn qpad-right" data-ctrl="right" title="Rotate Right">▶</div>
+                <div class="qpad-btn qpad-side-btn qpad-side-left qpad-thumb-toggle" title="Move controls to left side">&lt;</div>
+                <div class="qpad-btn qpad-down" data-ctrl="stabilize" title="Stabilize Upright">▼</div>
+                <div class="qpad-btn qpad-side-btn qpad-side-right qpad-thumb-toggle" title="Move controls to right side">&gt;</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+
+    const LOGICAL_W = 800;
+    const LOGICAL_H = 600;
+
+    // Physics constants tuned for 60 FPS reference step
+    const GRAVITY = 0.015;
+    const THRUST = 0.042;
+    const ROTATION_SPEED = 0.05;
+    const SAFE_V_SPEED = 1.2;
+    const SAFE_H_SPEED = 1.0;
+    const SAFE_ANGLE = 0.22; // radians (~12.6 deg)
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const elStage = document.getElementById('lander-stage');
+    const elWrapper = document.getElementById('game-wrapper');
+    const elOverlay = document.getElementById('game-overlay');
+    const elOverlayTitle = document.getElementById('overlay-title');
+    const elOverlaySub = document.getElementById('overlay-sub');
+    const elOverlayHint = document.getElementById('overlay-hint');
+
+    const hudMission = document.getElementById('hud-mission');
+    const hudScore = document.getElementById('hud-score');
+    const hudFuel = document.getElementById('hud-fuel');
+    const fuelFill = document.getElementById('fuel-fill');
+    const hudAlt = document.getElementById('hud-alt');
+    const hudVSpd = document.getElementById('hud-vspd');
+    const hudHSpd = document.getElementById('hud-hspd');
+    const hudAng = document.getElementById('hud-ang');
+
+    const btnNew = document.getElementById('btn-new');
+    const btnPause = document.getElementById('btn-pause');
+    const btnSound = document.getElementById('btn-sound');
+    const btnHelp = document.getElementById('btn-help');
+
+    // Pure in-memory session state (no cookies / localStorage / IndexedDB)
+    let mission = 1;
+    let score = 0;
+    let soundEnabled = true;
+    let paused = false;
+    let gameState = 'playing'; // 'playing' | 'landed' | 'crashed'
+    let lastOutcomeSuccess = false;
+
+    let ship = null;
+    let terrain = [];
+    let stars = [];
+    let particles = [];
+    let lastFrameTime = 0;
+    let rafId = null;
+    let lastThrustBeepAt = 0;
+
+    // Input state split by source so thumbpad, physical keyboard, and OS vkeys never conflict
+    const physicalCtrl = { thrust: false, left: false, right: false, stabilize: false };
+    const padCtrl = { thrust: false, left: false, right: false, stabilize: false };
+    const vkeyCtrl = { thrust: false, left: false, right: false, stabilize: false };
+    const vkeyTimers = {};
+
+    function isCtrlActive(name) {
+        return !!(physicalCtrl[name] || padCtrl[name] || vkeyCtrl[name]);
+    }
+
+    function clearAllHeldInputs() {
+        for (const k of Object.keys(physicalCtrl)) {
+            physicalCtrl[k] = false;
+            padCtrl[k] = false;
+            vkeyCtrl[k] = false;
+            if (vkeyTimers[k]) {
+                clearTimeout(vkeyTimers[k]);
+                vkeyTimers[k] = null;
+            }
+        }
+        document.querySelectorAll('.qpad-btn.active').forEach(b => b.classList.remove('active'));
+    }
+
+    function getThemeColors() {
+        const cs = getComputedStyle(document.documentElement);
+        const pick = (name, fallback) => (cs.getPropertyValue(name).trim() || fallback);
+        return {
+            bg: pick('--bg-color', '#000000'),
+            fg: pick('--fg-color', '#00ff00'),
+            good: pick('--text-fg4', '#66ff66'),
+            warn: pick('--text-fg2', '#ffe066'),
+            danger: pick('--text-fg3', '#ff6666'),
+            muted: pick('--text-fg1', '#ccffcc')
+        };
+    }
+
+    function playSound(freq, dur, vol) {
+        if (!soundEnabled) return;
+        if (typeof window.beep === 'function') {
+            try { window.beep(freq, dur, vol); } catch (e) {}
+        }
+    }
+
+    function normalizeAngle(a) {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+    }
+
+    function generateStars() {
+        const list = [];
+        for (let i = 0; i < 65; i++) {
+            list.push({
+                x: Math.random() * LOGICAL_W,
+                y: Math.random() * (LOGICAL_H * 0.72),
+                size: Math.random() < 0.25 ? 2 : 1,
+                alpha: 0.25 + Math.random() * 0.55
+            });
+        }
+        return list;
+    }
+
+    function generateTerrain(missionNum) {
+        const segments = 24;
+        const padWidth = Math.max(48, 76 - (missionNum - 1) * 4);
+        const padX1 = Math.round(130 + Math.random() * (LOGICAL_W - 260 - padWidth));
+        const padX2 = padX1 + padWidth;
+        const padY = Math.round(LOGICAL_H - (75 + Math.random() * 85));
+
+        const pts = [];
+        const stepW = LOGICAL_W / segments;
+
+        for (let i = 0; i <= segments; i++) {
+            const x = Math.round(i * stepW);
+            if (x >= padX1 - 12 && x <= padX2 + 12) continue;
+            const roughness = Math.min(200, 145 + (missionNum - 1) * 8);
+            const y = Math.round(LOGICAL_H - (45 + Math.random() * roughness));
+            pts.push({ x, y, isPad: false });
+        }
+
+        pts.push({ x: padX1, y: padY, isPad: true, padEnd: false });
+        pts.push({ x: padX2, y: padY, isPad: true, padEnd: true });
+        pts.sort((a, b) => a.x - b.x);
+        return pts;
+    }
+
+    function getGroundAt(x) {
+        const cx = Math.max(0, Math.min(LOGICAL_W, x));
+        for (let i = 0; i < terrain.length - 1; i++) {
+            const p1 = terrain[i];
+            const p2 = terrain[i + 1];
+            if (cx >= p1.x && cx <= p2.x) {
+                const span = p2.x - p1.x;
+                const t = span > 0 ? (cx - p1.x) / span : 0;
+                return {
+                    y: p1.y + (p2.y - p1.y) * t,
+                    isPad: p1.isPad && p2.isPad && !p1.padEnd
+                };
+            }
+        }
+        return { y: LOGICAL_H - 40, isPad: false };
+    }
+
+    function startMission(nextMission, resetScore) {
+        if (resetScore) {
+            mission = 1;
+            score = 0;
+        } else {
+            mission = nextMission;
+        }
+
+        clearAllHeldInputs();
+        paused = false;
+        gameState = 'playing';
+        btnPause.classList.remove('active');
+        btnPause.textContent = 'Pause';
+        elOverlay.classList.remove('visible');
+
+        const startFuel = Math.max(600, 1000 - (mission - 1) * 35);
+        ship = {
+            x: 100,
+            y: 65,
+            vx: 1.15 + Math.min(0.6, (mission - 1) * 0.08),
+            vy: 0,
+            angle: -Math.PI / 2, // Upright (-90 deg)
+            fuel: startFuel,
+            maxFuel: startFuel,
+            radius: 10
+        };
+
+        terrain = generateTerrain(mission);
+        stars = generateStars();
+        particles = [];
+        lastFrameTime = performance.now();
+        updateHUD(getGroundAt(ship.x).y);
+        draw();
+
+        if (!rafId) {
+            rafId = requestAnimationFrame(loop);
+        }
+    }
+
+    function spawnParticles(x, y, count, speed, life, color) {
+        for (let i = 0; i < count; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const s = (0.3 + Math.random() * 0.9) * speed;
+            particles.push({
+                x, y,
+                vx: Math.cos(a) * s,
+                vy: Math.sin(a) * s,
+                life,
+                maxLife: life,
+                color
+            });
+        }
+    }
+
+    function updateParticles(step) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx * step;
+            p.y += p.vy * step;
+            p.vy += GRAVITY * 0.3 * step;
+            p.life -= step;
+            if (p.life <= 0) {
+                particles.splice(i, 1);
+            }
+        }
+    }
+
+    function updateHUD(groundY) {
+        const colors = getThemeColors();
+        const alt = Math.max(0, Math.floor(groundY - (ship.y + ship.radius)));
+        const fuelInt = Math.max(0, Math.floor(ship.fuel));
+        const fuelPct = Math.max(0, Math.min(100, (ship.fuel / ship.maxFuel) * 100));
+        const deg = Math.round(((normalizeAngle(ship.angle + Math.PI / 2)) * 180) / Math.PI);
+
+        hudMission.textContent = String(mission);
+        hudScore.textContent = String(score);
+        hudFuel.textContent = String(fuelInt);
+        fuelFill.style.width = fuelPct.toFixed(1) + '%';
+
+        hudFuel.className = 'tele-val' + (fuelPct < 15 ? ' danger' : (fuelPct < 35 ? ' warn' : ''));
+        fuelFill.style.background = fuelPct < 15 ? colors.danger : (fuelPct < 35 ? colors.warn : colors.fg);
+
+        hudAlt.textContent = String(alt);
+
+        hudVSpd.textContent = ship.vy.toFixed(2);
+        hudVSpd.className = 'tele-val' + (Math.abs(ship.vy) > SAFE_V_SPEED ? ' danger' : (Math.abs(ship.vy) > SAFE_V_SPEED * 0.75 ? ' warn' : ''));
+
+        hudHSpd.textContent = ship.vx.toFixed(2);
+        hudHSpd.className = 'tele-val' + (Math.abs(ship.vx) > SAFE_H_SPEED ? ' danger' : (Math.abs(ship.vx) > SAFE_H_SPEED * 0.75 ? ' warn' : ''));
+
+        const absAng = Math.abs(normalizeAngle(ship.angle + Math.PI / 2));
+        hudAng.textContent = deg + '°';
+        hudAng.className = 'tele-val' + (absAng > SAFE_ANGLE ? ' danger' : (absAng > SAFE_ANGLE * 0.7 ? ' warn' : ''));
+    }
+
+    function finishRound(title, subtitle, success) {
+        gameState = success ? 'landed' : 'crashed';
+        lastOutcomeSuccess = success;
+
+        const colors = getThemeColors();
+        elOverlayTitle.textContent = title;
+        elOverlayTitle.style.color = success ? colors.good : colors.danger;
+        elOverlaySub.textContent = subtitle;
+        elOverlayHint.textContent = success
+            ? 'Press ENTER or SPACE for Mission ' + (mission + 1)
+            : 'Press ENTER or SPACE to try again';
+        elOverlay.classList.add('visible');
+
+        if (success) {
+            playSound(660, 0.12, 0.12);
+            setTimeout(() => playSound(880, 0.18, 0.12), 110);
+        } else {
+            spawnParticles(ship.x, ship.y, 28, 3.0, 42, colors.danger);
+            playSound(110, 0.35, 0.16);
+        }
+
+        if (typeof window.print === 'function') {
+            window.print(`Lunar Lander [M${mission}]: ${title} - ${subtitle} (Score: ${score})\n`);
+        }
+    }
+
+    function stepPhysics(step) {
+        const colors = getThemeColors();
+        const thrusting = ship.fuel > 0 && isCtrlActive('thrust');
+
+        if (ship.fuel > 0) {
+            if (thrusting) {
+                ship.vx += Math.cos(ship.angle) * THRUST * step;
+                ship.vy += Math.sin(ship.angle) * THRUST * step;
+                ship.fuel = Math.max(0, ship.fuel - 2 * step);
+
+                const backX = ship.x - Math.cos(ship.angle) * 12;
+                const backY = ship.y - Math.sin(ship.angle) * 12;
+                particles.push({
+                    x: backX + (Math.random() - 0.5) * 3,
+                    y: backY + (Math.random() - 0.5) * 3,
+                    vx: ship.vx - Math.cos(ship.angle) * (1.8 + Math.random()),
+                    vy: ship.vy - Math.sin(ship.angle) * (1.8 + Math.random()),
+                    life: 10,
+                    maxLife: 10,
+                    color: colors.warn
+                });
+
+                const now = performance.now();
+                if (now - lastThrustBeepAt > 110) {
+                    lastThrustBeepAt = now;
+                    playSound(95, 0.05, 0.04);
+                }
+            }
+            if (isCtrlActive('left')) {
+                ship.angle = normalizeAngle(ship.angle - ROTATION_SPEED * step);
+            }
+            if (isCtrlActive('right')) {
+                ship.angle = normalizeAngle(ship.angle + ROTATION_SPEED * step);
+            }
+            if (isCtrlActive('stabilize')) {
+                const diff = normalizeAngle(-Math.PI / 2 - ship.angle);
+                const maxTurn = ROTATION_SPEED * 0.85 * step;
+                if (Math.abs(diff) <= maxTurn) {
+                    ship.angle = -Math.PI / 2;
+                } else {
+                    ship.angle = normalizeAngle(ship.angle + Math.sign(diff) * maxTurn);
+                    ship.fuel = Math.max(0, ship.fuel - 0.25 * step);
+                }
+            }
+        }
+
+        ship.vy += GRAVITY * step;
+        ship.x += ship.vx * step;
+        ship.y += ship.vy * step;
+
+        if (ship.x < 0 || ship.x > LOGICAL_W) {
+            finishRound('LEFT LUNAR ORBIT', 'Signal lost outside sector bounds.', false);
+            return;
+        }
+        if (ship.y < -40) {
+            ship.y = -40;
+            ship.vy = Math.max(0, ship.vy);
+        }
+
+        const gCenter = getGroundAt(ship.x);
+        const gLeft = getGroundAt(ship.x - 8);
+        const gRight = getGroundAt(ship.x + 8);
+        const minGroundY = Math.min(gCenter.y, gLeft.y, gRight.y);
+
+        updateHUD(gCenter.y);
+
+        if (ship.y + ship.radius >= minGroundY) {
+            ship.y = minGroundY - ship.radius;
+
+            const onPad = gCenter.isPad && gLeft.isPad && gRight.isPad;
+            const angleOff = Math.abs(normalizeAngle(ship.angle + Math.PI / 2));
+            const isLevel = angleOff <= SAFE_ANGLE;
+            const isSlow = Math.abs(ship.vy) <= SAFE_V_SPEED && Math.abs(ship.vx) <= SAFE_H_SPEED;
+
+            if (onPad && isLevel && isSlow) {
+                const bonus = Math.round(ship.fuel) + mission * 250;
+                score += bonus;
+                hudScore.textContent = String(score);
+                finishRound('THE EAGLE HAS LANDED!', `Touchdown! +${bonus} pts (Fuel: ${Math.floor(ship.fuel)})`, true);
+            } else if (!onPad) {
+                finishRound('CRASHED ON ROCKS', 'Missed the landing pad.', false);
+            } else if (!isLevel) {
+                finishRound('BAD LANDING ANGLE', 'Land upright within ±12°.', false);
+            } else {
+                finishRound('HARD IMPACT', `Too fast (V:${ship.vy.toFixed(2)} H:${ship.vx.toFixed(2)}).`, false);
+            }
+        }
+    }
+
+    function draw() {
+        const colors = getThemeColors();
+        ctx.fillStyle = colors.bg;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        // Starfield
+        for (const s of stars) {
+            ctx.globalAlpha = s.alpha;
+            ctx.fillStyle = colors.muted;
+            ctx.fillRect(s.x, s.y, s.size, s.size);
+        }
+        ctx.globalAlpha = 1;
+
+        // Subtle terrain fill
+        if (terrain.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(terrain[0].x, terrain[0].y);
+            for (let i = 1; i < terrain.length; i++) {
+                ctx.lineTo(terrain[i].x, terrain[i].y);
+            }
+            ctx.lineTo(LOGICAL_W, LOGICAL_H);
+            ctx.lineTo(0, LOGICAL_H);
+            ctx.closePath();
+            ctx.globalAlpha = 0.14;
+            ctx.fillStyle = colors.fg;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+
+            // Terrain outline + glowing pad
+            for (let i = 0; i < terrain.length - 1; i++) {
+                const p1 = terrain[i];
+                const p2 = terrain[i + 1];
+                const isPad = p1.isPad && p2.isPad && !p1.padEnd;
+
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+                if (isPad) {
+                    ctx.strokeStyle = colors.good;
+                    ctx.lineWidth = 4;
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = colors.good;
+                } else {
+                    ctx.strokeStyle = colors.fg;
+                    ctx.lineWidth = 2;
+                    ctx.shadowBlur = 0;
+                }
+                ctx.stroke();
+
+                if (isPad) {
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = colors.good;
+                    ctx.font = 'bold 11px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('PAD', (p1.x + p2.x) / 2, p1.y + 15);
+                }
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        // Particles (exhaust & debris)
+        for (const p of particles) {
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+        }
+        ctx.globalAlpha = 1;
+
+        // Ship (hide body if crashed into debris)
+        if (gameState !== 'crashed' && ship) {
+            ctx.save();
+            ctx.translate(ship.x, ship.y);
+            ctx.rotate(ship.angle);
+
+            ctx.strokeStyle = colors.fg;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            // Main hull pointing right (+X in local coords)
+            ctx.moveTo(10, 0);
+            ctx.lineTo(-6, -7);
+            ctx.lineTo(-6, 7);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Landing struts
+            ctx.beginPath();
+            ctx.moveTo(-6, -5);
+            ctx.lineTo(-10, -9);
+            ctx.moveTo(-6, 5);
+            ctx.lineTo(-10, 9);
+            ctx.stroke();
+
+            // Main thruster flame
+            if (gameState === 'playing' && !paused && ship.fuel > 0 && isCtrlActive('thrust')) {
+                ctx.beginPath();
+                ctx.strokeStyle = colors.warn;
+                ctx.moveTo(-7, -3);
+                ctx.lineTo(-16 - Math.random() * 6, 0);
+                ctx.lineTo(-7, 3);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+    }
+
+    function loop(now) {
+        const dtMs = Math.min(50, Math.max(0, now - lastFrameTime));
+        lastFrameTime = now;
+        const step = dtMs / 16.6667;
+
+        if (!paused) {
+            if (gameState === 'playing') {
+                stepPhysics(step);
+            }
+            updateParticles(step);
+        }
+
+        draw();
+        rafId = requestAnimationFrame(loop);
+    }
+
+    function handlePrimaryEnter() {
+        if (gameState === 'landed') {
+            startMission(mission + 1, false);
+        } else if (gameState === 'crashed') {
+            startMission(1, true);
+        } else {
+            togglePause();
+        }
+    }
+
+    function togglePause() {
+        if (gameState !== 'playing') return;
+        paused = !paused;
+        btnPause.classList.toggle('active', paused);
+        btnPause.textContent = paused ? 'Resume' : 'Pause';
+
+        if (paused) {
+            clearAllHeldInputs();
+            elOverlayTitle.textContent = 'PAUSED';
+            elOverlayTitle.style.color = getThemeColors().warn;
+            elOverlaySub.textContent = 'Telemetry standby.';
+            elOverlayHint.textContent = 'Press ENTER or Pause to resume';
+            elOverlay.classList.add('visible');
+        } else {
+            elOverlay.classList.remove('visible');
+            lastFrameTime = performance.now();
+        }
+    }
+
+    function showHelpPopup() {
+        if (gameState === 'playing' && !paused) {
+            togglePause();
+        }
+        const html =
+            `<div style="padding:10px 14px; text-align:left; font-family:var(--font-face,monospace); line-height:1.45;">` +
+            `<div style="font-weight:bold; text-align:center; margin-bottom:6px;">LUNAR LANDER</div>` +
+            `<div><b>▲ / Up / W</b> : Main Thruster</div>` +
+            `<div><b>◀ ▶ / Left Right / A D</b> : Rotate</div>` +
+            `<div><b>▼ / Down / S</b> : Stabilize Upright</div>` +
+            `<div><b>ENTER / Space</b> : Start / Retry / Pause</div>` +
+            `<div style="margin-top:6px; font-size:12px;">Safe touchdown on PAD: upright (±12°), V.SPD ≤ ${SAFE_V_SPEED}, H.SPD ≤ ${SAFE_H_SPEED}.</div>` +
+            `<div style="margin-top:8px; text-align:center;"><a href="gfx:hpop">Close</a></div>` +
+            `</div>`;
+        if (typeof window.pop === 'function') {
+            window.pop(html, 'center');
+        }
+    }
+
+    // --- Cylon SDK Keyboard Routing (physical + OS virtual keyboard) ---
+    function pulseVirtualKey(ctrlName) {
+        vkeyCtrl[ctrlName] = true;
+        clearTimeout(vkeyTimers[ctrlName]);
+        vkeyTimers[ctrlName] = setTimeout(() => {
+            vkeyCtrl[ctrlName] = false;
+            vkeyTimers[ctrlName] = null;
+        }, 180);
+    }
+
+    window.keydown = function (key, e) {
+        const k = String(key || '').toLowerCase();
+        const isVirtual = !e;
+
+        let ctrlName = null;
+        if (k === 'arrowup' || k === 'up' || k === 'w') ctrlName = 'thrust';
+        else if (k === 'arrowleft' || k === 'left' || k === 'a') ctrlName = 'left';
+        else if (k === 'arrowright' || k === 'right' || k === 'd') ctrlName = 'right';
+        else if (k === 'arrowdown' || k === 'down' || k === 's') ctrlName = 'stabilize';
+
+        if (ctrlName) {
+            if (e) e.preventDefault();
+            if (isVirtual) pulseVirtualKey(ctrlName);
+            else physicalCtrl[ctrlName] = true;
+            return;
+        }
+
+        if (k === 'enter' || k === ' ' || k === 'space') {
+            if (e) e.preventDefault();
+            handlePrimaryEnter();
+            return;
+        }
+
+        if (k === 'p') {
+            if (e) e.preventDefault();
+            togglePause();
+            return;
+        }
+
+        if (k === 'r') {
+            if (e) e.preventDefault();
+            startMission(1, true);
+            return;
+        }
+
+        if (k === 'escape' || k === 'esc') {
+            if (e) e.preventDefault();
+            if (typeof window.hpop === 'function') window.hpop();
+        }
+    };
+
+    window.addEventListener('keyup', function (e) {
+        const k = String(e.key || '').toLowerCase();
+        if (k === 'arrowup' || k === 'w') physicalCtrl.thrust = false;
+        else if (k === 'arrowleft' || k === 'a') physicalCtrl.left = false;
+        else if (k === 'arrowright' || k === 'd') physicalCtrl.right = false;
+        else if (k === 'arrowdown' || k === 's') physicalCtrl.stabilize = false;
+    });
+
+    window.addEventListener('blur', clearAllHeldInputs);
+
+    // --- Thumbpad & Sidebar Controls ---
+    function bindThumbpad() {
+        document.querySelectorAll('.qpad-thumb-toggle').forEach(btn => {
+            btn.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                elStage.classList.toggle('thumb-left');
+                window.focus();
+            });
+        });
+
+        document.querySelectorAll('.qpad-btn[data-ctrl]').forEach(btn => {
+            const ctrl = btn.getAttribute('data-ctrl');
+            let activePointerId = null;
+
+            const release = (e) => {
+                if (activePointerId !== null && e && e.pointerId !== undefined && e.pointerId !== activePointerId) {
+                    return;
+                }
+                activePointerId = null;
+                btn.classList.remove('active');
+                if (ctrl !== 'enter') {
+                    padCtrl[ctrl] = false;
+                }
+            };
+
+            btn.addEventListener('pointerdown', e => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+                e.preventDefault();
+                e.stopPropagation();
+                window.focus();
+
+                activePointerId = e.pointerId;
+                try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+                btn.classList.add('active');
+
+                if (ctrl === 'enter') {
+                    handlePrimaryEnter();
+                } else {
+                    padCtrl[ctrl] = true;
+                }
+            });
+
+            btn.addEventListener('pointerup', release);
+            btn.addEventListener('pointercancel', release);
+            btn.addEventListener('lostpointercapture', release);
+        });
+
+        btnNew.addEventListener('click', e => {
+            e.stopPropagation();
+            window.focus();
+            startMission(1, true);
+        });
+
+        btnPause.addEventListener('click', e => {
+            e.stopPropagation();
+            window.focus();
+            togglePause();
+        });
+
+        btnSound.addEventListener('click', e => {
+            e.stopPropagation();
+            window.focus();
+            soundEnabled = !soundEnabled;
+            btnSound.classList.toggle('active', soundEnabled);
+            btnSound.textContent = soundEnabled ? 'Sound' : 'Muted';
+            if (soundEnabled) playSound(520, 0.06, 0.08);
+        });
+
+        btnHelp.addEventListener('click', e => {
+            e.stopPropagation();
+            window.focus();
+            showHelpPopup();
+        });
+
+        elWrapper.addEventListener('pointerdown', () => window.focus());
+    }
+
+    // --- Live Cylon Theme Updates & Popup Close ---
+    window.addEventListener('message', function (e) {
+        if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+        if (e.source !== window && e.source !== window.parent) return;
+
+        if (e.data && e.data.type === 'QANDY_UPDATE_COLORS') {
+            requestAnimationFrame(() => {
+                if (ship) updateHUD(getGroundAt(ship.x).y);
+                draw();
+            });
+        } else if (e.data && e.data.type === 'gfx' && String(e.data.cmd || '').toLowerCase() === 'hpop') {
+            if (typeof window.hpop === 'function') window.hpop();
+        }
+    });
+
+    function fitGameToScreen() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const isPortrait = vw < vh * 1.05;
+        elStage.classList.toggle('portrait', isPortrait);
+
+        const aspect = LOGICAL_W / LOGICAL_H;
+        let w, h;
+
+        if (isPortrait) {
+            const maxW = vw * 0.98;
+            const maxH = vh * 0.56;
+            w = maxW;
+            h = w / aspect;
+            if (h > maxH) {
+                h = maxH;
+                w = h * aspect;
+            }
+        } else {
+            const maxW = vw * 0.72;
+            const maxH = vh * 0.98;
+            h = maxH;
+            w = h * aspect;
+            if (w > maxW) {
+                w = maxW;
+                h = w / aspect;
+            }
+        }
+
+        elWrapper.style.width = Math.floor(w) + 'px';
+        elWrapper.style.height = Math.floor(h) + 'px';
+    }
+
+    window.addEventListener('resize', fitGameToScreen);
+
+    window.onload = function () {
+        fitGameToScreen();
+        bindThumbpad();
+        startMission(1, true);
+    };
+})();
+</script>
+</body>
+</html>

@@ -1623,4 +1623,339 @@ window.CylonSDK.renderListGrid = function(containerId, items) {
     });
 };
 
+// ========================================================================
+// 3. SHARED MESSAGE FORMATTER (BBCode) & COMPOSER WITH PREVIEW
+// ========================================================================
+
+window.CylonSDK.esc = function(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[c]));
+};
+
+window.CylonSDK.fmtDate = function(ts) {
+    if (!ts || ts.length < 12) return ts || '';
+    return ts.slice(4, 6) + '-' + ts.slice(6, 8) + '-' + ts.slice(0, 4) + ' ' + ts.slice(8, 10) + ':' + ts.slice(10, 12);
+};
+
+window.CylonSDK.syncMirror = function(el) {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    const st = mirrorStates.get(el);
+    if (st && (st.active || st.previewActive)) {
+        syncMirrorGeometry(el, st);
+    }
+};
+
+window.CylonSDK.bbcode = function(input, options = {}) {
+    if (!input) return '';
+    const esc = window.CylonSDK.esc;
+    const { linkProxy = '', inPopup = false, allowMsg = false } = options;
+
+    let html = String(input)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/\r?\n/g, '<br>');
+
+    html = html.replace(/\[\[/g, '&#91;').replace(/\]\]/g, '&#93;');
+
+    const preOpen   = inPopup ? '<pre style="margin:4px 0;white-space:pre-wrap;overflow-x:auto;">' : '<pre class="bb-pre">';
+    const h1Open    = inPopup ? '<div style="font-size:17px;font-weight:bold;margin:4px 0;">' : '<div class="bb-headline">';
+    const codeOpen  = inPopup
+        ? '<div style="border:1px solid currentColor;background:rgba(0,0,0,0.12);padding:6px 8px;margin:6px 0;border-radius:3px;"><pre style="margin:0;white-space:pre-wrap;overflow-x:auto;font-family:inherit;">'
+        : '<div class="bb-code"><pre>';
+    const quoteOpen = inPopup
+        ? '<blockquote style="margin:6px 0;padding:6px 10px;border-left:3px solid currentColor;background:rgba(0,0,0,0.08);">'
+        : '<blockquote class="bb-quote">';
+
+    html = html
+        .replace(/\[pre\]([\s\S]*?)\[\/pre\]/gi, `${preOpen}$1</pre>`)
+        .replace(/\[center\]([\s\S]*?)\[\/center\]/gi, '<center>$1</center>')
+        .replace(/\[right\]([\s\S]*?)\[\/right\]/gi, '<div align="right">$1</div>')
+        .replace(/\[strong\]([\s\S]*?)\[\/strong\]/gi, '<strong>$1</strong>')
+        .replace(/\[h1\]([\s\S]*?)\[\/h1\]/gi, `${h1Open}$1</div>`)
+        .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, '<b>$1</b>')
+        .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, '<i>$1</i>')
+        .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, '<u>$1</u>')
+        .replace(/\[code\]([\s\S]*?)\[\/code\]/gi, `${codeOpen}$1</pre></div>`);
+
+    html = html.replace(
+        /\[color=(#[0-9a-fA-F]{3,6}|[a-zA-Z]+)\]([\s\S]*?)\[\/color\]/gi,
+        '<font color="$1">$2</font>'
+    );
+
+    const decodeBasicEntities = (s) =>
+        s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+         .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
+    const extractSafeUrl = (u) => {
+        if (/<br>/i.test(String(u || ''))) return null;
+        const raw = decodeBasicEntities(String(u || '').trim());
+        if (!/^https?:\/\/[^\s"'<>]+$/i.test(raw)) return null;
+        return raw;
+    };
+
+    const makeLink = (rawEscapedUrl, labelHtml) => {
+        const rawUrl = extractSafeUrl(rawEscapedUrl);
+        if (!rawUrl) return labelHtml;
+        const finalUrl = linkProxy ? (linkProxy + encodeURIComponent(rawUrl)) : rawUrl;
+        if (inPopup) {
+            return `<a href="gfx:url:${encodeURIComponent(finalUrl)}" style="color:inherit;text-decoration:underline;">${labelHtml}</a>`;
+        }
+        return `<a href="${esc(finalUrl)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`;
+    };
+
+    html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, (_, url) => makeLink(url, url));
+    html = html.replace(/\[url=([^\]]+)\]([\s\S]*?)\[\/url\]/gi, (_, url, text) => makeLink(url, text));
+
+    html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, (_, url) => {
+        const rawUrl = extractSafeUrl(url);
+        if (!rawUrl) return '';
+        const imgStyle = inPopup ? 'max-width:100%;max-height:400px;height:auto;vertical-align:middle;' : '';
+        return `<img class="bb-img" src="${esc(rawUrl)}"${imgStyle ? ` style="${imgStyle}"` : ''} alt="" />`;
+    });
+
+    html = html.replace(/\[youtube\]([a-zA-Z0-9_-]{6,20})\[\/youtube\]/gi, (_, id) => {
+        const watchUrl = `https://www.youtube.com/watch?v=${id}`;
+        if (inPopup) {
+            return `<a href="gfx:url:${encodeURIComponent(watchUrl)}" style="color:inherit;text-decoration:underline;">[Watch on YouTube]</a>`;
+        }
+        return `<iframe class="bb-youtube" src="https://www.youtube.com/embed/${id}" allowfullscreen></iframe>`;
+    });
+
+    for (let i = 0; i < 99; i++) {
+        const next = html.replace(
+            /\[quote\]((?:(?!\[quote\]|\[\/quote\])[\s\S])*)\[\/quote\]/gi,
+            `${quoteOpen}$1</blockquote>`
+        );
+        if (next === html) break;
+        html = next;
+    }
+
+    if (allowMsg) {
+        html = html.replace(
+            /\[msg=([a-z0-9][a-z0-9_-]*-\d+-\d+)\]((?:(?!\[\/?msg\b)[\s\S])*?)\[\/msg\]/gi,
+            (_, rawRef, labelHtml) => {
+                const ref = String(rawRef).toLowerCase();
+                const label = labelHtml && labelHtml.trim() ? labelHtml : ('#' + ref);
+                if (inPopup) {
+                    return `<a href="gfx:msg:${encodeURIComponent(ref)}" style="color:inherit;text-decoration:underline;">${label}</a>`;
+                }
+                return `<a href="#" class="panel-link" data-open-msg="${esc(ref)}">${label}</a>`;
+            }
+        );
+    }
+
+    return html;
+};
+
+window.CylonSDK.injectComposerStyles = function() {
+    if (document.getElementById('qandy-sdk-comp-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'qandy-sdk-comp-styles';
+    style.textContent = `
+        .cylon-comp-preview {
+            display: none;
+            background: color-mix(in srgb, var(--menu-bg, #eebf60) 88%, #ffffff 12%);
+            color: var(--menu-fg, #000080);
+            border: 1px dashed var(--case-fg, #6b441a);
+            border-radius: 4px;
+            padding: 8px 10px;
+            margin-bottom: 4px;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .cylon-comp-preview.open { display: flex; }
+        .cylon-comp-preview-head {
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            opacity: 0.78;
+            border-bottom: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 45%, transparent);
+            padding-bottom: 3px;
+        }
+        .cylon-comp-preview-title {
+            font-weight: bold;
+            font-size: 15px;
+        }
+        .cylon-comp-preview-body {
+            white-space: normal;
+            word-break: break-word;
+            line-height: 1.45;
+        }
+        .bb-headline { font-size: 17px; font-weight: bold; margin: 4px 0; }
+        .bb-pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; overflow-x: auto; }
+        .bb-code {
+            background: var(--input-bg, #2b1a08);
+            color: var(--input-fg, #fff8dc);
+            border: 1px solid var(--case-fg, #6b441a);
+            border-radius: 4px;
+            padding: 6px 8px;
+            margin: 6px 0;
+            overflow-x: auto;
+        }
+        .bb-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
+        .bb-quote {
+            background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #000000 22%);
+            border-left: 3px solid var(--sel-bg, #004400);
+            padding: 6px 10px;
+            margin: 6px 0;
+            border-radius: 3px;
+        }
+        .bb-img { max-width: 100%; max-height: 460px; height: auto; border-radius: 3px; vertical-align: middle; }
+        .bb-youtube { width: 100%; max-width: 480px; aspect-ratio: 16 / 9; border: 0; border-radius: 4px; margin: 6px 0; display: block; }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+};
+
+window.CylonSDK.createComposer = function(mountEl, opts = {}) {
+    window.CylonSDK.injectComposerStyles();
+    const esc = window.CylonSDK.esc;
+
+    mountEl.innerHTML = `
+        <div class="cylon-comp-preview" aria-live="polite"></div>
+        <input type="text" class="cylon-comp-to" data-label="To" placeholder="To (username)" maxlength="15" style="display:none;">
+        <input type="text" class="cylon-comp-subject" data-label="Title" placeholder="Topic Title" maxlength="60" style="display:none;">
+        <textarea class="cylon-comp-body" data-label="Message" placeholder="Write your message..." maxlength="8000"></textarea>
+        <div class="comp-actions">
+            <button type="button" class="primary cylon-comp-submit">Post</button>
+            <button type="button" class="cylon-comp-preview-btn">Preview</button>
+            <button type="button" class="cylon-comp-cancel-btn">Cancel</button>
+        </div>
+    `;
+
+    const previewEl  = mountEl.querySelector('.cylon-comp-preview');
+    const toEl       = mountEl.querySelector('.cylon-comp-to');
+    const subjEl     = mountEl.querySelector('.cylon-comp-subject');
+    const bodyEl     = mountEl.querySelector('.cylon-comp-body');
+    const submitBtn  = mountEl.querySelector('.cylon-comp-submit');
+    const previewBtn = mountEl.querySelector('.cylon-comp-preview-btn');
+    const cancelBtn  = mountEl.querySelector('.cylon-comp-cancel-btn');
+
+    let state = {
+        open: false,
+        mode: null,
+        meta: null,
+        submitting: false,
+        showTo: false,
+        showSubject: false
+    };
+
+    function getValues() {
+        return {
+            to:      toEl.value,
+            subject: subjEl.value,
+            body:    bodyEl.value,
+            mode:    state.mode,
+            meta:    state.meta
+        };
+    }
+
+    function renderPreview() {
+        const vals = getValues();
+        let metaLine = '';
+        if (state.showTo && vals.to.trim()) {
+            metaLine += `<div><strong>To:</strong> ${esc(vals.to.trim())}</div>`;
+        }
+        const titleHtml = (state.showSubject && vals.subject.trim())
+            ? `<div class="cylon-comp-preview-title">${esc(vals.subject.trim())}</div>`
+            : '';
+        const bodyHtml = vals.body.trim()
+            ? window.CylonSDK.bbcode(vals.body)
+            : '<div style="opacity:0.65;font-style:italic;">(Nothing to preview)</div>';
+
+        previewEl.innerHTML = `
+            <div class="cylon-comp-preview-head">Preview</div>
+            ${metaLine}
+            ${titleHtml}
+            <div class="cylon-comp-preview-body">${bodyHtml}</div>
+        `;
+        previewEl.classList.add('open');
+        requestAnimationFrame(() => window.CylonSDK.syncMirror(bodyEl));
+    }
+
+    function open(cfg = {}) {
+        state.open = true;
+        state.mode = cfg.mode || 'post';
+        state.meta = cfg.meta || null;
+        state.showTo = !!cfg.showTo;
+        state.showSubject = cfg.showSubject !== false;
+
+        previewEl.innerHTML = '';
+        previewEl.classList.remove('open');
+
+        toEl.style.display = state.showTo ? 'block' : 'none';
+        toEl.readOnly = !!cfg.toReadOnly;
+        toEl.value = cfg.to || '';
+
+        subjEl.style.display = state.showSubject ? 'block' : 'none';
+        subjEl.placeholder = cfg.subjectPlaceholder || 'Topic Title';
+        subjEl.value = cfg.subject || '';
+
+        bodyEl.maxLength = cfg.bodyMaxLength || 8000;
+        bodyEl.placeholder = cfg.bodyPlaceholder || 'Write your message...';
+        bodyEl.value = cfg.body || '';
+
+        submitBtn.textContent = cfg.submitLabel || 'Post';
+        mountEl.classList.add('open');
+
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+
+        const focusTarget = (state.showTo && !toEl.readOnly && !toEl.value)
+            ? toEl
+            : (state.showSubject && !subjEl.value ? subjEl : bodyEl);
+
+        if (typeof window.CylonSDK.focusInput === 'function') {
+            window.CylonSDK.focusInput(focusTarget);
+        } else {
+            focusTarget.focus();
+        }
+    }
+
+    function close() {
+        state.open = false;
+        state.mode = null;
+        state.meta = null;
+        previewEl.innerHTML = '';
+        previewEl.classList.remove('open');
+        mountEl.classList.remove('open');
+        if (typeof opts.onClose === 'function') opts.onClose();
+    }
+
+    previewBtn.onclick = () => {
+        renderPreview();
+    };
+
+    cancelBtn.onclick = () => {
+        close();
+    };
+
+    submitBtn.onclick = async () => {
+        if (state.submitting) return;
+        state.submitting = true;
+        submitBtn.disabled = true;
+        try {
+            if (typeof opts.onSubmit === 'function') {
+                await opts.onSubmit(getValues());
+            }
+        } finally {
+            state.submitting = false;
+            submitBtn.disabled = false;
+        }
+    };
+
+    return {
+        open,
+        close,
+        isOpen: () => state.open,
+        getMode: () => state.mode,
+        getValues,
+        renderPreview
+    };
+};
+
 })();

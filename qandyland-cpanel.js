@@ -796,6 +796,14 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'logout': {
+        if (deps.messages && typeof deps.messages.emptyTrash === 'function') {
+          try {
+            const cookieUser = await deps.resolveAuthCookie(req, null);
+            if (cookieUser && !cookieUser.banned && cookieUser.userKey) {
+              await deps.messages.emptyTrash(cookieUser.userKey);
+            }
+          } catch (e) {}
+        }
         const accounts = await deps.revokeAuthCookie(req, res, null);
         const players = deps.getPlayers();
         if (session && players.has(session)) {
