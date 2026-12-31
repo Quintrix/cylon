@@ -124,7 +124,8 @@ var HELP_MAIN = [
   '  umount <name>                  Unmount a drive (also: unmount, eject)',
   '  <name>:                        Switch the current drive (e.g. cylon-capflag:)',
   '  pwd                            Show the current drive and directory',
-  '  format <drive> [-y]            Erase a mounted drive and start clean\n',
+  '  format <drive> [-y]            Erase a mounted drive and start clean',
+  '  fdisk [-l|-n|-d|-r]            Manage HDD .json partitions\n',
   'Files (paths may start with a drive, e.g. cylon-capflag:/w/Aa)',
   '  dir [path|pattern]             Detailed directory listing (e.g. dir *.txt)',
   '  ls [path|pattern]              List names in a directory',
@@ -163,6 +164,7 @@ var HELP_MOUNT = [
   '                                        ram      RAM drive loaded from <file|url>  (-s <size>)',
   '                                        rom      read-only image from <file|url>',
   '                                        upstash  Upstash Redis virtual drive (<file> = namespace)',
+  '                                        hdd      persistent local HDD partition (created via fdisk)',
   '  mount ram: [name]                   Blank RAM drive (default name: "ram")\n',
   '  The drive is named after <file> (without .gfx/.json) unless you give a [name].',
   '  Examples:',
@@ -170,7 +172,17 @@ var HELP_MOUNT = [
   '    mount qandy upstash',
   '    mount queville upstash qsave',
   '    mount forums upstash -r',
+  '    mount hdd-forums hdd qandy:',
   '    mount https://example.com/live.json rom live\n'
+].join('\n');
+
+var HELP_FDISK = [
+  'Fdisk Command Help:\n',
+  '  fdisk                          Show usage and list HDD .json partitions',
+  '  fdisk -l | --list              List HDD .json partitions',
+  '  fdisk -n <file> [size]         Create a new HDD .json partition',
+  '  fdisk -d <file> [-y]           Delete an HDD .json partition',
+  '  fdisk -r <file> <size>         Resize an HDD .json partition\n'
 ].join('\n');
 
 var HELP_KRYSTALS = [
@@ -254,6 +266,132 @@ function createExecutor(opts) {
       ]);
     });
     return table(out) + '\n(* = current drive)';
+  }
+
+  async function formatFdiskTable() {
+    var res = await dos.fdiskList();
+    if (res && (res.ok === false || res.success === false)) {
+      throw new Error(res.error || 'fdisk list failed');
+    }
+    var list = Array.isArray(res) ? res : (res && (res.partitions || res.files || res.list || res.items)) || [];
+    if (!list.length) return '(no HDD partitions found)';
+
+    var rows = [['File', 'Quota', 'Used', 'Files', 'Mounted', 'Path']];
+    list.forEach(function (p) {
+      var fileLabel = p.file || p.filename || (p.slug ? p.slug + '.json' : p.name) || '-';
+      var quotaLabel = typeof p.quota === 'number' ? (p.quota ? dos.formatSize(p.quota) : '-') : (p.quota || '-');
+      var usedLabel = typeof p.used === 'number' ? dos.formatSize(p.used) : (p.used != null ? String(p.used) : '-');
+      var filesLabel = p.files != null ? String(p.files) : (p.count != null ? String(p.count) : (p.fileCount != null ? String(p.fileCount) : '-'));
+      var mountedLabel;
+      if (typeof p.mounted === 'boolean') {
+        mountedLabel = p.mounted ? (p.drive ? p.drive + ':' : 'yes') : 'no';
+      } else if (p.mounted != null && p.mounted !== '') {
+        mountedLabel = String(p.mounted);
+      } else {
+        mountedLabel = '-';
+      }
+      var pathLabel = p.path || p.fullPath || '-';
+      rows.push([fileLabel, quotaLabel, usedLabel, filesLabel, mountedLabel, pathLabel]);
+    });
+    return table(rows);
+  }
+
+  async function handleFdisk(tokens) {
+    if (!tokens.length) {
+      var bareTable = await formatFdiskTable();
+      return {
+        handled: true,
+        ok: true,
+        output: usage('fdisk [-l | -n <file> [size] | -d <file> [-y] | -r <file> <size>]') + '\n\n' + bareTable
+      };
+    }
+
+    var action = null;
+    var confirmed = false;
+    var pos = [];
+
+    for (var i = 0; i < tokens.length; i++) {
+      var t = tokens[i];
+      var low = t.toLowerCase();
+      if (low === '-y' || low === '--yes' || low === '-f' || low === '--force') {
+        confirmed = true;
+      } else if (low === '-l' || low === '--list') {
+        if (action && action !== 'list') throw new Error('conflicting fdisk options');
+        action = 'list';
+      } else if (low === '-n' || low === '--new') {
+        if (action && action !== 'new') throw new Error('conflicting fdisk options');
+        action = 'new';
+      } else if (low === '-d' || low === '--delete') {
+        if (action && action !== 'delete') throw new Error('conflicting fdisk options');
+        action = 'delete';
+      } else if (low === '-r' || low === '--resize') {
+        if (action && action !== 'resize') throw new Error('conflicting fdisk options');
+        action = 'resize';
+      } else if (low === '-h' || low === '--help') {
+        return { handled: true, ok: true, output: HELP_FDISK };
+      } else if (t.charAt(0) === '-') {
+        throw new Error('unknown fdisk option: ' + t);
+      } else {
+        pos.push(t);
+      }
+    }
+
+    if (!action || action === 'list') {
+      return { handled: true, ok: true, output: await formatFdiskTable() };
+    }
+
+    if (action === 'new') {
+      if (!pos[0]) return { handled: true, ok: true, output: usage('fdisk -n <filename> [size]') };
+      var nRes = await dos.fdiskNew(pos[0], pos[1]);
+      if (nRes && (nRes.ok === false || nRes.success === false)) {
+        throw new Error(nRes.error || 'fdisk -n failed');
+      }
+      var nSlug = (nRes && nRes.slug) || (nRes && nRes.file ? nRes.file.replace(/\.json$/i, '') : pos[0].replace(/\.json$/i, ''));
+      var nQuota = nRes && nRes.quota != null
+        ? (typeof nRes.quota === 'number' ? dos.formatSize(nRes.quota) : nRes.quota)
+        : (pos[1] || '-');
+      var nDir = (nRes && (nRes.dataDir || nRes.dir || nRes.path)) || '';
+      return {
+        handled: true,
+        ok: true,
+        output: 'Created HDD partition ' + nSlug + '.json (' + nQuota + ')' + (nDir ? ' at ' + nDir : '')
+      };
+    }
+
+    if (action === 'delete') {
+      if (!pos[0]) return { handled: true, ok: true, output: usage('fdisk -d <filename> [-y]') };
+      var dRes = await dos.fdiskDelete(pos[0], confirmed);
+      if (dRes && (dRes.ok === false || dRes.success === false) && !dRes.needsConfirm) {
+        throw new Error(dRes.error || 'fdisk -d failed');
+      }
+      var dFile = (dRes && (dRes.file || (dRes.slug ? dRes.slug + '.json' : null))) || pos[0];
+      if (!confirmed) {
+        var confirmOut = (dRes && (dRes.message || dRes.result)) ||
+          ('This will permanently delete HDD partition "' + dFile + '". This cannot be undone.\nRe-run to confirm: fdisk -d ' + pos[0] + ' -y');
+        return { handled: true, ok: true, output: confirmOut };
+      }
+      var delOut = (dRes && (dRes.message || dRes.result)) || ('Deleted HDD partition ' + dFile + '.');
+      return { handled: true, ok: true, output: delOut };
+    }
+
+    if (action === 'resize') {
+      if (!pos[0] || !pos[1]) return { handled: true, ok: true, output: usage('fdisk -r <filename> <size>') };
+      var rRes = await dos.fdiskResize(pos[0], pos[1]);
+      if (rRes && (rRes.ok === false || rRes.success === false)) {
+        throw new Error(rRes.error || 'fdisk -r failed');
+      }
+      var rSlug = (rRes && rRes.slug) || (rRes && rRes.file ? rRes.file.replace(/\.json$/i, '') : pos[0].replace(/\.json$/i, ''));
+      var rQuota = rRes && rRes.quota != null
+        ? (typeof rRes.quota === 'number' ? dos.formatSize(rRes.quota) : rRes.quota)
+        : pos[1];
+      return {
+        handled: true,
+        ok: true,
+        output: 'Resized ' + rSlug + '.json to ' + rQuota
+      };
+    }
+
+    return { handled: true, ok: true, output: HELP_FDISK };
   }
 
   async function handleUpstashGfx(subArgs, flags) {
@@ -355,6 +493,10 @@ function createExecutor(opts) {
         return { handled: true, ok: true, output: dos.pwd() };
       }
 
+      if (cmd === 'fdisk') {
+        return await handleFdisk(tokens);
+      }
+
       var parsed = splitFlags(tokens);
       var flags = parsed.flags;
       var args = parsed.rest;
@@ -363,6 +505,7 @@ function createExecutor(opts) {
         case 'help':
         case 'doshelp':
           if (args[0] === 'mount') return { handled: true, ok: true, output: HELP_MOUNT };
+          if (args[0] === 'fdisk') return { handled: true, ok: true, output: HELP_FDISK };
           if (args[0] === 'krystals' || args[0] === 'krystal') return { handled: true, ok: true, output: HELP_KRYSTALS };
           if (args[0] === 'upstash' || args[0] === 'gfx') return { handled: true, ok: true, output: HELP_UPSTASH };
           return { handled: true, ok: true, output: HELP_MAIN };
@@ -378,17 +521,17 @@ function createExecutor(opts) {
           var where = args[1] ? String(args[1]).toLowerCase() : null;
           var driveName;
 
-          if (where && /^(ram|rom|upstash|idb|ls|host)$/i.test(where)) {
+          if (where && /^(ram|rom|upstash|hdd|idb|ls|host)$/i.test(where)) {
             options.type = where;
             driveName = args[2];
-          } else if (/^(ram|rom|upstash|idb|ls|host):/i.test(source)) {
+          } else if (/^(ram|rom|upstash|hdd|idb|ls|host):/i.test(source)) {
             driveName = args[1];
           } else if (!args[1] && (source.toLowerCase().endsWith('.gfx') || source.toLowerCase().endsWith('.json') || /^https?:\/\//i.test(source))) {
             options.type = 'ram';
           } else if (args[1]) {
-            throw new Error('unknown mount location: ' + args[1] + ' (use ram, rom, or upstash)');
+            throw new Error('unknown mount location: ' + args[1] + ' (use ram, rom, upstash, or hdd)');
           } else {
-            return { handled: true, ok: true, output: usage('mount <file> <ram|rom|upstash> [name] [-r] [-s size]') };
+            return { handled: true, ok: true, output: usage('mount <file> <ram|rom|upstash|hdd> [name] [-r] [-s size]') };
           }
 
           var mountedName = await dos.mount(source, driveName, options);
@@ -936,7 +1079,10 @@ function createExecutor(opts) {
           if (!addSave.success) throw new Error(addSave.error);
 
           var warnNote = '';
-          if (!(await dos.fileExists(dtDrive, '/', 'u/' + addUser)).exists) {
+          var authCheckDrive = dos.resolveDriveName('qandy') || dtDrive;
+          var hasUser = (await dos.fileExists(authCheckDrive, '/', 'u/user-' + addUser)).exists ||
+                        (await dos.fileExists(authCheckDrive, '/', 'u/' + addUser)).exists;
+          if (!hasUser) {
             warnNote = ' (note: user account not yet registered in u/)';
           }
           return {

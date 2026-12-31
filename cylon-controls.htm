@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/i/Zd.png">
+<title>Controls</title>
+<script src="cylon-sdk.js"></script>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color, #006000);
+    color: var(--fg-color, #fff8dc);
+    font-family: var(--font-face, Courier, monospace);
+    font-size: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .topbar {
+    background-color: var(--case-bg, #2b1a08);
+    color: var(--case-fg, #eebf60);
+    border-bottom: 2px solid var(--case-fg, #6b441a);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .topbar-title {
+    font-weight: bold;
+    font-size: 15px;
+    color: var(--fg-color, #fff8dc);
+    margin-right: auto;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border-bottom: 2px solid var(--case-fg, #6b441a);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .tab-btn {
+    padding: 5px 12px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 75%, #ffffff 25%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tab-btn.active {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+  .tab-tag {
+    font-size: 10px;
+    padding: 1px 4px;
+    border-radius: 3px;
+    border: 1px solid currentColor;
+    opacity: 0.85;
+  }
+
+  #scroll-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 820px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .card {
+    background-color: var(--menu-bg, #eebf60);
+    color: var(--menu-fg, #000080);
+    border: 2px solid var(--case-fg, #6b441a);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-bottom: 1px dashed var(--case-fg, #6b441a);
+    padding-bottom: 4px;
+  }
+  .card-head h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 8px;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .field label {
+    font-size: 12px;
+    font-weight: bold;
+  }
+  .hint {
+    font-size: 11px;
+    opacity: 0.85;
+    line-height: 1.35;
+  }
+
+  input[type="text"], input[type="password"], input[type="number"], select, textarea {
+    width: 100%;
+    font-family: inherit;
+    font-size: 13px;
+    padding: 5px 7px;
+    border-radius: 4px;
+    background: var(--input-bg, #2b1a08);
+    color: var(--input-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+  }
+  input[readonly] {
+    opacity: 0.8;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--menu-bg, #eebf60) 75%, #ffffff 25%);
+    color: var(--menu-fg, #000080);
+    border: 1px solid var(--case-fg, #6b441a);
+    touch-action: manipulation;
+  }
+  button.primary {
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+  button.danger {
+    background: #990000;
+    color: #ffffff;
+    border-color: #ff6666;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+  }
+  .badge.warn {
+    background: #8a5200;
+    color: #ffffff;
+  }
+
+  #status-bar {
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    background: var(--sel-bg, #004400);
+    color: var(--sel-fg, #fff8dc);
+    border: 1px solid var(--case-fg, #6b441a);
+    display: none;
+  }
+  #status-bar.error {
+    background: #990000;
+    color: #ffffff;
+  }
+
+  table.alpha-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.alpha-tbl th, table.alpha-tbl td {
+    text-align: left;
+    padding: 4px 6px;
+    border-bottom: 1px dashed color-mix(in srgb, var(--case-fg, #6b441a) 50%, transparent);
+    vertical-align: middle;
+  }
+
+  .bottom-spacer { height: 42vh; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-title">Cylon Controls</div>
+  <span id="auth-label" class="badge">Not logged in</span>
+  <button type="button" id="auth-btn">Login</button>
+</div>
+
+<div class="tabs" id="drive-tabs"></div>
+
+<div id="scroll-body">
+  <div id="status-bar"></div>
+  <div id="tab-content"></div>
+  <div class="bottom-spacer"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  const STATE = {
+    hostBase: '',
+    user: null,
+    isAdmin: false,
+    serverReachable: false,
+    serverInstalled: false,
+    hddInstall: null,
+    serverInfo: null,
+    localMounts: [],
+    localPartitions: [],
+    serverDrives: [],
+    availableDrives: [],
+    activeTab: 'local:cylon',
+    serverAlphaCache: Object.create(null)
+  };
+
+  function getDos() {
+    try { return (window.parent && window.parent.CylonDOS) ? window.parent.CylonDOS : window.CylonDOS; }
+    catch (e) { return null; }
+  }
+
+  function resolveHostBase() {
+    try {
+      if (window.parent && typeof window.parent.getHostBasePath === 'function') {
+        return window.parent.getHostBasePath().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.protocol.startsWith('file')) {
+      const p = window.location.pathname;
+      return window.location.origin + p.substring(0, p.lastIndexOf('/'));
+    }
+    return 'https://qandy.onrender.com';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    }[c]));
+  }
+
+  function setStatus(msg, isError) {
+    const el = document.getElementById('status-bar');
+    if (!msg) {
+      el.style.display = 'none';
+      el.textContent = '';
+      el.classList.remove('error');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle('error', !!isError);
+    el.style.display = 'block';
+  }
+
+  function notifyPopup(title, msg, isError) {
+    setStatus(msg, isError);
+    if (!msg) return;
+    if (typeof window.popInput === 'function') {
+      window.popInput({
+        id: 'controls-notify',
+        title: title || (isError ? 'Error' : 'Saved'),
+        subtitle: isError ? '' : msg,
+        message: isError ? msg : '',
+        align: 'center',
+        width: '300px',
+        force: false,
+        actions: [{ label: 'OK', action: 'ok', primary: true }]
+      }, () => {
+        if (typeof window.hpopInput === 'function') window.hpopInput();
+      });
+    }
+  }
+
+  async function applyExtendedTheme() {
+    if (window.CylonSDK && window.parent && window.parent.CylonColors) {
+      window.CylonSDK.applyColors(window.parent.CylonColors);
+    }
+    const dos = getDos();
+    if (!dos) return;
+    try {
+      const savedOrigin = await dos.load('cylon:/a/cylonHostOrigin');
+      if (savedOrigin && savedOrigin.trim()) {
+        STATE.hostBase = savedOrigin.trim().replace(/\/+$/, '');
+      }
+    } catch (e) {}
+  }
+
+  async function cpanelCall(payload) {
+    const url = (STATE.hostBase || resolveHostBase()) + '/qandyland.js';
+    const body = new URLSearchParams();
+    body.append('c', 'CPANEL:' + JSON.stringify(payload));
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  async function safeLoad(dos, path, fallback) {
+    try {
+      if (await dos.exists(path)) {
+        const v = await dos.load(path);
+        return v == null ? fallback : String(v).trim();
+      }
+    } catch (e) {}
+    return fallback;
+  }
+
+  function detectDesktopMode(rawValue) {
+    const raw = String(rawValue == null ? '' : rawValue).trim();
+    if (!raw) return 'local';
+    const schemeMatch = raw.match(/^(https?:\/\/)/i);
+    const schemeLen = schemeMatch ? schemeMatch[1].length : 0;
+    const sepIdx = raw.lastIndexOf('//');
+    return (sepIdx !== -1 && sepIdx >= schemeLen) ? 'remote' : 'local';
+  }
+
+  function extractDesktopFilename(rawValue) {
+    const raw = String(rawValue == null ? '' : rawValue).trim();
+    if (!raw) return 'cylon-desktop.gfx';
+    const schemeMatch = raw.match(/^(https?:\/\/)/i);
+    const schemeLen = schemeMatch ? schemeMatch[1].length : 0;
+    const sepIdx = raw.lastIndexOf('//');
+    const candidate = (sepIdx !== -1 && sepIdx >= schemeLen) ? raw.slice(sepIdx + 2).trim() : raw;
+    return /^[A-Za-z0-9_.-]+\.gfx$/i.test(candidate) ? candidate : 'cylon-desktop.gfx';
+  }
+
+  function openLoginPopup() {
+    if (typeof window.popInput !== 'function') {
+      if (window.parent && typeof window.parent.PageOpen === 'function') {
+        window.parent.PageOpen('qandy-login.htm', 'qandy.net Account');
+      }
+      return;
+    }
+    window.popInput({
+      id: 'controls-login',
+      title: 'qandy.net Login',
+      width: '290px',
+      force: true,
+      fields: [
+        { name: 'username', label: 'Username', type: 'text', maxLength: 15, autoFocus: true },
+        { name: 'password', label: 'Password', type: 'password', submitAction: 'login' }
+      ],
+      actions: [
+        { label: 'Login', action: 'login', primary: true },
+        { label: 'Register', action: 'register', kind: 'link' },
+        { label: 'Cancel', action: 'cancel', kind: 'link' }
+      ]
+    }, async (action, vals) => {
+      if (action === 'cancel') { window.hpopInput(); return; }
+      if (action === 'register') {
+        window.hpopInput();
+        if (window.parent && typeof window.parent.PageOpen === 'function') {
+          window.parent.PageOpen('qandy-login.htm', 'qandy.net Account');
+        }
+        return;
+      }
+      if (action === 'login') {
+        const u = (vals.username || '').trim();
+        const p = vals.password || '';
+        if (!u || !p) { window.updatePopInput({ message: 'Enter username and password.' }); return; }
+        window.updatePopInput({ message: 'Logging in...' });
+        const res = await window.CylonSDK.auth.login(u, p);
+        if (!res || !res.ok) {
+          window.updatePopInput({ message: (res && res.error) || 'Login failed.' });
+          return;
+        }
+        window.hpopInput();
+        await refreshAll();
+      }
+    });
+  }
+
+  function renderAuthBar() {
+    const lbl = document.getElementById('auth-label');
+    const btn = document.getElementById('auth-btn');
+    if (STATE.user) {
+      lbl.textContent = `${STATE.user.username}${STATE.isAdmin ? ' (Admin)' : ''}`;
+      btn.textContent = 'Logout';
+      btn.onclick = async () => {
+        await window.CylonSDK.auth.logout();
+        await refreshAll();
+      };
+    } else {
+      lbl.textContent = 'Not logged in';
+      btn.textContent = 'Login';
+      btn.onclick = openLoginPopup;
+    }
+  }
+
+  function buildTabsModel() {
+    const tabs = [];
+    const seen = new Set();
+
+    // 1. Always start with cylon:
+    const cylonMount = STATE.localMounts.find(m => m.name === 'cylon') || STATE.localMounts[0] || { name: 'cylon', type: 'ram' };
+    tabs.push({ id: 'local:' + cylonMount.name, label: cylonMount.name + ':', kind: 'cylon', drive: cylonMount.name, tag: '' });
+    seen.add('local:' + cylonMount.name);
+
+    // 2. Always include desktop: (mounted locally or on server)
+    const hasLocalDesktop = STATE.localMounts.some(m => m.name === 'desktop');
+    const hasSrvDesktop = STATE.isAdmin && STATE.serverInstalled && STATE.serverDrives.some(d => d.name === 'desktop');
+    if (hasLocalDesktop || hasSrvDesktop) {
+      tabs.push({ id: 'local:desktop', label: 'desktop:', kind: 'desktop', drive: 'desktop', tag: '' });
+      seen.add('local:desktop');
+    } else {
+      // Keep desktop tab accessible for Enable Virtual Keyboard (cylon:/a/keysVirtual)
+      tabs.push({ id: 'local:desktop', label: 'desktop:', kind: 'desktop', drive: 'desktop', tag: '' });
+      seen.add('local:desktop');
+    }
+
+    // 3. Any additional local mounted drives
+    for (const m of STATE.localMounts) {
+      const id = 'local:' + m.name;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      tabs.push({ id, label: m.name + ':', kind: 'local-drive', drive: m.name, tag: m.type.toUpperCase() });
+    }
+
+    // 4. Server mounted drives (when Admin on installed server)
+    if (STATE.isAdmin && STATE.serverInstalled) {
+      for (const sd of STATE.serverDrives) {
+        if (sd.name === 'desktop') continue; // shown inside desktop: tab
+        const id = 'srv:' + sd.name;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        tabs.push({ id, label: sd.name + ':', kind: 'server-drive', drive: sd.name, tag: 'SRV' });
+      }
+    }
+
+    return tabs;
+  }
+
+  function renderTabs(tabs) {
+    const bar = document.getElementById('drive-tabs');
+    bar.innerHTML = '';
+    if (!tabs.some(t => t.id === STATE.activeTab)) {
+      STATE.activeTab = tabs[0].id;
+    }
+
+    for (const t of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab-btn' + (t.id === STATE.activeTab ? ' active' : '');
+      btn.textContent = t.label;
+      if (t.tag) {
+        const span = document.createElement('span');
+        span.className = 'tab-tag';
+        span.textContent = t.tag;
+        btn.appendChild(span);
+      }
+      btn.onclick = () => {
+        STATE.activeTab = t.id;
+        setStatus('');
+        renderActiveTab();
+      };
+      bar.appendChild(btn);
+    }
+  }
+
+  async function refreshState() {
+    const dos = getDos();
+    if (dos) {
+      try {
+        const [mnts, parts] = await Promise.all([dos.mounts(), dos.partitions()]);
+        STATE.localMounts = mnts || [];
+        STATE.localPartitions = parts || [];
+      } catch (e) {
+        STATE.localMounts = [];
+        STATE.localPartitions = [];
+      }
+    }
+
+    try {
+      const res = await cpanelCall({ action: 'controls_status' });
+      STATE.serverReachable = true;
+      STATE.serverInstalled = !!res.serverInstalled;
+      STATE.hddInstall      = res.hddInstall || null;
+      STATE.serverInfo      = res.server || null;
+      STATE.user            = res.user || null;
+      STATE.isAdmin         = !!res.isAdmin;
+      STATE.serverDrives    = Array.isArray(res.serverDrives) ? res.serverDrives : [];
+      STATE.availableDrives = Array.isArray(res.availableDrives) ? res.availableDrives : [];
+    } catch (e) {
+      STATE.serverReachable = false;
+      STATE.serverInstalled = false;
+      STATE.hddInstall      = null;
+      STATE.serverInfo      = null;
+      STATE.user            = null;
+      STATE.isAdmin         = false;
+      STATE.serverDrives    = [];
+      STATE.availableDrives = [];
+    }
+  }
+
+  async function refreshAll() {
+    await refreshState();
+    renderAuthBar();
+    await renderActiveTab();
+  }
+
+  async function renderActiveTab() {
+    const tabs = buildTabsModel();
+    renderTabs(tabs);
+    const active = tabs.find(t => t.id === STATE.activeTab) || tabs[0];
+    const container = document.getElementById('tab-content');
+    container.innerHTML = '';
+
+    if (active.kind === 'cylon') {
+      await renderCylonTab(container, active.drive);
+    } else if (active.kind === 'desktop') {
+      await renderDesktopTab(container);
+    } else if (active.kind === 'local-drive') {
+      await renderLocalDriveTab(container, active.drive);
+    } else if (active.kind === 'server-drive') {
+      await renderServerDriveTab(container, active.drive);
+    }
+  }
+
+  // ── TAB 1: cylon: ──────────────────────────────────────────────────────────
+
+  async function renderCylonTab(container, osDrive) {
+    const dos = getDos();
+    const isIdbInstalled = STATE.localPartitions.some(p => p.name === 'cylon' || p.name === 'cylon.json');
+    const osMount = STATE.localMounts.find(m => m.name === osDrive);
+    const bootModeLabel = isIdbInstalled
+      ? 'Installed (IndexedDB)'
+      : ('Live CD (' + (osMount ? osMount.type.toUpperCase() : 'RAM') + ')');
+
+    // Card 1: Browser OS (Install Cylon OS or Options)
+    const osCard = document.createElement('div');
+    osCard.className = 'card';
+
+    if (!isIdbInstalled) {
+      osCard.innerHTML = `
+        <div class="card-head">
+          <h3>Cylon OS (Browser)</h3>
+          <span class="badge warn">${esc(bootModeLabel)}</span>
+        </div>
+        <div class="hint">
+          Currently running from temporary browser memory. Install Cylon OS to IndexedDB + LocalStorage so your files, theme, and desktop persist across page reloads.
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1; min-width:200px;">
+            <label for="os-install-profile">Desktop Profile</label>
+            <select id="os-install-profile">
+              <option value="cylon-desktop.gfx">Default (cylon-desktop.gfx)</option>
+              <option value="cylon-desktop-cell.gfx">Cell (cylon-desktop-cell.gfx)</option>
+              <option value="cylon-desktop-monitor.gfx">Monitor (cylon-desktop-monitor.gfx)</option>
+              <option value="cylon-desktop-tv.gfx">TV (cylon-desktop-tv.gfx)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="btn-install-os">Install Cylon OS</button>
+          <button type="button" id="btn-open-drives">Manage Local Drives</button>
+        </div>
+      `;
+      container.appendChild(osCard);
+
+      osCard.querySelector('#btn-install-os').onclick = () => {
+        const profile = osCard.querySelector('#os-install-profile').value;
+        const runInstall = async () => {
+          try {
+            setStatus('Installing Cylon OS to IndexedDB... system will reboot shortly.');
+            await window.CylonCommand(`install ${profile} -y`);
+          } catch (err) {
+            notifyPopup('Install Error', err.message || String(err), true);
+          }
+        };
+
+        if (typeof window.popInput === 'function') {
+          window.popInput({
+            id: 'install-os-confirm',
+            title: 'Install Cylon OS?',
+            subtitle: `Flash Cylon OS to IndexedDB with ${profile} and reboot?`,
+            actions: [
+              { label: 'Install & Reboot', action: 'go', primary: true },
+              { label: 'Cancel', action: 'cancel', kind: 'link' }
+            ]
+          }, async (act) => {
+            window.hpopInput();
+            if (act === 'go') await runInstall();
+          });
+        } else {
+          runInstall();
+        }
+      };
+    } else {
+      const desktopVal = dos ? await safeLoad(dos, `${osDrive}:/a/cylonDesktop`, 'cylon-desktop.gfx') : 'cylon-desktop.gfx';
+      const originVal  = dos ? await safeLoad(dos, `${osDrive}:/a/cylonHostOrigin`, resolveHostBase()) : resolveHostBase();
+      const mode = detectDesktopMode(desktopVal);
+
+      osCard.innerHTML = `
+        <div class="card-head">
+          <h3>Cylon OS (Browser)</h3>
+          <span class="badge">${esc(bootModeLabel)}</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="os-desktop-target">cylonDesktop (${esc(mode === 'remote' ? 'Remote' : 'Local')})</label>
+            <input type="text" id="os-desktop-target" value="${esc(desktopVal)}">
+            <div class="row">
+              <button type="button" class="${mode === 'local' ? 'primary' : ''}" id="btn-dt-local">Local</button>
+              <button type="button" class="${mode === 'remote' ? 'primary' : ''}" id="btn-dt-remote">Remote</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="os-host-origin">cylonHostOrigin</label>
+            <input type="text" id="os-host-origin" value="${esc(originVal)}">
+            <div class="hint">Base Qandyland server URL used by Cylon &amp; apps.</div>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="btn-save-os">Save OS Settings</button>
+          <button type="button" id="btn-update-os">Update Apps</button>
+          <button type="button" id="btn-open-drives">Manage Local Drives</button>
+        </div>
+      `;
+      container.appendChild(osCard);
+
+      const dtInp = osCard.querySelector('#os-desktop-target');
+      const orgInp = osCard.querySelector('#os-host-origin');
+      const bLoc = osCard.querySelector('#btn-dt-local');
+      const bRem = osCard.querySelector('#btn-dt-remote');
+
+      bLoc.onclick = () => {
+        dtInp.value = extractDesktopFilename(dtInp.value);
+        bLoc.classList.add('primary');
+        bRem.classList.remove('primary');
+      };
+      bRem.onclick = () => {
+        const base = (orgInp.value.trim() || STATE.hostBase || resolveHostBase()).replace(/\/+$/, '');
+        dtInp.value = base + '//' + extractDesktopFilename(dtInp.value);
+        bRem.classList.add('primary');
+        bLoc.classList.remove('primary');
+      };
+      osCard.querySelector('#btn-save-os').onclick = async () => {
+        try {
+          if (!(await dos.exists(`${osDrive}:/a`))) await dos.mkdir(`${osDrive}:/a`);
+          await dos.save(`${osDrive}:/a/cylonDesktop`, dtInp.value.trim() || 'cylon-desktop.gfx');
+          if (orgInp.value.trim()) {
+            await dos.save(`${osDrive}:/a/cylonHostOrigin`, orgInp.value.trim());
+            STATE.hostBase = orgInp.value.trim().replace(/\/+$/, '');
+          }
+          notifyPopup('Saved', 'Saved Cylon OS settings.');
+        } catch (err) {
+          notifyPopup('Error', err.message || String(err), true);
+        }
+      };
+      osCard.querySelector('#btn-update-os').onclick = async () => {
+        try {
+          setStatus('Checking for updated .htm files...');
+          await window.CylonCommand('update * -y');
+          notifyPopup('Update Complete', 'Updated .htm files from server. Check terminal for details.');
+        } catch (err) {
+          notifyPopup('Update Error', err.message || String(err), true);
+        }
+      };
+    }
+
+    const drivesBtn = osCard.querySelector('#btn-open-drives');
+    if (drivesBtn) {
+      drivesBtn.onclick = () => {
+        if (window.parent && typeof window.parent.PageOpen === 'function') {
+          window.parent.PageOpen('cylon-drives.htm', 'Drives');
+        }
+      };
+    }
+
+    // Card 2: Qandyland Server (Install qandyland.js OR Server Status + Add Drive)
+    const srvCard = document.createElement('div');
+    srvCard.className = 'card';
+
+    if (!STATE.serverReachable) {
+      srvCard.innerHTML = `
+        <div class="card-head">
+          <h3>Qandyland Server (qandyland.js)</h3>
+          <span class="badge warn">Unreachable</span>
+        </div>
+        <div class="hint">Could not reach <code>${esc((STATE.hostBase || resolveHostBase()) + '/qandyland.js')}</code>.</div>
+      `;
+      container.appendChild(srvCard);
+      return;
+    }
+
+    if (!STATE.serverInstalled) {
+      srvCard.innerHTML = `
+        <div class="card-head">
+          <h3>Install qandyland.js</h3>
+          <span class="badge warn">Not Installed</span>
+        </div>
+        <div class="hint">
+          <code>qandyland.cfg</code> was not found on the server. Enter the Install Code printed in the server console (or Render Logs) and set a password for the default <strong>Admin</strong> account.
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="srv-install-code">Install Key from qandyland.js</label>
+            <input type="text" id="srv-install-code" placeholder="Install Key">
+          </div>
+          <div class="field">
+            <label for="srv-admin-user">Admin Username (reserved)</label>
+            <input type="text" id="srv-admin-user" value="Admin" readonly>
+          </div>
+          <div class="field">
+            <label for="srv-admin-pass">Admin Password</label>
+            <input type="password" id="srv-admin-pass" placeholder="Password">
+          </div>
+          <div class="field">
+            <label for="srv-admin-confirm">Confirm Password</label>
+            <input type="password" id="srv-admin-confirm" placeholder="Confirm">
+          </div>
+
+          <div class="field">
+            <label for="srv-storage">Storage Backend</label>
+            <select id="srv-storage">
+              <option value="hdd">HDD (qandy.json)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="srv-quota">HDD Quota</label>
+            <input type="text" id="srv-quota" value="32M">
+          </div>
+        </div>
+        <div class="field">
+          <label for="srv-hdd-preset">HDD Directory (outside web root)</label>
+          <select id="srv-hdd-preset"></select>
+          <div class="row">
+            <input type="text" id="srv-hdd-dir" placeholder="/home/user/qandydrives" style="flex:1;">
+            <button type="button" id="btn-test-hdd">Check</button>
+          </div>
+          <div class="hint" id="srv-hdd-hint"></div>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="btn-install-server">Install qandyland.js</button>
+        </div>
+      `;
+      container.appendChild(srvCard);
+
+      const hddInfo = STATE.hddInstall || { webRoot: '', suggestions: [] };
+      const presetSel = srvCard.querySelector('#srv-hdd-preset');
+      const hddDirInp = srvCard.querySelector('#srv-hdd-dir');
+      const hddHintEl = srvCard.querySelector('#srv-hdd-hint');
+
+      for (const s of (hddInfo.suggestions || [])) {
+        const opt = document.createElement('option');
+        opt.value = s.path;
+        opt.textContent = `${s.label}: ${s.path}`;
+        presetSel.appendChild(opt);
+      }
+      const customOpt = document.createElement('option');
+      customOpt.value = '__custom__';
+      customOpt.textContent = 'Custom directory...';
+      presetSel.appendChild(customOpt);
+
+      if (hddInfo.suggestions && hddInfo.suggestions.length > 0) {
+        presetSel.value = hddInfo.suggestions[0].path;
+        hddDirInp.value = hddInfo.suggestions[0].path;
+      } else {
+        presetSel.value = '__custom__';
+      }
+
+      hddHintEl.textContent = hddInfo.webRoot
+        ? `Saved to .env as QANDY_HDD_DIR. Must be outside web root (${hddInfo.webRoot}).`
+        : 'Saved to .env as QANDY_HDD_DIR. Must be outside the server web root.';
+
+      presetSel.addEventListener('change', () => {
+        if (presetSel.value !== '__custom__') {
+          hddDirInp.value = presetSel.value;
+        } else {
+          hddDirInp.focus();
+        }
+      });
+
+      hddDirInp.addEventListener('input', () => {
+        const v = hddDirInp.value.trim();
+        const match = (hddInfo.suggestions || []).find(s => s.path === v);
+        presetSel.value = match ? match.path : '__custom__';
+      });
+
+      srvCard.querySelector('#btn-test-hdd').onclick = async () => {
+        const hddDir = hddDirInp.value.trim();
+        if (!hddDir) { notifyPopup('Storage Path', 'Enter a directory path first.', true); return; }
+        try {
+          const chk = await cpanelCall({ action: 'test_hdd_dir', hddDir });
+          if (!chk.ok) {
+            notifyPopup('Invalid Path', chk.error || 'Directory cannot be used.', true);
+            return;
+          }
+          hddDirInp.value = chk.path;
+          notifyPopup('Path OK', `Writable outside web root:\n${chk.path}${chk.exists ? ' (exists)' : ' (will be created)'}`);
+        } catch (err) {
+          notifyPopup('Check Failed', err.message || String(err), true);
+        }
+      };
+
+      srvCard.querySelector('#btn-install-server').onclick = async () => {
+        const installCode = srvCard.querySelector('#srv-install-code').value.trim();
+        const hddDir      = hddDirInp.value.trim();
+        const password    = srvCard.querySelector('#srv-admin-pass').value;
+        const confirm     = srvCard.querySelector('#srv-admin-confirm').value;
+        const quota       = srvCard.querySelector('#srv-quota').value.trim() || '32M';
+
+        if (!installCode) { notifyPopup('Install Error', 'Enter the Install Code from the server logs.', true); return; }
+        if (!hddDir) { notifyPopup('Install Error', 'Select or enter a storage directory outside the web root.', true); return; }
+        if (password.length < 4) { notifyPopup('Install Error', 'Password must be at least 4 characters.', true); return; }
+        if (password !== confirm) { notifyPopup('Install Error', 'Passwords do not match.', true); return; }
+
+        try {
+          setStatus('Installing qandyland.js...');
+          const res = await cpanelCall({
+            action: 'install_server',
+            installCode,
+            hddDir,
+            password,
+            confirm,
+            quota
+          });
+          if (!res.ok) {
+            notifyPopup('Install Failed', res.error || 'Server install failed.', true);
+            return;
+          }
+          if (window.CylonSDK && window.CylonSDK.auth) {
+            await window.CylonSDK.auth.getStatus(true);
+          }
+          notifyPopup('Server Installed', `qandyland.js installed in ${res.hddDir} and logged in as Admin.`);
+          await refreshAll();
+        } catch (err) {
+          notifyPopup('Install Failed', err.message || String(err), true);
+        }
+      };
+      return;
+    }
+
+    // Server IS installed -> show Server Status (+ Add Drive if Admin)
+    const info = STATE.serverInfo || {};
+    let drivesRowsHtml = '';
+    if (STATE.isAdmin && STATE.serverDrives.length) {
+      drivesRowsHtml = '<table class="alpha-tbl"><tr><th>Drive</th><th>Type</th><th>Source</th><th>Entries</th></tr>' +
+        STATE.serverDrives.map(d =>
+          `<tr><td><strong>${esc(d.name)}:</strong></td><td>${esc(d.type)}</td><td>${esc(d.source)}</td><td>${esc(d.count)}</td></tr>`
+        ).join('') +
+        '</table>';
+    }
+
+    srvCard.innerHTML = `
+      <div class="card-head">
+        <h3>Qandyland Server (qandyland.js)</h3>
+        <span class="badge">Installed</span>
+      </div>
+      <div class="row">
+        <span><strong>Server ID:</strong> ${esc(info.id || 'qandy')}</span>
+        <span><strong>Port:</strong> ${esc(info.port || '')}</span>
+      </div>
+      ${drivesRowsHtml}
+      ${STATE.isAdmin ? `
+        <div class="card-head" style="margin-top:4px;">
+          <h3>Add Drive to qandyland.cfg</h3>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="add-drv-source">Drive Image / Source</label>
+            <select id="add-drv-source"></select>
+          </div>
+          <div class="field">
+            <label for="add-drv-name">Drive Name</label>
+            <input type="text" id="add-drv-name" placeholder="e.g. forums, messages">
+          </div>
+          <div class="field">
+            <label for="add-drv-type">Backend</label>
+            <select id="add-drv-type">
+              <option value="ram">RAM (ram)</option>
+              <option value="rom">ROM Read-Only (rom)</option>
+              <option value="hdd">Local HDD (hdd)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="btn-add-drive">Add Drive</button>
+          <button type="button" id="btn-refresh-srv">Refresh Status</button>
+        </div>
+      ` : `
+        <div class="hint">Log in as <strong>Admin</strong> to manage server drives and settings.</div>
+      `}
+    `;
+    container.appendChild(srvCard);
+
+    if (STATE.isAdmin) {
+      const srcSel = srvCard.querySelector('#add-drv-source');
+      const nameInp = srvCard.querySelector('#add-drv-name');
+      const typeSel = srvCard.querySelector('#add-drv-type');
+
+      if (STATE.availableDrives.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '(No additional drive images found)';
+        srcSel.appendChild(opt);
+        srvCard.querySelector('#btn-add-drive').disabled = true;
+      } else {
+        for (const d of STATE.availableDrives) {
+          const opt = document.createElement('option');
+          opt.value = d.source;
+          opt.textContent = d.source === 'ram:' ? `Blank RAM Drive (${d.name})` : `${d.source} (${d.name}:)`;
+          opt.dataset.defaultName = d.name;
+          srcSel.appendChild(opt);
+        }
+        const syncDefaultName = () => {
+          const selOpt = srcSel.options[srcSel.selectedIndex];
+          nameInp.value = (selOpt && selOpt.dataset.defaultName) ? selOpt.dataset.defaultName : '';
+        };
+        srcSel.addEventListener('change', syncDefaultName);
+        syncDefaultName();
+      }
+
+      srvCard.querySelector('#btn-refresh-srv').onclick = () => refreshAll();
+      srvCard.querySelector('#btn-add-drive').onclick = async () => {
+        const source = srcSel.value;
+        const name = nameInp.value.trim().replace(/:$/, '');
+        const type = typeSel.value;
+        if (!source || !name) {
+          notifyPopup('Add Drive', 'Select a source and enter a drive name.', true);
+          return;
+        }
+        try {
+          setStatus(`Adding ${name}:/...`);
+          const res = await cpanelCall({ action: 'add_drive', source, name, type });
+          if (!res.ok) {
+            notifyPopup('Add Drive Failed', res.error || 'Could not add drive.', true);
+            return;
+          }
+          notifyPopup('Drive Added', `Mounted ${res.mounted}:/ and saved "${res.cfgLine}" to qandyland.cfg.`);
+          await refreshAll();
+        } catch (err) {
+          notifyPopup('Add Drive Failed', err.message || String(err), true);
+        }
+      };
+    }
+  }
+
+  // ── TAB 2: desktop: ────────────────────────────────────────────────────────
+
+  async function renderDesktopTab(container) {
+    const dos = getDos();
+    const hasCylon = STATE.localMounts.some(m => m.name === 'cylon');
+    const hasDesktop = STATE.localMounts.some(m => m.name === 'desktop');
+    const osPrefix = hasCylon ? 'cylon:/a/' : '/a/';
+
+    const vkb = dos ? (await safeLoad(dos, osPrefix + 'keysVirtual', 'true')).toLowerCase() !== 'false' : true;
+    const tileSize = hasDesktop ? await safeLoad(dos, 'desktop:/a/gfxTileSize', '32') : '32';
+    const stretch  = hasDesktop ? (await safeLoad(dos, 'desktop:/a/gfxGridStretch', 'true')).toLowerCase() !== 'false' : true;
+    const scroll   = hasDesktop ? (await safeLoad(dos, 'desktop:/a/gfxScroll', 'true')).toLowerCase() !== 'false' : true;
+    const airlock  = hasDesktop ? (await safeLoad(dos, 'desktop:/a/gfxAirLock', 'false')).toLowerCase() === 'true' : false;
+    const cmdlog   = hasDesktop ? (await safeLoad(dos, 'desktop:/a/gfxCommandLog', 'false')).toLowerCase() === 'true' : false;
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-head">
+        <h3>Local Desktop Switches</h3>
+        <span class="badge">${hasDesktop ? 'desktop:/ Mounted' : 'desktop:/ Not Mounted'}</span>
+      </div>
+      ${hasDesktop ? '' : '<div class="hint">Open Desktop once to mount <code>desktop:/</code> and edit tile/grid switches. Virtual keyboard setting saves to <code>cylon:/a/</code>.</div>'}
+      <div class="grid-2">
+        <div class="field">
+          <label for="dt-tilesize">gfxTileSize (px)</label>
+          <input type="number" id="dt-tilesize" min="16" max="128" value="${esc(tileSize)}" ${hasDesktop ? '' : 'disabled'}>
+        </div>
+        <div class="field">
+          <label>Options</label>
+          <label><input type="checkbox" id="dt-vkb" ${vkb ? 'checked' : ''}> Enable Virtual Keyboard (keysVirtual)</label>
+          <label><input type="checkbox" id="dt-stretch" ${stretch ? 'checked' : ''} ${hasDesktop ? '' : 'disabled'}> gfxGridStretch</label>
+          <label><input type="checkbox" id="dt-scroll" ${scroll ? 'checked' : ''} ${hasDesktop ? '' : 'disabled'}> gfxScroll</label>
+          <label><input type="checkbox" id="dt-airlock" ${airlock ? 'checked' : ''} ${hasDesktop ? '' : 'disabled'}> gfxAirLock</label>
+          <label><input type="checkbox" id="dt-cmdlog" ${cmdlog ? 'checked' : ''} ${hasDesktop ? '' : 'disabled'}> gfxCommandLog</label>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="btn-save-desktop">Save Local Settings</button>
+        <button type="button" id="btn-reload-desktop">Reload</button>
+      </div>
+    `;
+    container.appendChild(card);
+
+    card.querySelector('#btn-reload-desktop').onclick = () => renderActiveTab();
+    card.querySelector('#btn-save-desktop').onclick = async () => {
+      if (!dos) return;
+      try {
+        const osDir = hasCylon ? 'cylon:/a' : '/a';
+        if (!(await dos.exists(osDir))) await dos.mkdir(osDir);
+        await dos.save(osDir + '/keysVirtual', card.querySelector('#dt-vkb').checked ? 'true' : 'false');
+
+        if (hasDesktop) {
+          if (!(await dos.exists('desktop:/a'))) await dos.mkdir('desktop:/a');
+          const ts = Math.max(16, Math.min(128, parseInt(card.querySelector('#dt-tilesize').value, 10) || 32));
+          await dos.save('desktop:/a/gfxTileSize', String(ts));
+          await dos.save('desktop:/a/gfxGridStretch', card.querySelector('#dt-stretch').checked ? 'true' : 'false');
+          await dos.save('desktop:/a/gfxScroll', card.querySelector('#dt-scroll').checked ? 'true' : 'false');
+          await dos.save('desktop:/a/gfxAirLock', card.querySelector('#dt-airlock').checked ? 'true' : 'false');
+          await dos.save('desktop:/a/gfxCommandLog', card.querySelector('#dt-cmdlog').checked ? 'true' : 'false');
+        }
+
+        if (window.parent && typeof window.parent.applyThemeFromAlpha === 'function') {
+          await window.parent.applyThemeFromAlpha();
+        }
+        notifyPopup('Saved', 'Saved local desktop settings.');
+      } catch (err) {
+        notifyPopup('Save Error', err.message || String(err), true);
+      }
+    };
+
+    if (STATE.isAdmin && STATE.serverInstalled && STATE.serverDrives.some(d => d.name === 'desktop')) {
+      await renderServerDriveTab(container, 'desktop');
+    }
+  }
+
+  // ── TAB 3+: Local Drive /a/ Viewer & Editor ────────────────────────────────
+
+  async function renderLocalDriveTab(container, driveName) {
+    const dos = getDos();
+    const mount = STATE.localMounts.find(m => m.name === driveName);
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    let entries = [];
+    let hasAlpha = false;
+    if (dos) {
+      try {
+        hasAlpha = await dos.exists(`${driveName}:/a`);
+        if (hasAlpha) {
+          const list = await dos.dir(`${driveName}:/a`);
+          for (const e of list) {
+            if (e.type !== 'file') continue;
+            const key = e.name.substring(e.name.lastIndexOf('/') + 1);
+            if (!key || key === '_dir.sys!') continue;
+            const val = await dos.load(`${driveName}:/a/${key}`);
+            entries.push({ key, value: val == null ? '' : String(val) });
+          }
+        }
+      } catch (e) {}
+    }
+
+    card.innerHTML = `
+      <div class="card-head">
+        <h3>Local Drive ${esc(driveName)}: (/a/)</h3>
+        <span class="badge">${esc(mount ? mount.type.toUpperCase() : 'LOCAL')}${mount && mount.readOnly ? ' RO' : ''}</span>
+      </div>
+      <div class="hint">Source: <code>${esc(mount ? mount.source : '')}</code></div>
+      <div id="local-alpha-mount"></div>
+      ${(!mount || !mount.readOnly) ? `
+        <div class="row" style="margin-top:4px;">
+          <input type="text" id="loc-new-key" placeholder="Variable name" style="flex:1; min-width:120px;">
+          <input type="text" id="loc-new-val" placeholder="Value" style="flex:2; min-width:140px;">
+          <button type="button" class="primary" id="btn-loc-add">Save</button>
+        </div>
+      ` : ''}
+    `;
+    container.appendChild(card);
+
+    const mountEl = card.querySelector('#local-alpha-mount');
+    if (!entries.length) {
+      mountEl.innerHTML = '<div class="hint">No variables in <code>/a/</code>.</div>';
+    } else {
+      const tbl = document.createElement('table');
+      tbl.className = 'alpha-tbl';
+      tbl.innerHTML = '<tr><th>Key</th><th>Value</th><th></th></tr>';
+      entries.forEach(item => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td><code>${esc(item.key)}</code></td><td></td><td></td>`;
+        const valInp = document.createElement('input');
+        valInp.type = 'text';
+        valInp.value = item.value;
+        if (mount && mount.readOnly) valInp.readOnly = true;
+        tr.children[1].appendChild(valInp);
+
+        if (!mount || !mount.readOnly) {
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.textContent = 'Save';
+          saveBtn.onclick = async () => {
+            await dos.save(`${driveName}:/a/${item.key}`, valInp.value);
+            notifyPopup('Saved', `Saved ${driveName}:/a/${item.key}`);
+          };
+          tr.children[2].appendChild(saveBtn);
+        }
+        tbl.appendChild(tr);
+      });
+      mountEl.appendChild(tbl);
+    }
+
+    const addBtn = card.querySelector('#btn-loc-add');
+    if (addBtn) {
+      addBtn.onclick = async () => {
+        const k = card.querySelector('#loc-new-key').value.trim();
+        const v = card.querySelector('#loc-new-val').value;
+        if (!k) { notifyPopup('Error', 'Enter a variable name.', true); return; }
+        if (!(await dos.exists(`${driveName}:/a`))) await dos.mkdir(`${driveName}:/a`);
+        await dos.save(`${driveName}:/a/${k}`, v);
+        notifyPopup('Saved', `Saved ${driveName}:/a/${k}`);
+        renderActiveTab();
+      };
+    }
+  }
+
+  // ── TAB 3+: Server Drive /a/ Viewer & Editor ───────────────────────────────
+
+  async function renderServerDriveTab(container, driveName) {
+    const sDrive = STATE.serverDrives.find(d => d.name === driveName);
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-head">
+        <h3>Server Drive ${esc(driveName)}: (/a/)</h3>
+        <span class="badge">${esc(sDrive ? sDrive.type.toUpperCase() : 'SRV')}${sDrive && sDrive.readOnly ? ' RO' : ''}</span>
+      </div>
+      <div id="srv-alpha-body"><div class="hint">Loading ${esc(driveName)}:/a/...</div></div>
+    `;
+    container.appendChild(card);
+
+    try {
+      const res = await cpanelCall({ action: 'get_drive_alpha', drive: driveName });
+      const bodyEl = card.querySelector('#srv-alpha-body');
+      if (!res.ok) {
+        bodyEl.innerHTML = `<div class="hint">${esc(res.error || 'Failed to load.')}</div>`;
+        return;
+      }
+
+      const entries = res.entries || [];
+      const ro = !!res.readOnly;
+      bodyEl.innerHTML = '';
+
+      if (!entries.length) {
+        bodyEl.innerHTML = `<div class="hint">No variables in server <code>${esc(driveName)}:/a/</code>.</div>`;
+      } else {
+        const tbl = document.createElement('table');
+        tbl.className = 'alpha-tbl';
+        tbl.innerHTML = '<tr><th>Key</th><th>Value</th><th></th></tr>';
+        entries.forEach(item => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td><code>${esc(item.key)}</code></td><td></td><td></td>`;
+          const valInp = document.createElement('input');
+          valInp.type = 'text';
+          valInp.value = item.value;
+          if (ro || item.readOnly) valInp.readOnly = true;
+          tr.children[1].appendChild(valInp);
+
+          if (!ro && !item.readOnly) {
+            const btnRow = document.createElement('div');
+            btnRow.className = 'row';
+
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.textContent = 'Save';
+            saveBtn.onclick = async () => {
+              const sv = await cpanelCall({ action: 'save_drive_alpha', drive: driveName, key: item.key, value: valInp.value });
+              if (!sv.ok) notifyPopup('Save Error', sv.error, true);
+              else notifyPopup('Saved', `Saved server ${driveName}:/a/${item.key}`);
+            };
+            btnRow.appendChild(saveBtn);
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'danger';
+            delBtn.textContent = 'X';
+            delBtn.onclick = async () => {
+              const dl = await cpanelCall({ action: 'save_drive_alpha', drive: driveName, key: item.key, remove: true });
+              if (!dl.ok) notifyPopup('Delete Error', dl.error, true);
+              else {
+                notifyPopup('Deleted', `Removed ${driveName}:/a/${item.key}`);
+                renderActiveTab();
+              }
+            };
+            btnRow.appendChild(delBtn);
+            tr.children[2].appendChild(btnRow);
+          }
+          tbl.appendChild(tr);
+        });
+        bodyEl.appendChild(tbl);
+      }
+
+      if (!ro) {
+        const addRow = document.createElement('div');
+        addRow.className = 'row';
+        addRow.style.marginTop = '8px';
+        addRow.innerHTML = `
+          <input type="text" id="srv-new-key" placeholder="Variable name" style="flex:1; min-width:120px;">
+          <input type="text" id="srv-new-val" placeholder="Value" style="flex:2; min-width:140px;">
+          <button type="button" class="primary" id="btn-srv-add">Save</button>
+        `;
+        bodyEl.appendChild(addRow);
+
+        addRow.querySelector('#btn-srv-add').onclick = async () => {
+          const k = addRow.querySelector('#srv-new-key').value.trim();
+          const v = addRow.querySelector('#srv-new-val').value;
+          if (!k) { notifyPopup('Error', 'Enter a variable name.', true); return; }
+          const sv = await cpanelCall({ action: 'save_drive_alpha', drive: driveName, key: k, value: v });
+          if (!sv.ok) notifyPopup('Save Error', sv.error, true);
+          else {
+            notifyPopup('Saved', `Saved server ${driveName}:/a/${k}`);
+            renderActiveTab();
+          }
+        };
+      }
+    } catch (err) {
+      card.querySelector('#srv-alpha-body').innerHTML = `<div class="hint">${esc(err.message || String(err))}</div>`;
+    }
+  }
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
+  window.addEventListener('message', async (e) => {
+    if (window.location.origin !== 'null' && e.origin !== window.location.origin) return;
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'QANDY_PAGE_ACTIVATED') {
+      await applyExtendedTheme();
+      await refreshAll();
+    }
+  });
+
+  if (window.CylonSDK && window.CylonSDK.auth) {
+    window.CylonSDK.auth.onChange(() => refreshAll());
+  }
+
+  window.onload = async function() {
+    STATE.hostBase = resolveHostBase();
+    await applyExtendedTheme();
+    await refreshAll();
+  };
+})();
+</script>
+</body>
+</html>

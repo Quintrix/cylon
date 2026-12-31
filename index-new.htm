@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login to Qandyland</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 24px 16px;
+    background: #303030;
+    color: #1e293b;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.45;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 380px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+  }
+
+  .logo-wrap {
+    text-align: center;
+    margin-bottom: 10px;
+  }
+
+  h1 {
+    margin: 0 0 16px 0;
+    font-size: 20px;
+    text-align: center;
+    color: #0f172a;
+  }
+
+  .field {
+    margin-bottom: 12px;
+  }
+
+  .field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: #334155;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  select {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 15px;
+    font-family: inherit;
+    color: #0f172a;
+    background: #ffffff;
+    border: 1px solid #94a3b8;
+    border-radius: 6px;
+  }
+
+  input:focus, select:focus {
+    outline: 2px solid #dc2626;
+    border-color: #dc2626;
+  }
+
+  .acct-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .acct-row select { flex: 1; }
+
+  .check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    color: #334155;
+    margin-bottom: 12px;
+  }
+
+  .check-row input { margin-top: 3px; }
+
+  button {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 9px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid #94a3b8;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+
+  button:hover { background: #e2e8f0; }
+
+  button.primary {
+    width: 100%;
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #ffffff;
+  }
+
+  button.primary:hover { background: #b91c1c; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .actions-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    font-size: 13px;
+  }
+
+  a {
+    color: #b91c1c;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  a:hover { color: #7f1d1d; }
+
+  .status {
+    display: none;
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    color: #166534;
+  }
+
+  .status.error {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #991b1b;
+  }
+
+  .notice {
+    font-size: 12px;
+    color: #475569;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+  }
+
+  .tos-box {
+    max-height: 110px;
+    overflow-y: auto;
+    font-size: 12px;
+    color: #334155;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    white-space: pre-wrap;
+  }
+
+  .disclaimer {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 12px;
+    color: #64748b;
+    text-align: center;
+  }
+
+  footer {
+    margin-top: 18px;
+    font-size: 13px;
+    color: #64748b;
+    text-align: center;
+  }
+
+  footer a { color: #475569; }
+</style>
+</head>
+<body>
+
+<main class="card">
+  <!-- Peppermint Lollipop Logo (Inline SVG, no external image file) -->
+  <div class="logo-wrap">
+    <svg viewBox="0 0 64 88" width="64" height="88" role="img" aria-label="Qandy Peppermint Logo">
+      <defs>
+        <clipPath id="candy-clip"><circle cx="32" cy="30" r="21"/></clipPath>
+        <path id="swirl-arm" fill="#dc2626"
+          d="M32 30 Q43 39 55 30 A23 23 0 0 1 51.9 41.5 Q37.9 43.8 32 30 Z"/>
+      </defs>
+      <rect x="29" y="48" width="6" height="36" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+      <circle cx="32" cy="30" r="21" fill="#ffffff"/>
+      <g clip-path="url(#candy-clip)">
+        <use href="#swirl-arm"/>
+        <use href="#swirl-arm" transform="rotate(60 32 30)"/>
+        <use href="#swirl-arm" transform="rotate(120 32 30)"/>
+        <use href="#swirl-arm" transform="rotate(180 32 30)"/>
+        <use href="#swirl-arm" transform="rotate(240 32 30)"/>
+        <use href="#swirl-arm" transform="rotate(300 32 30)"/>
+      </g>
+      <circle cx="32" cy="30" r="21" fill="none" stroke="#991b1b" stroke-width="2"/>
+      <path d="M18 22 A16 16 0 0 1 34 14" fill="none" stroke="rgba(255,255,255,0.7)" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <h1>Login to Qandyland:</h1>
+
+  <div id="status" class="status" role="alert"></div>
+  <div id="view"></div>
+
+  <div class="disclaimer">
+    Use at your own risk. This server is operated independently by its host.
+  </div>
+</main>
+
+<footer>
+  <a href="https://qandy.net">Qandy Pocket Computer</a>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var ENDPOINT = (window.location.protocol === 'file:')
+    ? 'http://localhost:8080/qandyland.js'
+    : 'qandyland.js';
+
+  var state = {
+    mode: 'login',     // 'login' | 'register' | 'active'
+    user: null,
+    accounts: [],
+    selected: '__other__',
+    tosText: ''
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>'"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c];
+    });
+  }
+
+  function setStatus(msg, isError) {
+    var el = document.getElementById('status');
+    if (!msg) {
+      el.style.display = 'none';
+      el.textContent = '';
+      el.classList.remove('error');
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle('error', !!isError);
+    el.style.display = 'block';
+  }
+
+  async function authCall(payload) {
+    var body = new URLSearchParams();
+    body.append('c', 'AUTH:' + JSON.stringify(payload));
+    var res = await fetch(ENDPOINT, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  }
+
+  function findAccount(username) {
+    var key = String(username || '').toLowerCase();
+    for (var i = 0; i < state.accounts.length; i++) {
+      if (state.accounts[i].username.toLowerCase() === key) return state.accounts[i];
+    }
+    return null;
+  }
+
+  function render() {
+    var view = document.getElementById('view');
+
+    if (state.mode === 'active' && state.user) {
+      view.innerHTML =
+        '<div class="notice">Signed in as <strong>' + esc(state.user.username) + '</strong>.</div>' +
+        '<button type="button" class="primary" id="btn-enter">Enter Desktop</button>' +
+        '<div class="actions-row">' +
+          '<a href="#" id="link-switch">Switch Account</a>' +
+          '<a href="#" id="link-logout">Logout</a>' +
+        '</div>';
+
+      document.getElementById('btn-enter').onclick = function () {
+        window.location.href = 'cylon.htm';
+      };
+      document.getElementById('link-switch').onclick = function (e) {
+        e.preventDefault();
+        state.mode = 'login';
+        setStatus('');
+        render();
+      };
+      document.getElementById('link-logout').onclick = async function (e) {
+        e.preventDefault();
+        var res = await authCall({ action: 'logout' });
+        state.user = null;
+        state.accounts = Array.isArray(res.accounts) ? res.accounts : [];
+        state.mode = 'login';
+        setStatus('Logged out.');
+        render();
+      };
+      return;
+    }
+
+    if (state.mode === 'register') {
+      view.innerHTML =
+        '<form id="reg-form">' +
+          '<div class="field">' +
+            '<label for="reg-user">Username (starts with A-Z, 3-15 chars)</label>' +
+            '<input type="text" id="reg-user" maxlength="15" autocomplete="username" required>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="reg-pass">Password (4+ chars)</label>' +
+            '<input type="password" id="reg-pass" autocomplete="new-password" required>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="reg-confirm">Confirm Password</label>' +
+            '<input type="password" id="reg-confirm" autocomplete="new-password" required>' +
+          '</div>' +
+          '<div class="notice">No email is collected and there is no password recovery. Keep your password safe.</div>' +
+          '<div class="tos-box">' + esc(state.tosText || 'I agree to the Terms of Service.') + '</div>' +
+          '<label class="check-row"><input type="checkbox" id="reg-agree"> I agree to the Terms of Service</label>' +
+          '<button type="submit" class="primary" id="reg-btn" disabled>Create Account</button>' +
+        '</form>' +
+        '<div class="actions-row">' +
+          '<a href="#" id="link-login">Back to Login</a>' +
+        '</div>';
+
+      var agree = document.getElementById('reg-agree');
+      var regBtn = document.getElementById('reg-btn');
+      agree.onchange = function () { regBtn.disabled = !agree.checked; };
+
+      document.getElementById('link-login').onclick = function (e) {
+        e.preventDefault();
+        state.mode = 'login';
+        setStatus('');
+        render();
+      };
+
+      document.getElementById('reg-form').onsubmit = async function (e) {
+        e.preventDefault();
+        var u = document.getElementById('reg-user').value.trim();
+        var p = document.getElementById('reg-pass').value;
+        var c = document.getElementById('reg-confirm').value;
+
+        if (p !== c) { setStatus('Passwords do not match.', true); return; }
+        if (!agree.checked) { setStatus('You must agree to the Terms of Service.', true); return; }
+
+        regBtn.disabled = true;
+        try {
+          var res = await authCall({ action: 'register', username: u, password: p });
+          if (!res.ok) {
+            setStatus(res.error || 'Registration failed.', true);
+            regBtn.disabled = false;
+            return;
+          }
+          state.mode = 'login';
+          state.selected = '__other__';
+          setStatus('Account created! Please log in.');
+          render();
+          var uInp = document.getElementById('login-user');
+          if (uInp) uInp.value = res.username || u;
+          var pInp = document.getElementById('login-pass');
+          if (pInp) pInp.focus();
+        } catch (err) {
+          setStatus(err.message, true);
+          regBtn.disabled = false;
+        }
+      };
+      return;
+    }
+
+    // Default: Login view
+    var pickerHtml = '';
+    var chosen = (state.selected !== '__other__') ? findAccount(state.selected) : null;
+    var isSaved = !!(chosen && chosen.saved);
+
+    if (state.accounts.length > 0) {
+      pickerHtml += '<div class="acct-row"><select id="acct-select" aria-label="Saved Account">';
+      for (var i = 0; i < state.accounts.length; i++) {
+        var a = state.accounts[i];
+        var sel = (state.selected === a.username) ? ' selected' : '';
+        pickerHtml += '<option value="' + esc(a.username) + '"' + sel + '>' + esc(a.username + (a.saved ? ' *' : '')) + '</option>';
+      }
+      pickerHtml += '<option value="__other__"' + (state.selected === '__other__' ? ' selected' : '') + '>-- Other Username --</option>';
+      pickerHtml += '</select>';
+      if (chosen) pickerHtml += '<button type="button" id="btn-forget" title="Forget account">X</button>';
+      pickerHtml += '</div>';
+    }
+
+    var userHtml = (state.accounts.length === 0 || state.selected === '__other__')
+      ? '<div class="field"><label for="login-user">Username</label><input type="text" id="login-user" maxlength="15" autocomplete="username" required></div>'
+      : '';
+
+    var passHtml = isSaved
+      ? '<div class="notice">Saved login selected (1-click login).</div>'
+      : '<div class="field"><label for="login-pass">Password</label><input type="password" id="login-pass" autocomplete="current-password" required></div>' +
+        '<label class="check-row"><input type="checkbox" id="login-save"> Save Password</label>';
+
+    view.innerHTML =
+      '<form id="login-form">' +
+        pickerHtml + userHtml + passHtml +
+        '<button type="submit" class="primary" id="login-btn">Login</button>' +
+      '</form>' +
+      '<div class="actions-row">' +
+        '<a href="#" id="link-register">Create Account</a>' +
+        '<a href="cylon.htm">Guest Desktop</a>' +
+      '</div>';
+
+    var selEl = document.getElementById('acct-select');
+    if (selEl) {
+      selEl.onchange = function () {
+        state.selected = selEl.value;
+        setStatus('');
+        render();
+      };
+    }
+
+    var forgetBtn = document.getElementById('btn-forget');
+    if (forgetBtn) {
+      forgetBtn.onclick = async function () {
+        var res = await authCall({ action: 'forget', username: state.selected });
+        state.accounts = Array.isArray(res.accounts) ? res.accounts : [];
+        state.user = res.user || null;
+        state.selected = state.accounts.length ? state.accounts[0].username : '__other__';
+        render();
+      };
+    }
+
+    document.getElementById('link-register').onclick = async function (e) {
+      e.preventDefault();
+      setStatus('');
+      if (!state.tosText) {
+        try {
+          var tRes = await authCall({ action: 'tos' });
+          state.tosText = (tRes && tRes.tos) ? tRes.tos : '';
+        } catch (err) {}
+      }
+      state.mode = 'register';
+      render();
+    };
+
+    document.getElementById('login-form').onsubmit = async function (e) {
+      e.preventDefault();
+      var u = chosen ? chosen.username : document.getElementById('login-user').value.trim();
+      var p = isSaved ? '' : document.getElementById('login-pass').value;
+      var savePw = isSaved ? true : !!(document.getElementById('login-save') && document.getElementById('login-save').checked);
+      var btn = document.getElementById('login-btn');
+      btn.disabled = true;
+
+      try {
+        var res = await authCall({
+          action: 'login',
+          username: u,
+          password: p,
+          savePassword: savePw,
+          savedLogin: isSaved
+        });
+        if (!res.ok) {
+          if (isSaved && chosen) chosen.saved = false;
+          setStatus(res.error || 'Login failed.', true);
+          btn.disabled = false;
+          render();
+          return;
+        }
+        window.location.href = 'cylon.htm';
+      } catch (err) {
+        setStatus(err.message, true);
+        btn.disabled = false;
+      }
+    };
+  }
+
+  (async function init() {
+    render();
+    try {
+      var res = await authCall({ action: 'status' });
+      if (res && res.ok) {
+        state.user = res.user || null;
+        state.accounts = Array.isArray(res.accounts) ? res.accounts : [];
+        if (state.accounts.length > 0) state.selected = state.accounts[0].username;
+        if (state.user) state.mode = 'active';
+        if (res.error) setStatus(res.error, true);
+        render();
+      }
+    } catch (err) {
+      setStatus('Could not reach server: ' + err.message, true);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,18 +1,17 @@
 'use strict';
 
 //
-// ──── Qandyland Forums – RAM + Per-File Upstash Persistence ─────────────────
+// ──── Qandyland Forums ──────────────────────────────────────────────────────
 //
-// Reads come strictly from the server RAM drive (forums:/f/forums/ and
-// forums:/p/forums/) -> 0 Upstash reads while browsing or searching.
-// Writes update forums:/ in RAM and sync only the touched file(s) to qandy:/
-// (or another persistent drive).
+// Posts/boards/threads live on:  forums:/f/forums/
+// Search index lives on:         forums:/s/search/YYYYMMDD.txt
+// User profiles live on:         qandy:/p/forums/
 //
 
-const Upstash = require('./qandyland-upstash.js');
 const crypto = require('crypto');
 
 const FORUMS_DIR      = 'f/forums';
+const SEARCH_DIR      = 's/search';
 const PROFILES_DIR    = 'p/forums';
 const TOS_FILE        = 'a/tos.txt';
 const BOARDS_FILE     = FORUMS_DIR + '/a';
@@ -30,20 +29,19 @@ const VALID_BG_PRESETS  = new Set([
 const VALID_BG_TILES_RE = /^([A-Z][A-Za-z0-9_,\-+=;'()\[\]@%{}^]){9}$/;
 
 let DOS = null;
-let getPlayerIndex   = () => new Map();
-let getKickedMap     = () => new Map();
-let kickPlayerHook   = null;
-let parseStatusFn    = null;
-let parseDurationFn  = null;
-let getUserAuthDrive = null;
+let getPlayerIndex      = () => new Map();
+let getKickedMap        = () => new Map();
+let kickPlayerHook      = null;
+let parseStatusFn       = null;
+let parseDurationFn     = null;
+let getUserAuthDrive    = null;
+let loadUserAuthFn      = null;
+let saveUserAuthFn      = null;
 let resolveAuthCookieFn = null;
 let revokeAuthCookieFn  = null;
 
-const boardQueues = new Map();
-
-// Compact in-RAM search index sorted newest-first by (date, msgnum, idx).
-// Stores deduplicated 3+ char alphanumeric keywords only (no duplicate post bodies).
-let searchIndex = [];
+const boardQueues     = new Map();
+const searchDayQueues = new Map();
 
 function enqueueBoard(code, fn) {
   const key = String(code || '__global__');
@@ -57,29 +55,32 @@ function enqueueBoard(code, fn) {
   return next;
 }
 
+function enqueueSearchDay(dayKey, fn) {
+  const key = String(dayKey || '');
+  const prev = searchDayQueues.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  searchDayQueues.set(key, next);
+  const cleanup = () => {
+    if (searchDayQueues.get(key) === next) searchDayQueues.delete(key);
+  };
+  next.then(cleanup, cleanup);
+  return next;
+}
+
 function getForumsDrive() {
   return DOS ? DOS.resolveDriveName('forums') : null;
 }
 
-function getPersistDrive() {
-  return DOS ? DOS.resolveDriveName('qandy') : null;
-}
-
-async function ensureDir(drive, dirPath) {
-  if (!drive || !dirPath) return;
-  const clean = String(dirPath).replace(/^\/+|\/+$/g, '');
-  if (!clean) return;
-  const parts = clean.split('/');
-  let cur = '';
-  for (let i = 0; i < parts.length; i++) {
-    cur = cur ? (cur + '/' + parts[i]) : parts[i];
-    if (!(await DOS.dirExists(drive, cur))) {
-      await DOS.dirMake(drive, '/', cur, 'system');
-    }
+function getProfileDrive() {
+  if (getUserAuthDrive) {
+    const d = getUserAuthDrive('forums');
+    if (d) return d;
   }
+  const q = DOS ? DOS.resolveDriveName('qandy') : null;
+  if (q) return q;
+  return getForumsDrive();
 }
 
-// Write to forums:/ RAM and sync ONLY this file to qandy:/
 async function saveWithDirFallback(drive, relPath, content, owner) {
   let res = await DOS.fileSave(drive, '/', relPath, content, 'system', owner || 'system');
   if (!res.success && res.error === 'parent directory not found') {
@@ -97,33 +98,23 @@ async function saveWithDirFallback(drive, relPath, content, owner) {
   return res;
 }
 
-// Write to forums:/ RAM and sync ONLY this file to qandy:/
-async function syncSave(relPath, content, owner) {
+async function saveForumFile(relPath, content, owner) {
   const fDrive = getForumsDrive();
   if (!fDrive) throw new Error('forums:/ drive is not mounted');
   const clean = String(relPath).replace(/^\/+/, '');
-
   const res = await saveWithDirFallback(fDrive, clean, content, owner);
   if (!res.success) throw new Error(res.error || 'Failed to save to forums:/');
-
-  const qDrive = getPersistDrive();
-  if (qDrive) {
-    const qRes = await saveWithDirFallback(qDrive, clean, content, owner);
-    if (!qRes.success) throw new Error(qRes.error || 'Upstash sync failed');
-  }
   return true;
 }
 
-async function syncDelete(relPath) {
+async function deleteForumFile(relPath) {
   const fDrive = getForumsDrive();
+  if (!fDrive) return;
   const clean = String(relPath).replace(/^\/+/, '');
-  if (fDrive) await DOS.fileDelete(fDrive, '/', clean, 'system');
-
-  const qDrive = getPersistDrive();
-  if (qDrive) await DOS.fileDelete(qDrive, '/', clean, 'system');
+  await DOS.fileDelete(fDrive, '/', clean, 'system');
 }
 
-// ── Compact In-RAM Search Index ───────────────────────────────────────────────
+// ── Daily Disk Search Index (forums:/s/search/YYYYMMDD.txt) ──────────────────
 
 function extractKeywords(text) {
   if (!text) return '';
@@ -166,35 +157,158 @@ function sanitizeSearchWords(rawQuery) {
   return out;
 }
 
+function dayKeyFromDate(dateStr) {
+  const d = String(dateStr || '').replace(/\D/g, '').slice(0, 8);
+  return /^\d{8}$/.test(d) ? d : DOS.timestamp().slice(0, 8);
+}
+
+function parseSearchLine(line) {
+  if (!line) return null;
+  const p = line.split('|');
+  if (p.length < 9) return null;
+  const idParts = p[4].split('-');
+  if (idParts.length !== 2) return null;
+  const msgnum = parseInt(idParts[0], 10);
+  const idx    = parseInt(idParts[1], 10);
+  if (isNaN(msgnum) || isNaN(idx)) return null;
+
+  return {
+    date:      p[0],
+    section:   p[1] || 'forums',
+    code:      p[2],
+    action:    p[3] || 'read',
+    targetId:  p[4],
+    msgnum:    msgnum,
+    idx:       idx,
+    minrank:   parseInt(p[5], 10) || 0,
+    topic:     p[6] || '(no title)',
+    author:    p[7] || 'Unknown',
+    authorKey: (p[7] || '').toLowerCase(),
+    keywords:  p[8] || ''
+  };
+}
+
+function serializeSearchEntry(e) {
+  const safeTopic = cleanSingleLine(e.topic, 80);
+  const safeUser  = cleanSingleLine(e.author, 30);
+  const targetId  = e.targetId || `${e.msgnum}-${e.idx}`;
+  return [
+    e.date,
+    e.section || 'forums',
+    e.code,
+    e.action || 'read',
+    targetId,
+    e.minrank != null ? e.minrank : 0,
+    safeTopic,
+    safeUser,
+    e.keywords || ''
+  ].join('|');
+}
+
 function compareSearchEntriesDesc(a, b) {
   if (a.date !== b.date) return b.date.localeCompare(a.date);
   if (a.msgnum !== b.msgnum) return b.msgnum - a.msgnum;
   return b.idx - a.idx;
 }
 
-function insertSearchEntry(entry) {
-  if (!searchIndex.length || compareSearchEntriesDesc(entry, searchIndex[0]) <= 0) {
-    searchIndex.unshift(entry);
-    return;
+async function loadSearchDayEntries(dayKey) {
+  const fDrive = getForumsDrive();
+  if (!fDrive) return [];
+  const res = await DOS.fileLoad(fDrive, '/', `${SEARCH_DIR}/${dayKey}.txt`, 'system');
+  if (!res.success || !res.content) return [];
+  const out = [];
+  for (const line of String(res.content).split(/\r?\n/)) {
+    const parsed = parseSearchLine(line.trim());
+    if (parsed) out.push(parsed);
   }
-  for (let i = 1; i < searchIndex.length; i++) {
-    if (compareSearchEntriesDesc(entry, searchIndex[i]) <= 0) {
-      searchIndex.splice(i, 0, entry);
-      return;
-    }
-  }
-  searchIndex.push(entry);
+  out.sort(compareSearchEntriesDesc);
+  return out;
 }
 
-async function buildSearchIndex() {
-  const fDrive = getForumsDrive();
-  if (!fDrive) {
-    searchIndex = [];
+async function writeSearchDayEntries(dayKey, entries) {
+  const relPath = `${SEARCH_DIR}/${dayKey}.txt`;
+  if (!entries.length) {
+    await deleteForumFile(relPath);
     return;
   }
+  entries.sort(compareSearchEntriesDesc);
+  const text = entries.map(serializeSearchEntry).join('\n') + '\n';
+  await saveForumFile(relPath, text, 'system');
+}
 
-  const nextIndex = [];
+async function addSearchEntry(entry) {
+  const dayKey = dayKeyFromDate(entry.date);
+  const targetId = `${entry.msgnum}-${entry.idx}`;
+  return await enqueueSearchDay(dayKey, async () => {
+    const entries = await loadSearchDayEntries(dayKey);
+    const filtered = entries.filter(e => !(e.code === entry.code && e.targetId === targetId));
+    filtered.push(Object.assign({}, entry, { targetId }));
+    await writeSearchDayEntries(dayKey, filtered);
+  });
+}
+
+async function removeSearchEntriesByDay(removalsMap) {
+  // removalsMap: Map<dayKey, Array<{ code, targetId }>>
+  for (const [dayKey, targets] of removalsMap.entries()) {
+    await enqueueSearchDay(dayKey, async () => {
+      const entries = await loadSearchDayEntries(dayKey);
+      if (!entries.length) return;
+      const targetKeys = new Set(targets.map(t => `${t.code}|${t.targetId}`));
+      const kept = entries.filter(e => !targetKeys.has(`${e.code}|${e.targetId}`));
+      if (kept.length !== entries.length) {
+        await writeSearchDayEntries(dayKey, kept);
+      }
+    });
+  }
+}
+
+async function updateSearchDayEntries(dayKey, mutatorFn) {
+  return await enqueueSearchDay(dayKey, async () => {
+    const entries = await loadSearchDayEntries(dayKey);
+    if (!entries.length) return;
+    if (mutatorFn(entries) !== false) {
+      await writeSearchDayEntries(dayKey, entries);
+    }
+  });
+}
+
+async function listSearchDaysDesc() {
+  const fDrive = getForumsDrive();
+  if (!fDrive || !(await DOS.dirExists(fDrive, SEARCH_DIR))) return [];
+  const dir = await DOS.getDirEntries(fDrive, SEARCH_DIR, { includeSizes: false });
+  const days = [];
+  for (const f of dir.files || []) {
+    const base = DOS.rawBaseName(f.name);
+    const m = /^(\d{8})\.txt$/.exec(base);
+    if (m) days.push(m[1]);
+  }
+  days.sort((a, b) => b.localeCompare(a));
+  return days;
+}
+
+async function rebuildSearchIndex() {
+  const fDrive = getForumsDrive();
+  if (!fDrive) return 0;
+  const driveObj = DOS.getDrive(fDrive);
+  if (driveObj && driveObj.readOnly) return 0;
+
+  // Clear existing daily search index files
+  const existingDays = await listSearchDaysDesc();
+  for (const dayKey of existingDays) {
+    await deleteForumFile(`${SEARCH_DIR}/${dayKey}.txt`);
+  }
+
+  // Ensure forums:/s/search directory exists even when there are 0 posts
+  if (!(await DOS.dirExists(fDrive, 's'))) {
+    await DOS.dirMake(fDrive, '/', 's', 'system');
+  }
+  if (!(await DOS.dirExists(fDrive, SEARCH_DIR))) {
+    await DOS.dirMake(fDrive, '/', SEARCH_DIR, 'system');
+  }
+
+  const byDay = new Map();
   const boards = await loadBoards();
+  let total = 0;
 
   for (const b of boards) {
     const threads = await loadBoardThreads(b.code);
@@ -204,93 +318,58 @@ async function buildSearchIndex() {
         if (!pRes.success) continue;
         const lines  = String(pRes.content || '').split(/\r?\n/);
         const author = lines[1] || 'Unknown';
-        const date   = lines[2] || t.date || '';
+        const date   = lines[2] || t.date || DOS.timestamp();
         const body   = lines.slice(3).join('\n');
+        const dayKey = dayKeyFromDate(date);
 
-        nextIndex.push({
+        if (!byDay.has(dayKey)) byDay.set(dayKey, []);
+        byDay.get(dayKey).push({
+          date:      date,
+          section:   'forums',
           code:      b.code,
+          action:    'read',
+          targetId:  `${t.msgnum}-${idx}`,
           msgnum:    t.msgnum,
           idx:       idx,
+          minrank:   b.minrank || 0,
           topic:     t.topic,
           author:    author,
           authorKey: author.toLowerCase(),
-          date:      date,
           keywords:  extractKeywords(body)
         });
+        total++;
       }
     }
   }
 
-  nextIndex.sort(compareSearchEntriesDesc);
-  searchIndex = nextIndex;
-  console.log('  [Forums] Indexed ' + searchIndex.length + ' post(s) in RAM.');
-}
-
-// ── Startup Hydration (qandy:/ -> forums:/ RAM) ───────────────────────────────
-
-async function hydrateTree(subDir) {
-  const fDrive = getForumsDrive();
-  const qDrive = getPersistDrive();
-  if (!fDrive || !qDrive || !Upstash.isConfigured()) return;
-
-  const qDriveObj = DOS.getDrive(qDrive);
-  const ns = Upstash.getNamespace(qDriveObj);
-  const gate = subDir.split('/')[0];
-  const rest = subDir.split('/').slice(1).join('/');
-  const filePrefix = ns + ':' + gate + ':' + rest + '/';
-
-  const fScan = await Upstash.scanKeys(filePrefix.replace(/[\\*?\[\]]/g, '\\$&') + '*');
-
-  if (fScan.ok && fScan.keys.length > 0) {
-    const mget = await Upstash.mgetValues(fScan.keys);
-    if (mget.ok) {
-      for (let i = 0; i < fScan.keys.length; i++) {
-        const k = fScan.keys[i];
-        const relFile = subDir + '/' + k.substring(filePrefix.length);
-        const val = mget.values[i] == null ? '' : mget.values[i];
-        await saveWithDirFallback(fDrive, relFile, val, 'system');
-      }
-      console.log('  [Forums] Hydrated ' + fScan.keys.length + ' file(s) from ' + qDrive + ':/' + subDir + '/');
-    }
+  for (const [dayKey, entries] of byDay.entries()) {
+    await enqueueSearchDay(dayKey, () => writeSearchDayEntries(dayKey, entries));
   }
 
-  // Seed any files from cylon-forums.gfx that do not yet exist in qandy:/
-  const existingOnUpstash = new Set((fScan.ok ? fScan.keys : []).map(k => subDir + '/' + k.substring(filePrefix.length)));
-  const ramScan = await DOS.fileSearch(fDrive, subDir + '/*');
-  if (ramScan.success && ramScan.results.length > 0) {
-    let seeded = 0;
-    for (const item of ramScan.results) {
-      if (item.name.indexOf(subDir + '/') !== 0) continue;
-      if (existingOnUpstash.has(item.name)) continue;
-      const loaded = await DOS.fileLoad(fDrive, '/', item.name, 'system');
-      if (loaded.success) {
-        await DOS.fileSave(qDrive, '/', item.name, loaded.content, 'system', 'system');
-        seeded++;
-      }
-    }
-    if (seeded > 0) {
-      console.log('  [Forums] Seeded ' + seeded + ' file(s) to ' + qDrive + ':/' + subDir + '/');
-    }
-  }
+  console.log('  [Forums] Built ' + byDay.size + ' daily search file(s) (' + total + ' post(s)) in ' + fDrive + ':/' + SEARCH_DIR + '/');
+  return total;
 }
 
 async function init(deps) {
-  DOS              = deps.dos;
-  getPlayerIndex   = deps.getPlayers       || getPlayerIndex;
-  getKickedMap     = deps.getKicked        || getKickedMap;
-  kickPlayerHook   = deps.removeFromWorld  || null;
-  parseStatusFn    = deps.parseStatus      || defaultParseStatus;
-  parseDurationFn  = deps.parseDuration    || defaultParseDuration;
-  getUserAuthDrive = deps.getUserAuthDrive || (() => getPersistDrive());
+  DOS                 = deps.dos;
+  getPlayerIndex      = deps.getPlayers        || getPlayerIndex;
+  getKickedMap        = deps.getKicked         || getKickedMap;
+  kickPlayerHook      = deps.removeFromWorld   || null;
+  parseStatusFn       = deps.parseStatus       || defaultParseStatus;
+  parseDurationFn     = deps.parseDuration     || defaultParseDuration;
+  getUserAuthDrive    = deps.getUserAuthDrive  || (() => DOS ? DOS.resolveDriveName('qandy') : null);
+  loadUserAuthFn      = deps.loadUserAuth      || null;
+  saveUserAuthFn      = deps.saveUserAuth      || null;
   resolveAuthCookieFn = deps.resolveAuthCookie || null;
   revokeAuthCookieFn  = deps.revokeAuthCookie  || null;
 
   const fDrive = getForumsDrive();
   if (!fDrive) return;
 
-  await hydrateTree(FORUMS_DIR);
-  await hydrateTree(PROFILES_DIR);
-  await buildSearchIndex();
+  // One-time migration: only rebuild from msg files if s/search doesn't exist yet
+  if (!(await DOS.dirExists(fDrive, SEARCH_DIR))) {
+    await rebuildSearchIndex();
+  }
 }
 
 // ── Helpers & Parsers ─────────────────────────────────────────────────────────
@@ -348,31 +427,17 @@ function cleanBodyText(str, maxLen) {
     .slice(0, maxLen || 8000);
 }
 
-// Reads from forums:/p/forums/<user> RAM first; falls back once to qandy:/ and caches in RAM
 async function loadProfile(userKey) {
   const key = String(userKey || '').trim().toLowerCase();
   if (!key) return null;
-  const fDrive = getForumsDrive();
-  const qDrive = getPersistDrive();
-  const relPath = PROFILES_DIR + '/' + key;
+  const pDrive = getProfileDrive();
+  if (!pDrive) return null;
 
-  let raw = null;
-  if (fDrive) {
-    const fRes = await DOS.fileLoad(fDrive, '/', relPath, 'system');
-    if (fRes.success && fRes.content) raw = fRes.content;
-  }
-  if (raw === null && qDrive) {
-    const qRes = await DOS.fileLoad(qDrive, '/', relPath, 'system');
-    if (qRes.success && qRes.content) {
-      raw = qRes.content;
-      if (fDrive) {
-        await DOS.fileSave(fDrive, '/', relPath, raw, 'system', 'system');
-      }
-    }
-  }
-  if (!raw) return null;
+  const res = await DOS.fileLoad(pDrive, '/', PROFILES_DIR + '/' + key, 'system');
+  if (!res.success || !res.content) return null;
+
   try {
-    const obj = JSON.parse(raw);
+    const obj = JSON.parse(res.content);
     obj.rank = normalizeRank(obj.rank);
     obj.status = obj.status || 'player';
     return obj;
@@ -382,13 +447,16 @@ async function loadProfile(userKey) {
 }
 
 async function saveProfile(userKey, rec) {
+  const pDrive = getProfileDrive();
+  if (!pDrive) throw new Error('qandy:/ drive is not mounted');
   const key = String(userKey || '').trim().toLowerCase();
   const payload = JSON.stringify(rec, null, 2);
-  await syncSave(PROFILES_DIR + '/' + key, payload, key);
+  const res = await saveWithDirFallback(pDrive, PROFILES_DIR + '/' + key, payload, key);
+  if (!res.success) throw new Error(res.error || 'Failed to save forum profile');
 }
 
 async function getTosText() {
-  const qDrive = getPersistDrive();
+  const qDrive = DOS ? DOS.resolveDriveName('qandy') : null;
   if (qDrive) {
     const qRes = await DOS.fileLoad(qDrive, '/', TOS_FILE, 'system');
     if (qRes.success && qRes.content != null) {
@@ -434,7 +502,9 @@ async function getPublicPost(code, msgnum, idx) {
 }
 
 async function onPlayerLogin(player) {
-  if (!player || !player.userKey || !getForumsDrive()) return;
+  const pDrive = getProfileDrive();
+  if (!player || !player.userKey || !pDrive) return;
+
   const existing = await loadProfile(player.userKey);
   player.prevLastLogin = (existing && existing.lastLogin) ? existing.lastLogin : '';
 
@@ -446,12 +516,7 @@ async function onPlayerLogin(player) {
     avatarBg:  player.avatarBg || '',
     signature: '',
     created:   player.created || DOS.timestamp(),
-    lastLogin: DOS.timestamp(),
-    item:      'Sa',
-    sector:    '',
-    z:         '',
-    server:    '',
-    inventory: ''
+    lastLogin: DOS.timestamp()
   }, existing || {}, {
     username:  player.username || (existing && existing.username) || player.userKey,
     status:    player.status || (existing && existing.status) || 'player',
@@ -459,8 +524,10 @@ async function onPlayerLogin(player) {
   });
   rec.rank = normalizeRank(rec.rank);
 
-  const fDrive = getForumsDrive();
-  await DOS.fileSave(fDrive, '/', PROFILES_DIR + '/' + player.userKey, JSON.stringify(rec, null, 2), 'system', 'system');
+  const pObj = DOS.getDrive(pDrive);
+  if (pObj && !pObj.readOnly) {
+    await saveProfile(player.userKey, rec);
+  }
 }
 
 async function loadCategories() {
@@ -499,7 +566,7 @@ async function saveBoards(boards) {
   const text = boards.map(b =>
     [b.catIdx, b.name, b.desc, b.code, b.readonly, b.openforum, b.minrank, b.membersonly].join('|')
   ).join('\n') + (boards.length ? '\n' : '');
-  await syncSave(BOARDS_FILE, text, 'admin');
+  await saveForumFile(BOARDS_FILE, text, 'admin');
 }
 
 async function loadBoardLib(code) {
@@ -512,7 +579,7 @@ async function loadBoardLib(code) {
 }
 
 async function saveBoardLib(code, lib) {
-  await syncSave(FORUMS_DIR + '/' + code + '.lib', JSON.stringify(lib), 'system');
+  await saveForumFile(FORUMS_DIR + '/' + code + '.lib', JSON.stringify(lib), 'system');
 }
 
 async function loadBoardThreads(code) {
@@ -534,7 +601,6 @@ async function loadBoardThreads(code) {
       lock:    p[7] === '1' ? 1 : 0
     });
   }
-  // Stickies first, then newest activity descending
   list.sort((a, b) => {
     if (a.stick !== b.stick) return b.stick - a.stick;
     return b.date.localeCompare(a.date);
@@ -550,7 +616,7 @@ async function saveBoardThreads(code, threads) {
   const text = threads.map(t =>
     [t.stick ? 1 : 0, t.date, t.topic, t.poster, t.msgnum, t.replies, t.starter, t.lock ? 1 : 0].join('|')
   ).join('\n') + (threads.length ? '\n' : '');
-  await syncSave(FORUMS_DIR + '/' + code + '.txt', text, 'system');
+  await saveForumFile(FORUMS_DIR + '/' + code + '.txt', text, 'system');
 }
 
 function canReadBoard(board, viewer) {
@@ -629,6 +695,7 @@ async function resolveViewer(req, session) {
   }
 
   let prof = await loadProfile(p.userKey);
+  const pDriveObj = DOS.getDrive(getProfileDrive());
   if (!prof) {
     prof = {
       username: p.username || p.userKey,
@@ -640,14 +707,18 @@ async function resolveViewer(req, session) {
       created: p.created || DOS.timestamp(),
       lastLogin: DOS.timestamp()
     };
-    await saveProfile(p.userKey, prof);
+    if (pDriveObj && !pDriveObj.readOnly) {
+      await saveProfile(p.userKey, prof);
+    }
   }
 
   const stInfo = parseStatusFn(prof.status);
   if (stInfo.expired) {
     prof.status = 'player';
     p.status = 'player';
-    await saveProfile(p.userKey, prof);
+    if (pDriveObj && !pDriveObj.readOnly) {
+      await saveProfile(p.userKey, prof);
+    }
   } else {
     p.status = prof.status;
   }
@@ -696,7 +767,7 @@ async function handleRequest(req, res, rawPayload, session) {
   }
 
   if (!getForumsDrive()) {
-    return send(false, { error: 'Forums RAM drive (forums:/) is not mounted.' });
+    return send(false, { error: 'Forums drive (forums:/) is not mounted.' });
   }
 
   let body;
@@ -894,56 +965,96 @@ async function handleRequest(req, res, rawPayload, session) {
         }
 
         const sinceDate = (newOnly && viewer && viewer.prevLastLogin) ? viewer.prevLastLogin : '';
-        const matches = [];
+        const sinceDay  = sinceDate ? sinceDate.slice(0, 8) : '';
 
-        for (let i = 0; i < searchIndex.length; i++) {
-          const entry = searchIndex[i];
+        const allDays = await listSearchDaysDesc();
+        const curDay  = (body.cursor && /^\d{8}$/.test(String(body.cursor.day || '')))
+          ? String(body.cursor.day)
+          : null;
+        const curSkip = (body.cursor && body.cursor.skip > 0)
+          ? (parseInt(body.cursor.skip, 10) || 0)
+          : 0;
 
-          // searchIndex is sorted newest-first, so we can stop once older than prevLastLogin
-          if (sinceDate && entry.date <= sinceDate) break;
+        let startFileIdx = 0;
+        if (curDay) {
+          startFileIdx = allDays.findIndex(d => d <= curDay);
+          if (startFileIdx === -1) startFileIdx = allDays.length;
+        }
 
-          const boardObj = readableBoards.get(entry.code);
-          if (!boardObj) continue;
-          if (boardFilter && entry.code !== boardFilter) continue;
-          if (userFilter && entry.authorKey !== userFilter) continue;
+        const results = [];
+        let hasMore = false;
+        let nextCursor = null;
 
-          if (searchWords.length > 0) {
-            const titleKw = extractKeywords(entry.topic);
-            const haystack = ' ' + entry.keywords + (titleKw ? (' ' + titleKw) : '') + ' ';
-            let allMatched = true;
-            for (let k = 0; k < searchWords.length; k++) {
-              if (haystack.indexOf(' ' + searchWords[k]) === -1) {
-                allMatched = false;
-                break;
-              }
+        for (let di = startFileIdx; di < allDays.length; di++) {
+          const dayKey = allDays[di];
+          if (sinceDay && dayKey < sinceDay) break;
+
+          const dayEntries = await loadSearchDayEntries(dayKey);
+          const skipTarget = (curDay && dayKey === curDay) ? curSkip : 0;
+          let matchedInDay = 0;
+          let hitSinceCutoff = false;
+
+          for (let i = 0; i < dayEntries.length; i++) {
+            const entry = dayEntries[i];
+
+            if (sinceDate && entry.date <= sinceDate) {
+              hitSinceCutoff = true;
+              break;
             }
-            if (!allMatched) continue;
+
+            const boardObj = readableBoards.get(entry.code);
+            if (!boardObj) continue;
+            if (boardFilter && entry.code !== boardFilter) continue;
+            if (userFilter && entry.authorKey !== userFilter) continue;
+
+            if (searchWords.length > 0) {
+              const titleKw = extractKeywords(entry.topic);
+              const haystack = ' ' + entry.keywords + (titleKw ? (' ' + titleKw) : '') + ' ';
+              let allMatched = true;
+              for (let k = 0; k < searchWords.length; k++) {
+                if (haystack.indexOf(' ' + searchWords[k]) === -1) {
+                  allMatched = false;
+                  break;
+                }
+              }
+              if (!allMatched) continue;
+            }
+
+            if (matchedInDay < skipTarget) {
+              matchedInDay++;
+              continue;
+            }
+
+            if (results.length < SEARCH_PER_PG) {
+              results.push({
+                code:       entry.code,
+                boardName:  boardObj.name,
+                msgnum:     entry.msgnum,
+                idx:        entry.idx,
+                threadPage: Math.floor(entry.idx / POSTS_PER_PG) + 1,
+                topic:      entry.topic,
+                author:     entry.author,
+                date:       entry.date
+              });
+              matchedInDay++;
+            } else {
+              // Found a 21st match -> we know another page exists, stop immediately
+              hasMore = true;
+              nextCursor = { day: dayKey, skip: matchedInDay };
+              break;
+            }
           }
 
-          matches.push({
-            code:       entry.code,
-            boardName:  boardObj.name,
-            msgnum:     entry.msgnum,
-            idx:        entry.idx,
-            threadPage: Math.floor(entry.idx / POSTS_PER_PG) + 1,
-            topic:      entry.topic,
-            author:     entry.author,
-            date:       entry.date
-          });
+          if (hasMore || hitSinceCutoff) break;
         }
 
         const page = Math.max(1, parseInt(body.page, 10) || 1);
-        const totalResults = matches.length;
-        const totalPages = Math.max(1, Math.ceil(totalResults / SEARCH_PER_PG));
-        const curPage = Math.min(page, totalPages);
-        const start = (curPage - 1) * SEARCH_PER_PG;
-
         return send(true, {
-          page: curPage,
-          totalPages,
-          totalResults,
+          page,
+          hasMore,
+          nextCursor,
           sinceDate,
-          results: matches.slice(start, start + SEARCH_PER_PG)
+          results
         });
       }
 
@@ -979,18 +1090,21 @@ async function handleRequest(req, res, rawPayload, session) {
           });
 
           const fileContent = `${title}\n${viewer.username}\n${ts}\n${text}`;
-          await syncSave(`${FORUMS_DIR}/${code}/msg-${msgnum}-0.txt`, fileContent, viewer.username);
+          await saveForumFile(`${FORUMS_DIR}/${code}/msg-${msgnum}-0.txt`, fileContent, viewer.username);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
 
-          insertSearchEntry({
+          await addSearchEntry({
+            date:      ts,
+            section:   'forums',
             code:      board.code,
+            action:    'read',
             msgnum:    msgnum,
             idx:       0,
+            minrank:   board.minrank || 0,
             topic:     title,
             author:    viewer.username,
             authorKey: viewer.userKey,
-            date:      ts,
             keywords:  extractKeywords(text)
           });
 
@@ -1040,18 +1154,21 @@ async function handleRequest(req, res, rawPayload, session) {
           thread.poster  = viewer.username;
 
           const fileContent = `Re: ${thread.topic}\n${viewer.username}\n${ts}\n${text}`;
-          await syncSave(`${FORUMS_DIR}/${code}/msg-${msgnum}-${nextReply}.txt`, fileContent, viewer.username);
+          await saveForumFile(`${FORUMS_DIR}/${code}/msg-${msgnum}-${nextReply}.txt`, fileContent, viewer.username);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
 
-          insertSearchEntry({
+          await addSearchEntry({
+            date:      ts,
+            section:   'forums',
             code:      board.code,
+            action:    'read',
             msgnum:    msgnum,
             idx:       nextReply,
+            minrank:   board.minrank || 0,
             topic:     thread.topic,
             author:    viewer.username,
             authorKey: viewer.userKey,
-            date:      ts,
             keywords:  extractKeywords(text)
           });
 
@@ -1093,7 +1210,7 @@ async function handleRequest(req, res, rawPayload, session) {
             return send(false, { error: 'Permission denied.' });
           }
 
-          await syncSave(pathRel, `${title}\n${author}\n${date}\n${text}`, author);
+          await saveForumFile(pathRel, `${title}\n${author}\n${date}\n${text}`, author);
 
           const topicRenamed = (idx === 0 && newTitle && newTitle !== thread.topic);
           if (topicRenamed) {
@@ -1101,12 +1218,46 @@ async function handleRequest(req, res, rawPayload, session) {
             await saveBoardThreads(code, threads);
           }
 
+          const postDayKey = dayKeyFromDate(date);
           const updatedKeywords = extractKeywords(text);
-          for (let i = 0; i < searchIndex.length; i++) {
-            const e = searchIndex[i];
-            if (e.code === code && e.msgnum === msgnum) {
-              if (topicRenamed) e.topic = newTitle;
-              if (e.idx === idx) e.keywords = updatedKeywords;
+          await updateSearchDayEntries(postDayKey, entries => {
+            let changed = false;
+            for (const e of entries) {
+              if (e.code === code && e.msgnum === msgnum && e.idx === idx) {
+                if (topicRenamed) e.topic = newTitle;
+                e.keywords = updatedKeywords;
+                changed = true;
+              } else if (topicRenamed && e.code === code && e.msgnum === msgnum) {
+                e.topic = newTitle;
+                changed = true;
+              }
+            }
+            return changed;
+          });
+
+          if (topicRenamed && thread.replies > 0) {
+            const replyDays = new Set();
+            for (let r = 1; r <= thread.replies; r++) {
+              const rRes = await DOS.fileLoad(fDrive, '/', `${FORUMS_DIR}/${code}/msg-${msgnum}-${r}.txt`, 'system');
+              if (rRes.success) {
+                const rDate = String(rRes.content || '').split(/\r?\n/)[2];
+                if (rDate) {
+                  const rDay = dayKeyFromDate(rDate);
+                  if (rDay !== postDayKey) replyDays.add(rDay);
+                }
+              }
+            }
+            for (const rDay of replyDays) {
+              await updateSearchDayEntries(rDay, entries => {
+                let changed = false;
+                for (const e of entries) {
+                  if (e.code === code && e.msgnum === msgnum) {
+                    e.topic = newTitle;
+                    changed = true;
+                  }
+                }
+                return changed;
+              });
             }
           }
 
@@ -1128,13 +1279,21 @@ async function handleRequest(req, res, rawPayload, session) {
 
           const fDrive = getForumsDrive();
           const oldReplies = thread.replies;
-          await syncDelete(`${FORUMS_DIR}/${code}/msg-${msgnum}-${idx}.txt`);
+          const delPath = `${FORUMS_DIR}/${code}/msg-${msgnum}-${idx}.txt`;
+          const delRes  = await DOS.fileLoad(fDrive, '/', delPath, 'system');
+          const delDate = delRes.success ? String(delRes.content || '').split(/\r?\n/)[2] : '';
+          await deleteForumFile(delPath);
 
+          const shiftsByDay = new Map(); // dayKey -> Array<{ oldId, newId }>
           for (let j = idx + 1; j <= oldReplies; j++) {
             const nextFile = await DOS.fileLoad(fDrive, '/', `${FORUMS_DIR}/${code}/msg-${msgnum}-${j}.txt`, 'system');
             if (nextFile.success) {
-              await syncSave(`${FORUMS_DIR}/${code}/msg-${msgnum}-${j - 1}.txt`, nextFile.content, 'system');
-              await syncDelete(`${FORUMS_DIR}/${code}/msg-${msgnum}-${j}.txt`);
+              await saveForumFile(`${FORUMS_DIR}/${code}/msg-${msgnum}-${j - 1}.txt`, nextFile.content, 'system');
+              await deleteForumFile(`${FORUMS_DIR}/${code}/msg-${msgnum}-${j}.txt`);
+              const rDate = String(nextFile.content || '').split(/\r?\n/)[2];
+              const rDay  = dayKeyFromDate(rDate);
+              if (!shiftsByDay.has(rDay)) shiftsByDay.set(rDay, []);
+              shiftsByDay.get(rDay).push({ oldId: `${msgnum}-${j}`, newId: `${msgnum}-${j - 1}` });
             }
           }
 
@@ -1144,13 +1303,25 @@ async function handleRequest(req, res, rawPayload, session) {
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
 
-          searchIndex = searchIndex.filter(e => {
-            if (e.code === code && e.msgnum === msgnum) {
-              if (e.idx === idx) return false;
-              if (e.idx > idx) e.idx -= 1;
-            }
-            return true;
-          });
+          if (delDate) {
+            const remMap = new Map([[dayKeyFromDate(delDate), [{ code, targetId: `${msgnum}-${idx}` }]]]);
+            await removeSearchEntriesByDay(remMap);
+          }
+          for (const [sDay, shifts] of shiftsByDay.entries()) {
+            const mapOldToNew = new Map(shifts.map(s => [s.oldId, s.newId]));
+            await updateSearchDayEntries(sDay, entries => {
+              let changed = false;
+              for (const e of entries) {
+                if (e.code === code && mapOldToNew.has(e.targetId)) {
+                  const nextId = mapOldToNew.get(e.targetId);
+                  e.targetId = nextId;
+                  e.idx = parseInt(nextId.split('-')[1], 10);
+                  changed = true;
+                }
+              }
+              return changed;
+            });
+          }
 
           return send(true, {});
         });
@@ -1167,16 +1338,25 @@ async function handleRequest(req, res, rawPayload, session) {
           if (idx === -1) return send(false, { error: 'Thread not found.' });
           const removed = threads.splice(idx, 1)[0];
 
+          const fDrive = getForumsDrive();
+          const remMap = new Map();
           for (let r = 0; r <= removed.replies; r++) {
-            await syncDelete(`${FORUMS_DIR}/${code}/msg-${msgnum}-${r}.txt`);
+            const rel = `${FORUMS_DIR}/${code}/msg-${msgnum}-${r}.txt`;
+            const pRes = await DOS.fileLoad(fDrive, '/', rel, 'system');
+            if (pRes.success) {
+              const pDate = String(pRes.content || '').split(/\r?\n/)[2] || removed.date;
+              const dKey = dayKeyFromDate(pDate);
+              if (!remMap.has(dKey)) remMap.set(dKey, []);
+              remMap.get(dKey).push({ code, targetId: `${msgnum}-${r}` });
+            }
+            await deleteForumFile(rel);
           }
           const lib = await loadBoardLib(code);
           lib.topics  = Math.max(0, (lib.topics || 0) - 1);
           lib.replies = Math.max(0, (lib.replies || 0) - removed.replies);
           await saveBoardThreads(code, threads);
           await saveBoardLib(code, lib);
-
-          searchIndex = searchIndex.filter(e => !(e.code === code && e.msgnum === msgnum));
+          await removeSearchEntriesByDay(remMap);
 
           return send(true, {});
         });
@@ -1229,14 +1409,41 @@ async function handleRequest(req, res, rawPayload, session) {
           srcLib.topics  = Math.max(0, (srcLib.topics || 0) - 1);
           srcLib.replies = Math.max(0, (srcLib.replies || 0) - moved.replies);
 
+          const destBoard = boards.find(b => b.code === destCode);
           const fDrive = getForumsDrive();
+          const remMap = new Map();
+          const adds = [];
+
           for (let r = 0; r <= moved.replies; r++) {
             const oldRel = `${FORUMS_DIR}/${srcCode}/msg-${msgnum}-${r}.txt`;
             const newRel = `${FORUMS_DIR}/${destCode}/msg-${newMsgNum}-${r}.txt`;
             const fRes = await DOS.fileLoad(fDrive, '/', oldRel, 'system');
             if (fRes.success) {
-              await syncSave(newRel, fRes.content, 'system');
-              await syncDelete(oldRel);
+              await saveForumFile(newRel, fRes.content, 'system');
+              await deleteForumFile(oldRel);
+
+              const lines  = String(fRes.content || '').split(/\r?\n/);
+              const author = lines[1] || 'Unknown';
+              const pDate  = lines[2] || moved.date;
+              const body   = lines.slice(3).join('\n');
+              const dKey   = dayKeyFromDate(pDate);
+
+              if (!remMap.has(dKey)) remMap.set(dKey, []);
+              remMap.get(dKey).push({ code: srcCode, targetId: `${msgnum}-${r}` });
+
+              adds.push({
+                date:      pDate,
+                section:   'forums',
+                code:      destCode,
+                action:    'read',
+                msgnum:    newMsgNum,
+                idx:       r,
+                minrank:   destBoard ? (destBoard.minrank || 0) : 0,
+                topic:     moved.topic,
+                author:    author,
+                authorKey: author.toLowerCase(),
+                keywords:  extractKeywords(body)
+              });
             }
           }
 
@@ -1248,13 +1455,8 @@ async function handleRequest(req, res, rawPayload, session) {
           await saveBoardThreads(destCode, destThreads);
           await saveBoardLib(destCode, destLib);
 
-          for (let i = 0; i < searchIndex.length; i++) {
-            const e = searchIndex[i];
-            if (e.code === srcCode && e.msgnum === msgnum) {
-              e.code = destCode;
-              e.msgnum = newMsgNum;
-            }
-          }
+          await removeSearchEntriesByDay(remMap);
+          for (const a of adds) await addSearchEntry(a);
 
           return send(true, { destCode, msgnum: newMsgNum });
         });
@@ -1321,17 +1523,24 @@ async function handleRequest(req, res, rawPayload, session) {
         prof.status = newStatus;
         await saveProfile(targetKey, prof);
 
-        // Sync ban/unban to global auth record qandy:/u/<user>
         if (kind === 'ban' || kind === 'unban') {
           const authDrive = getUserAuthDrive('forums');
           if (authDrive) {
-            const uLoad = await DOS.fileLoad(authDrive, '/', 'u/' + targetKey, 'system');
-            if (uLoad.success && uLoad.content) {
-              try {
-                const uRec = JSON.parse(uLoad.content);
-                uRec.status = newStatus;
-                await DOS.fileSave(authDrive, '/', 'u/' + targetKey, JSON.stringify(uRec, null, 2), 'system', 'system');
-              } catch (e) {}
+            if (loadUserAuthFn && saveUserAuthFn) {
+              const uLoad = await loadUserAuthFn(authDrive, targetKey);
+              if (uLoad.success && uLoad.record) {
+                uLoad.record.status = newStatus;
+                await saveUserAuthFn(authDrive, targetKey, uLoad.record, false);
+              }
+            } else {
+              const uLoad = await DOS.fileLoad(authDrive, '/', 'u/user-' + targetKey, 'system');
+              if (uLoad.success && uLoad.content) {
+                try {
+                  const uRec = JSON.parse(uLoad.content);
+                  uRec.status = newStatus;
+                  await DOS.fileSave(authDrive, '/', 'u/user-' + targetKey, JSON.stringify(uRec, null, 2), 'system', 'system');
+                } catch (e) {}
+              }
             }
           }
         }
@@ -1375,7 +1584,7 @@ async function handleRequest(req, res, rawPayload, session) {
           boards.push({ catIdx, name, desc, code, readonly, openforum: 0, minrank: 0, membersonly });
           await saveBoards(boards);
           await saveBoardLib(code, { topics: 0, replies: 0, lastdate: '', lastpost: '', nextmsg: 1 });
-          await syncSave(`${FORUMS_DIR}/${code}.txt`, '', 'admin');
+          await saveForumFile(`${FORUMS_DIR}/${code}.txt`, '', 'admin');
           return send(true, { code });
         });
       }
@@ -1424,7 +1633,6 @@ async function handleRequest(req, res, rawPayload, session) {
         });
       }
 
-      // === ADMIN DELETE FORUM (REMARK OUT AFTER DEV) ===
       case 'delboard': {
         if (!viewer || viewer.rank !== 'Admin') return send(false, { error: 'Admin access required.' });
         const code = String(body.code || '').trim().toLowerCase();
@@ -1435,20 +1643,28 @@ async function handleRequest(req, res, rawPayload, session) {
           const threads = await loadBoardThreads(code);
           for (const t of threads) {
             for (let r = 0; r <= t.replies; r++) {
-              await syncDelete(`${FORUMS_DIR}/${code}/msg-${t.msgnum}-${r}.txt`);
+              await deleteForumFile(`${FORUMS_DIR}/${code}/msg-${t.msgnum}-${r}.txt`);
             }
           }
-          await syncDelete(`${FORUMS_DIR}/${code}.txt`);
-          await syncDelete(`${FORUMS_DIR}/${code}.lib`);
+          await deleteForumFile(`${FORUMS_DIR}/${code}.txt`);
+          await deleteForumFile(`${FORUMS_DIR}/${code}.lib`);
           boards.splice(idx, 1);
           await saveBoards(boards);
 
-          searchIndex = searchIndex.filter(e => e.code !== code);
+          const allDays = await listSearchDaysDesc();
+          for (const dKey of allDays) {
+            await updateSearchDayEntries(dKey, entries => {
+              const prevLen = entries.length;
+              for (let i = entries.length - 1; i >= 0; i--) {
+                if (entries[i].code === code) entries.splice(i, 1);
+              }
+              return entries.length !== prevLen;
+            });
+          }
 
           return send(true, {});
         });
       }
-      // === END ADMIN DELETE FORUM ===
 
       default:
         return send(false, { error: 'Unknown FORUM action: ' + action });

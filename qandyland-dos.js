@@ -3,9 +3,9 @@
 //
 // ──── Qandyland DOS – Storage & Mount Layer ──────────────────────────────────
 //
-// RAM, ROM, and Upstash mount table, clean drive names, quotas, read-only
-// images, JSON archive import/export, and async file/dir operations for
-// UNIVAC, plugboard(), and the server CLI.
+// RAM, ROM, Upstash, and HDD mount table, clean drive names, quotas,
+// read-only images, JSON archive import/export, and async file/dir operations
+// for UNIVAC, plugboard(), and the server CLI.
 //
 
 var fs    = require('fs');
@@ -22,6 +22,20 @@ function getUpstashDriver() {
   } catch (e) {
     throw new Error('upstash driver (qandyland-upstash.js) is not available: ' + e.message);
   }
+}
+
+var _hdd = null;
+function getHddDriver() {
+  if (_hdd) return _hdd;
+  _hdd = require('./qandyland-hdd.js');
+  return _hdd;
+}
+
+function getExternalDriver(drive) {
+  if (!drive) return null;
+  if (drive.type === 'upstash') return getUpstashDriver();
+  if (drive.type === 'hdd') return getHddDriver();
+  return null;
 }
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -257,7 +271,7 @@ function matchPattern(name, pattern) {
   }
 }
 
-// ── Expiration / Garbage Collection (RAM/ROM) ─────────────────────────────────
+// ── Expiration / Garbage Collection (RAM/ROM/HDD) ─────────────────────────────
 
 function isExpiredTimestamp(ts, now) {
   if (!ts || ts.charAt(0) !== 'X') return false;
@@ -266,7 +280,7 @@ function isExpiredTimestamp(ts, now) {
 
 function _expireEntry(driveName, canonical, existing) {
   var drive = drives[driveName];
-  if (!drive || drive.type === 'upstash') return;
+  if (!drive || drive.type === 'upstash' || drive.type === 'hdd') return;
   _storageDelete(drive.storage, canonical);
   drive.manifestMap.delete(canonical);
   if (canonical.charAt(0) !== '<' && existing) {
@@ -283,6 +297,10 @@ function sweepExpired(driveName) {
     var dn = targetNames[i];
     var drive = drives[dn];
     if (!drive || drive.type === 'upstash' || !drive.manifestMap) continue;
+    if (drive.type === 'hdd') {
+      getHddDriver().sweepExpired(drive, dosHelpers);
+      continue;
+    }
     var expired = [];
     drive.manifestMap.forEach(function (e, key) {
       if (isExpiredTimestamp(e.timestamp, now)) {
@@ -332,7 +350,7 @@ function _debounceSaveManifestToStorage(driveName) {
 
 function _serializeManifestMapToStorage(driveName) {
   var drive = drives[driveName];
-  if (!drive || drive.type === 'upstash' || !drive.manifestMap) return;
+  if (!drive || drive.type === 'upstash' || drive.type === 'hdd' || !drive.manifestMap) return;
 
   var ts = timestamp();
   var lines = [];
@@ -370,7 +388,7 @@ function _readManifest(driveName) {
 
 function _saveManifest(driveName, entries) {
   var drive = drives[driveName];
-  if (!drive || drive.type === 'upstash') return;
+  if (!drive || drive.type === 'upstash' || drive.type === 'hdd') return;
 
   drive.manifestMap.clear();
   var currentTotalSize = 0;
@@ -418,6 +436,21 @@ async function findEntry(driveName, pathOrName) {
     return { name: ex.path, size: sz, timestamp: '', owner: 'upstash', session: 'upstash' };
   }
 
+  if (drive.type === 'hdd') {
+    getHddDriver().sweepExpired(drive, dosHelpers);
+    var hddEntry = drive.manifestMap.get(pathOrName) || null;
+    if (!hddEntry && drive.lowerMap) {
+      var mappedKey = drive.lowerMap.get(String(pathOrName == null ? '' : pathOrName).toLowerCase());
+      if (mappedKey) hddEntry = drive.manifestMap.get(mappedKey) || null;
+    }
+    if (!hddEntry) hddEntry = _findEntry(_readManifest(resolved), pathOrName);
+    if (hddEntry && isExpiredTimestamp(hddEntry.timestamp)) {
+      getHddDriver().sweepExpired(drive, dosHelpers);
+      return null;
+    }
+    return hddEntry;
+  }
+
   var entry = drive.manifestMap.get(pathOrName) || null;
   if (!entry) entry = _findEntry(_readManifest(resolved), pathOrName);
   if (entry && isExpiredTimestamp(entry.timestamp)) {
@@ -430,7 +463,7 @@ async function findEntry(driveName, pathOrName) {
 // ── Drive Stats & Debug Info ──────────────────────────────────────────────────
 
 function calculateDriveStats(drive) {
-  if (drive.type === 'upstash') {
+  if (drive.type === 'upstash' || drive.type === 'hdd') {
     return { fileCount: drive.fileCount || 0, totalSize: drive.totalSize || 0 };
   }
   if (typeof drive.fileCount === 'number' && typeof drive.totalSize === 'number') {
@@ -453,8 +486,9 @@ async function getDriveDebugInfo(driveName) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return null;
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().getDebugInfo(drive, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.getDebugInfo(drive, dosHelpers);
   }
 
   var stats = calculateDriveStats(drive);
@@ -537,6 +571,7 @@ var MOUNT_TYPES = {
   ram:     'ram',
   rom:     'rom',
   upstash: 'upstash',
+  hdd:     'hdd',
   idb:     'idb', indexdb: 'idb', indexeddb: 'idb',
   ls:      'ls', localstorage: 'ls',
   host:    'host'
@@ -561,12 +596,18 @@ function driveCreate(driveName, session, options) {
     name:             name,
     type:             options.type || 'ram',
     upstashNamespace: options.upstashNamespace || null,
+    hddSlug:          options.hddSlug || null,
+    hddFile:          options.hddFile || null,
+    hddDataDir:       options.hddDataDir || null,
+    hddDataDirName:   options.hddDataDirName || null,
+    createdIso:       options.createdIso || null,
     source:           options.source || (options.type === 'ram' ? 'ram:' : name),
     readOnly:         !!options.readOnly,
     quota:            options.quota || DEFAULT_QUOTA,
     mounted:          new Date().toISOString(),
     storage:          new Map(),
     manifestMap:      new Map(),
+    lowerMap:         options.lowerMap || new Map(),
     owner:            session || 'console',
     created:          ts,
     fileCount:        0,
@@ -575,7 +616,7 @@ function driveCreate(driveName, session, options) {
 
   mountOrder.push(name);
   if (!currentName) currentName = name;
-  if (drives[name].type !== 'upstash') {
+  if (drives[name].type !== 'upstash' && drives[name].type !== 'hdd') {
     _saveManifest(name, []);
   }
   return { success: true, result: 'drive created' };
@@ -595,6 +636,9 @@ function driveDelete(driveName) {
     clearTimeout(_manifestDebounceTimers.get(dn));
     _manifestDebounceTimers.delete(dn);
   }
+  if (drives[dn].type === 'hdd') {
+    getHddDriver().flushDriveSync(drives[dn]);
+  }
   delete drives[dn];
   delete _driveCwds[dn];
   var idx = mountOrder.indexOf(dn);
@@ -612,7 +656,7 @@ async function mount(source, name, options) {
 
   var kind = null;
   var rest = source;
-  var scheme = /^(ram|rom|upstash|idb|ls|host):([\s\S]*)$/i.exec(source);
+  var scheme = /^(ram|rom|upstash|hdd|idb|ls|host):([\s\S]*)$/i.exec(source);
   if (scheme) {
     kind = mountType(scheme[1]);
     rest = scheme[2].trim();
@@ -620,7 +664,7 @@ async function mount(source, name, options) {
 
   if (options.type != null && String(options.type).trim() !== '') {
     var wanted = mountType(options.type);
-    if (!wanted) throw new Error('unknown mount type: ' + options.type + ' (use ram, rom, or upstash)');
+    if (!wanted) throw new Error('unknown mount type: ' + options.type + ' (use ram, rom, upstash, or hdd)');
     if (kind && kind !== wanted) {
       throw new Error('source says "' + kind + ':" but the mount type is "' + wanted + '"');
     }
@@ -632,12 +676,12 @@ async function mount(source, name, options) {
     if (sLower.endsWith('.gfx') || sLower.endsWith('.json') || rest.charAt(0) === '{' || /^https?:\/\//i.test(rest)) {
       kind = 'ram';
     } else {
-      throw new Error('mount type required: ram, rom, or upstash (' + source + ')');
+      throw new Error('mount type required: ram, rom, upstash, or hdd (' + source + ')');
     }
   }
 
   if (kind === 'idb' || kind === 'ls' || kind === 'host') {
-    throw new Error('mount type "' + kind + '" is not supported on server (use ram, rom, or upstash)');
+    throw new Error('mount type "' + kind + '" is not supported on server (use ram, rom, upstash, or hdd)');
   }
 
   if (kind === 'upstash') {
@@ -666,6 +710,45 @@ async function mount(source, name, options) {
     });
     if (!upCreated.success) throw new Error(upCreated.error);
     return upDriveName;
+  }
+
+  if (kind === 'hdd') {
+    var hdd = getHddDriver();
+    var hddSpec = rest || name;
+    if (!hddSpec) throw new Error('hdd partition name required');
+    var hddInfo = hdd.loadHddPartitionForMount(hddSpec, name, options, dosHelpers, drives);
+    var hddDriveName = name || hddInfo.hddSlug;
+    if (!hddDriveName || !DRIVE_RE.test(hddDriveName) || RESERVED_NAMES.indexOf(hddDriveName.toLowerCase()) >= 0) {
+      throw new Error('invalid drive name: ' + (hddDriveName || '(empty)'));
+    }
+    if (drives[hddDriveName]) {
+      throw new Error('drive name already in use: ' + hddDriveName);
+    }
+
+    var hddCreated = driveCreate(hddDriveName, 'system', {
+      type:           'hdd',
+      source:         'hdd:' + hddInfo.hddSlug,
+      readOnly:       !!options.readOnly,
+      quota:          hddInfo.quota,
+      hddSlug:        hddInfo.hddSlug,
+      hddFile:        hddInfo.hddFile,
+      hddDataDir:     hddInfo.hddDataDir,
+      hddDataDirName: hddInfo.hddDataDirName,
+      createdIso:     hddInfo.createdIso
+    });
+    if (!hddCreated.success) throw new Error(hddCreated.error);
+
+    var mountedHdd = drives[hddDriveName];
+    mountedHdd.storage     = hddInfo.storage;
+    mountedHdd.manifestMap = hddInfo.manifestMap;
+    mountedHdd.lowerMap    = hddInfo.lowerMap;
+    mountedHdd.fileCount   = hddInfo.fileCount;
+    mountedHdd.totalSize   = hddInfo.totalSize;
+
+    if (hddInfo.needsFlush && !mountedHdd.readOnly) {
+      hdd.flushDriveSync(mountedHdd);
+    }
+    return hddDriveName;
   }
 
   var driveName = name || sourceName(rest) || (kind === 'ram' ? 'ram' : '');
@@ -772,9 +855,10 @@ async function formatDrive(name) {
   if (drive.readOnly) {
     throw new Error('drive is read-only: ' + resolved);
   }
-  if (drive.type === 'upstash') {
+  var drv = getExternalDriver(drive);
+  if (drv) {
     _driveCwds[resolved] = '/';
-    return await getUpstashDriver().formatDrive(drive);
+    return await drv.formatDrive(drive, dosHelpers);
   }
   var erased = drive.manifestMap.size;
   drive.storage.clear();
@@ -795,8 +879,9 @@ async function fileSave(driveName, cwd, name, content, session, owner, customTs,
   if (!drive) return { success: false, error: 'drive not mounted here' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileSave(drive, cwd, name, content, session, owner, customTs, dosHelpers, options);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileSave(drive, cwd, name, content, session, owner, customTs, dosHelpers, options);
   }
 
   var fname = normName(name);
@@ -807,7 +892,6 @@ async function fileSave(driveName, cwd, name, content, session, owner, customTs,
   var canonical = resolveName(cwd, fname);
   if (!canonical) return { success: false, error: 'invalid filename' };
   var existing = drive.manifestMap.get(canonical);
-
 
   if (existing && isExpiredTimestamp(existing.timestamp)) {
     _expireEntry(resolved, canonical, existing);
@@ -857,8 +941,9 @@ async function fileLoad(driveName, cwd, name, session) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileLoad(drive, cwd, name, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileLoad(drive, cwd, name, session, dosHelpers);
   }
 
   var fname = normName(name);
@@ -897,8 +982,9 @@ async function fileDelete(driveName, cwd, name, session) {
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileDelete(drive, cwd, name, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileDelete(drive, cwd, name, session, dosHelpers);
   }
 
   var fname = normName(name);
@@ -928,8 +1014,9 @@ async function fileRename(driveName, cwd, name, dest, session) {
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileRename(drive, cwd, name, dest, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileRename(drive, cwd, name, dest, session, dosHelpers);
   }
 
   var fname = normName(name);
@@ -1056,8 +1143,9 @@ async function fileExists(driveName, cwd, name) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: true, exists: false };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileExists(drive, cwd, name, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileExists(drive, cwd, name, dosHelpers);
   }
 
   var fname = normName(name);
@@ -1081,8 +1169,9 @@ async function fileSearch(driveName, pattern) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not found', results: [] };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileSearch(drive, pattern, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileSearch(drive, pattern, dosHelpers);
   }
 
   var results = [];
@@ -1116,8 +1205,9 @@ async function fileList(driveName, cwd, pattern, session) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().fileList(drive, cwd, pattern, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.fileList(drive, cwd, pattern, session, dosHelpers);
   }
 
   var dir = (cwd || '/').replace(/^\//, '').replace(/\/$/, '');
@@ -1155,8 +1245,9 @@ async function dirExists(driveName, dirPath) {
   var resolved = resolveDriveName(driveName);
   var drive = resolved ? drives[resolved] : null;
   if (!drive || !dirPath) return false;
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().dirExists(drive, dirPath);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.dirExists(drive, dirPath, dosHelpers);
   }
   var clean = String(dirPath).replace(/^\/+|\/+$/g, '');
   return drive.storage.has('<' + clean + '>');
@@ -1168,8 +1259,9 @@ async function dirMake(driveName, cwd, name, session) {
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().dirMake(drive, cwd, name, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.dirMake(drive, cwd, name, session, dosHelpers);
   }
 
   var dirName = normName(name);
@@ -1210,8 +1302,9 @@ async function dirChange(driveName, cwd, name, session) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().dirChange(drive, cwd, name, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.dirChange(drive, cwd, name, session, dosHelpers);
   }
 
   var dirName = normName(name);
@@ -1249,8 +1342,9 @@ async function dirRemove(driveName, cwd, name, session) {
   if (!drive) return { success: false, error: 'drive not mounted' };
   if (drive.readOnly) return { success: false, error: 'drive is read-only: ' + resolved };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().dirRemove(drive, cwd, name, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.dirRemove(drive, cwd, name, session, dosHelpers);
   }
 
   var dirName = normName(name);
@@ -1298,8 +1392,9 @@ async function dirList(driveName, cwd, pattern, switches, session) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) return { success: false, error: 'drive not mounted' };
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().dirList(drive, cwd, pattern, switches, session, dosHelpers);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.dirList(drive, cwd, pattern, switches, session, dosHelpers);
   }
 
   var showHidden = (switches || '').indexOf('a') >= 0;
@@ -1364,8 +1459,9 @@ async function getDirEntries(driveName, dirPath, opts) {
   var drive = resolved ? drives[resolved] : null;
   if (!drive) throw new Error('drive not found: ' + driveName);
 
-  if (drive.type === 'upstash') {
-    return await getUpstashDriver().getDirEntries(drive, dirPath, dosHelpers, opts);
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    return await drv.getDirEntries(drive, dirPath, dosHelpers, opts);
   }
 
   if (dirPath) {
@@ -1521,10 +1617,11 @@ async function exportDrive(driveName, outputFile) {
   if (!drive) return { success: false, error: 'drive not found' };
 
   var json;
-  if (drive.type === 'upstash') {
-    var upExp = await getUpstashDriver().exportDrive(drive, dosHelpers);
-    if (!upExp.success) return upExp;
-    json = upExp.json;
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    var extExp = await drv.exportDrive(drive, dosHelpers);
+    if (!extExp.success) return extExp;
+    json = extExp.json;
   } else {
     var entries = [];
     drive.manifestMap.forEach(function (e, key) {
@@ -1650,15 +1747,16 @@ async function importDriveData(driveName, rawText, session, options) {
     return da !== db ? da - db : (a < b ? -1 : 1);
   });
 
-  if (drive.type === 'upstash') {
-    var upImp = await getUpstashDriver().importDriveData(drive, dirs, files, session, replace, dosHelpers);
-    if (replace && upImp.success) {
-      var upCwd = getDriveCwd(resolved).replace(/^\/+|\/+$/g, '');
-      if (upCwd && !(await dirExists(resolved, upCwd))) {
+  var drv = getExternalDriver(drive);
+  if (drv) {
+    var extImp = await drv.importDriveData(drive, dirs, files, session, replace, dosHelpers);
+    if (replace && extImp.success) {
+      var extCwd = getDriveCwd(resolved).replace(/^\/+|\/+$/g, '');
+      if (extCwd && !(await dirExists(resolved, extCwd))) {
         setDriveCwd(resolved, '/');
       }
     }
-    return upImp;
+    return extImp;
   }
 
   if (replace) {
@@ -1720,9 +1818,19 @@ async function importDrive(driveName, inputFileOrText, session, options) {
 }
 
 var dosHelpers = {
+  ARCHIVE_FORMAT: ARCHIVE_FORMAT,
+  ARCHIVE_VERSION: ARCHIVE_VERSION,
+  MAX_FILE_BYTES: MAX_FILE_BYTES,
+  MAX_DRIVE_FILES: MAX_DRIVE_FILES,
+  DEFAULT_QUOTA: DEFAULT_QUOTA,
+  DRIVE_RE: DRIVE_RE,
+  RESERVED_NAMES: RESERVED_NAMES,
   timestamp: timestamp,
   utf8len: utf8len,
   formatBytes: formatBytes,
+  formatSize: formatSize,
+  parseSize: parseSize,
+  isExpiredTimestamp: isExpiredTimestamp,
   normName: normName,
   rawBaseName: rawBaseName,
   baseName: baseName,
@@ -1751,6 +1859,7 @@ module.exports = {
   VALID_NAME_RE: VALID_NAME_RE,
 
   injectBigBang: injectBigBang,
+  getHddDriver: getHddDriver,
 
   drives: drives,
   resolveDriveName: resolveDriveName,
@@ -1813,5 +1922,11 @@ module.exports = {
 
   exportDrive: exportDrive,
   importDrive: importDrive,
-  importDriveData: importDriveData
+  importDriveData: importDriveData,
+
+  fdiskList:   function () { return getHddDriver().fdiskList(dosHelpers, drives); },
+  fdiskNew:    function (name, size) { return getHddDriver().fdiskNew(name, size, dosHelpers); },
+  fdiskDelete: function (name, yes) { return getHddDriver().fdiskDelete(name, dosHelpers, drives, yes); },
+  fdiskResize: function (name, size) { return getHddDriver().fdiskResize(name, size, dosHelpers, drives); },
+  flushHddAll: function () { return getHddDriver().flushAll(drives); }
 };

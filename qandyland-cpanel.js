@@ -1,26 +1,16 @@
 'use strict';
 
 //
-// ──── Qandy.net Universal Account, Cookie Auth & Control Panel ───────────────
+// ──── Qandyland Control Panel & Server Administration ────────────────────────
 //
-// Manages universal accounts (qandy:/u/<user>), persistent multi-account
-// login cookies (qandy:/t/<sha256(token)>), Terms of Service lookup, guest
-// session migration, and remote Control Panel (CPANEL:) switches.
+// Handles CPANEL: requests — server installation, HDD partition path checks,
+// adding drives to qandyland.cfg, drive /a/ switch editing, world random-drop
+// controls, and Admin overview/moderation actions.
 //
 
-const AUTH_ERRORS = {
-  '03': 'Username must be letters and numbers only.',
-  '04': 'Username must be at least 3 characters.',
-  '05': 'Username must be under 16 characters.',
-  '07': 'Invalid password or email format.',
-  '08': 'Password must be at least 4 characters.',
-  '09': 'Invalid username or password.',
-  '10': 'That username is already taken.',
-  '14': 'Server storage error.',
-  '16': 'Username must start with a capital letter (A-Z).',
-  '17': 'Username cannot start with "guest".',
-  '22': 'This account is banned.'
-};
+const fs   = require('fs');
+const path = require('path');
+const os   = require('os');
 
 const WORLD_SWITCH_KEYS = [
   'gfxRandomDrop',
@@ -37,37 +27,17 @@ const WORLD_SWITCH_KEYS = [
   'gfxSpawnZ'
 ];
 
+const NON_MOUNTABLE_FILES = new Set([
+  'cylon.json',
+  'cylon-fetch.json',
+  'package.json',
+  'package-lock.json'
+]);
+
 let deps = null;
 
 function init(injectedDeps) {
   deps = injectedDeps;
-}
-
-async function loadTosText() {
-  const DOS = deps.dos;
-  const Forums = deps.forums;
-
-  const qDrive = DOS.resolveDriveName('qandy');
-  if (qDrive) {
-    const qRes = await DOS.fileLoad(qDrive, '/', 'a/tos.txt', 'system');
-    if (qRes.success && qRes.content != null) {
-      return { tos: String(qRes.content), missing: false };
-    }
-  }
-
-  if (Forums && typeof Forums.getTosText === 'function') {
-    return await Forums.getTosText();
-  }
-
-  const fDrive = DOS.resolveDriveName('forums');
-  if (fDrive) {
-    const fRes = await DOS.fileLoad(fDrive, '/', 'a/tos.txt', 'system');
-    if (fRes.success && fRes.content != null) {
-      return { tos: String(fRes.content), missing: false };
-    }
-  }
-
-  return { tos: 'I agree to the Terms of Service.', missing: true };
 }
 
 async function isCpanelAdmin(userKey) {
@@ -137,11 +107,199 @@ function countOnlineOnDrive(drive) {
   return count;
 }
 
-function toPublicAccounts(accounts) {
-  if (typeof deps.publicAccountsList === 'function') {
-    return deps.publicAccountsList(accounts);
+function getServerDrivesSnapshot() {
+  const DOS = deps.dos;
+  return DOS.mounts().map(m => ({
+    name: m.name,
+    type: m.type,
+    source: m.source,
+    readOnly: !!m.readOnly,
+    used: m.used,
+    count: m.count,
+    quota: m.quota
+  }));
+}
+
+function getAvailableMountFiles() {
+  const DOS = deps.dos;
+  const serverDir = deps.serverDir || process.cwd();
+  const mountedSources = new Set();
+  const mountedNames = new Set();
+
+  DOS.mounts().forEach(m => {
+    mountedNames.add(m.name.toLowerCase());
+    if (m.source) {
+      const base = path.basename(String(m.source).split(/[?#]/)[0]).toLowerCase();
+      if (base) mountedSources.add(base);
+    }
+  });
+
+  const out = [];
+  try {
+    const files = fs.readdirSync(serverDir).sort();
+    for (const f of files) {
+      const lower = f.toLowerCase();
+      if (!/\.(gfx|json)$/i.test(lower)) continue;
+      if (NON_MOUNTABLE_FILES.has(lower)) continue;
+      const defaultName = DOS.sourceName(f);
+      if (mountedSources.has(lower) || (defaultName && mountedNames.has(defaultName.toLowerCase()))) continue;
+      out.push({ source: f, name: defaultName || f.replace(/\.(gfx|json)$/i, ''), type: 'ram' });
+    }
+  } catch (e) {}
+
+  if (!mountedNames.has('messages')) {
+    out.push({ source: 'ram:', name: 'messages', type: 'ram' });
   }
-  return (accounts || []).map(a => ({ username: a.username, saved: !!a.saved }));
+
+  return out;
+}
+
+function appendMountToCfg(mountLine) {
+  if (!deps.cfgFilePath) throw new Error('Config path not configured.');
+  let existing = '';
+  if (fs.existsSync(deps.cfgFilePath)) {
+    existing = fs.readFileSync(deps.cfgFilePath, 'utf8');
+  }
+  const sep = (existing && !existing.endsWith('\n')) ? '\n' : '';
+  fs.writeFileSync(deps.cfgFilePath, existing + sep + mountLine + '\n', 'utf8');
+}
+
+function getWebRootReal() {
+  const dir = (deps && deps.serverDir) ? deps.serverDir : process.cwd();
+  try { return fs.realpathSync(dir); } catch (e) { return path.resolve(dir); }
+}
+
+function getCwdReal() {
+  try { return fs.realpathSync(process.cwd()); } catch (e) { return path.resolve(process.cwd()); }
+}
+
+function isSameOrInside(candidate, base) {
+  const rel = path.relative(base, candidate);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function expandUserPath(rawPath) {
+  const trimmed = String(rawPath == null ? '' : rawPath).trim();
+  if (!trimmed) return '';
+  if (trimmed === '~') return os.homedir();
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    return path.join(os.homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
+function resolveWithExistingAncestor(targetPath) {
+  const abs = path.resolve(targetPath);
+  const tail = [];
+  let cur = abs;
+  while (!fs.existsSync(cur)) {
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    tail.unshift(path.basename(cur));
+    cur = parent;
+  }
+  const realAnc = fs.existsSync(cur) ? fs.realpathSync(cur) : cur;
+  const resolved = tail.length ? path.join(realAnc, ...tail) : realAnc;
+  return { resolved, existingAncestor: realAnc };
+}
+
+function validateHddDir(rawInput) {
+  const expanded = expandUserPath(rawInput);
+  if (!expanded) {
+    return { ok: false, error: 'Enter a storage directory path outside the web root.' };
+  }
+  if (!path.isAbsolute(expanded)) {
+    return { ok: false, error: 'Path must be absolute (e.g. /home/user/qandydrives) or start with ~/.' };
+  }
+
+  const webRoot = getWebRootReal();
+  const cwdRoot = getCwdReal();
+  const { resolved, existingAncestor } = resolveWithExistingAncestor(expanded);
+
+  if (resolved === path.parse(resolved).root) {
+    return { ok: false, error: 'Storage directory cannot be the filesystem root.' };
+  }
+  if (isSameOrInside(resolved, webRoot) || isSameOrInside(resolved, cwdRoot)) {
+    return { ok: false, error: 'Storage directory cannot be inside the web root (' + webRoot + ').' };
+  }
+  if (isSameOrInside(webRoot, resolved) || isSameOrInside(cwdRoot, resolved)) {
+    return { ok: false, error: 'Storage directory cannot contain the web root (' + webRoot + ').' };
+  }
+
+  try {
+    if (fs.existsSync(resolved)) {
+      if (!fs.statSync(resolved).isDirectory()) {
+        return { ok: false, error: 'Path exists and is not a directory.' };
+      }
+      fs.accessSync(resolved, fs.constants.W_OK);
+    } else {
+      if (!fs.statSync(existingAncestor).isDirectory()) {
+        return { ok: false, error: 'Parent path is not a directory: ' + existingAncestor };
+      }
+      fs.accessSync(existingAncestor, fs.constants.W_OK);
+    }
+  } catch (e) {
+    return { ok: false, error: 'Directory is not writable by the server process.' };
+  }
+
+  return { ok: true, path: resolved };
+}
+
+function getHddInstallInfo() {
+  const webRoot = getWebRootReal();
+  const candidates = [];
+  const envDir = (process.env.QANDY_HDD_DIR || '').trim();
+
+  if (envDir) {
+    candidates.push({ label: 'Configured (QANDY_HDD_DIR)', raw: envDir });
+  }
+  candidates.push({ label: 'Home folder (~/qandydrives)', raw: path.join(os.homedir(), 'qandydrives') });
+  candidates.push({ label: 'Sibling folder (../qandydrives)', raw: path.resolve(webRoot, '..', 'qandydrives') });
+  if (process.platform !== 'win32') {
+    candidates.push({ label: 'System folder (/var/lib/qandydrives)', raw: '/var/lib/qandydrives' });
+  }
+
+  const seen = new Set();
+  const suggestions = [];
+  for (const c of candidates) {
+    const check = validateHddDir(c.raw);
+    if (!check.ok || seen.has(check.path)) continue;
+    seen.add(check.path);
+    suggestions.push({ label: c.label, path: check.path });
+  }
+
+  return {
+    webRoot,
+    envHddDir: envDir,
+    suggestions
+  };
+}
+
+function upsertDotEnvVar(envPath, key, value) {
+  const needsQuotes = /[\s#"']/.test(value);
+  const formattedVal = needsQuotes
+    ? '"' + String(value).replace(/"/g, '\\"') + '"'
+    : String(value);
+  const newLine = key + '=' + formattedVal;
+
+  let lines = [];
+  if (fs.existsSync(envPath)) {
+    lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  }
+
+  const keyRe = new RegExp('^\\s*' + key + '\\s*=');
+  let replaced = false;
+  lines = lines.map(line => {
+    if (!replaced && keyRe.test(line)) {
+      replaced = true;
+      return newLine;
+    }
+    return line;
+  });
+  if (!replaced) lines.push(newLine);
+
+  fs.writeFileSync(envPath, lines.join('\n') + '\n', 'utf8');
 }
 
 async function handleRequest(req, res, rawPayload, session) {
@@ -150,77 +308,50 @@ async function handleRequest(req, res, rawPayload, session) {
     res.end(JSON.stringify(Object.assign({ ok: !!ok }, data || {})));
   }
 
-  if (!deps) {
-    return send(false, { error: 'Auth module is not initialized.' });
+  if (!deps || !deps.login) {
+    return send(false, { error: 'Control Panel module is not initialized.' });
   }
 
   let body;
   try {
     body = JSON.parse(rawPayload);
   } catch (e) {
-    return send(false, { error: 'Invalid AUTH/CPANEL request payload.' });
+    return send(false, { error: 'Invalid CPANEL request payload.' });
   }
 
   const action = String(body.action || '').toLowerCase();
-  const DOS = deps.dos;
+  const DOS    = deps.dos;
+  const Login  = deps.login;
 
   try {
     switch (action) {
-      case 'status':
-      case 'init': {
-        if (typeof deps.resolveAuthVault === 'function') {
-          const vault = await deps.resolveAuthVault(req, null);
-          const accounts = toPublicAccounts(vault.accounts);
-
-          if (vault.active && vault.active.banned) {
-            let nextAccounts = accounts;
-            if (typeof deps.forgetAuthAccount === 'function') {
-              const fRes = await deps.forgetAuthAccount(req, res, null, vault.active.userKey);
-              nextAccounts = fRes.accounts || [];
-            } else {
-              await deps.revokeAuthCookie(req, res, null);
-            }
-            return send(true, { user: null, accounts: nextAccounts, kicked: true, error: AUTH_ERRORS['22'] });
-          }
-
-          if (!vault.active) {
-            return send(true, { user: null, accounts });
-          }
-
+      case 'controls_status':
+      case 'cpanel_status': {
+        const serverInstalled = deps.isServerInstalled ? !!deps.isServerInstalled() : true;
+        const hddInstall = !serverInstalled ? getHddInstallInfo() : null;
+        const cookieUser = await Login.resolveAuthCookie(req, null);
+        if (cookieUser && cookieUser.banned) {
+          await Login.revokeAuthCookie(req, res, null);
           return send(true, {
-            user: {
-              username: vault.active.username,
-              created:  vault.active.created || ''
-            },
-            accounts
+            user: null,
+            isAdmin: false,
+            devDrives: [],
+            serverInstalled,
+            hddInstall,
+            server: { id: deps.serverId || '', port: deps.port || '' },
+            kicked: true,
+            error: Login.AUTH_ERRORS['22']
           });
         }
-
-        const cookieUser = await deps.resolveAuthCookie(req, null);
-        if (cookieUser && cookieUser.banned) {
-          await deps.revokeAuthCookie(req, res, null);
-          return send(true, { user: null, accounts: [], kicked: true, error: AUTH_ERRORS['22'] });
-        }
         if (!cookieUser) {
-          return send(true, { user: null, accounts: [] });
-        }
-        return send(true, {
-          user: {
-            username: cookieUser.username,
-            created:  cookieUser.created || ''
-          },
-          accounts: []
-        });
-      }
-
-      case 'cpanel_status': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
-        if (cookieUser && cookieUser.banned) {
-          await deps.revokeAuthCookie(req, res, null);
-          return send(true, { user: null, isAdmin: false, devDrives: [], kicked: true, error: AUTH_ERRORS['22'] });
-        }
-        if (!cookieUser) {
-          return send(true, { user: null, isAdmin: false, devDrives: [] });
+          return send(true, {
+            user: null,
+            isAdmin: false,
+            devDrives: [],
+            serverInstalled,
+            hddInstall,
+            server: { id: deps.serverId || '', port: deps.port || '' }
+          });
         }
         const isAdmin = await isCpanelAdmin(cookieUser.userKey);
         const devDrives = await getAuthorizedWorldDrives(cookieUser.userKey, isAdmin);
@@ -231,14 +362,290 @@ async function handleRequest(req, res, rawPayload, session) {
           },
           isAdmin,
           devDrives,
-          server: (isAdmin || devDrives.length > 0)
-            ? { id: deps.serverId || '', port: deps.port || '' }
-            : null
+          serverInstalled,
+          hddInstall,
+          server: { id: deps.serverId || '', port: deps.port || '' },
+          serverDrives: (isAdmin && serverInstalled) ? getServerDrivesSnapshot() : [],
+          availableDrives: (isAdmin && serverInstalled) ? getAvailableMountFiles() : []
         });
       }
 
+      case 'test_hdd_dir': {
+        if (deps.isServerInstalled && deps.isServerInstalled()) {
+          return send(false, { error: 'Server is already installed.' });
+        }
+        const check = validateHddDir(body.hddDir);
+        if (!check.ok) return send(false, { error: check.error });
+        return send(true, {
+          path: check.path,
+          exists: fs.existsSync(check.path)
+        });
+      }
+
+      case 'install_server': {
+        if (deps.isServerInstalled && deps.isServerInstalled()) {
+          return send(false, { error: 'Server is already installed (qandyland.cfg exists).' });
+        }
+
+        const check = deps.verifyInstallCode
+          ? deps.verifyInstallCode(body.installCode)
+          : { ok: false, error: 'Install verification unavailable.' };
+        if (!check.ok) {
+          return send(false, { error: check.error || 'Invalid install code.' });
+        }
+
+        const hddCheck = validateHddDir(body.hddDir);
+        if (!hddCheck.ok) {
+          return send(false, { error: hddCheck.error });
+        }
+
+        const password = String(body.password || '');
+        const confirm  = String(body.confirm || '');
+        if (password.length < 4) {
+          return send(false, { error: Login.AUTH_ERRORS['08'] });
+        }
+        if (/[\r\n]/.test(password) || password.indexOf('--') !== -1) {
+          return send(false, { error: Login.AUTH_ERRORS['07'] });
+        }
+        if (password !== confirm) {
+          return send(false, { error: 'Passwords do not match.' });
+        }
+
+        const quotaRaw = String(body.quota || '32M').trim() || '32M';
+        DOS.parseSize(quotaRaw); // throws on invalid size
+
+        const envPath = path.join(getWebRootReal(), '.env');
+        try {
+          if (fs.existsSync(envPath)) fs.accessSync(envPath, fs.constants.W_OK);
+          else fs.accessSync(getWebRootReal(), fs.constants.W_OK);
+        } catch (e) {
+          return send(false, { error: 'Cannot write .env in ' + getWebRootReal() });
+        }
+
+        // Apply HDD directory immediately and create partition
+        fs.mkdirSync(hddCheck.path, { recursive: true });
+        process.env.QANDY_HDD_DIR = hddCheck.path;
+
+        // 1. Create or reuse qandy HDD partition and mount as qandy:/
+        const fdiskInfo = await DOS.fdiskList();
+        const existingPart = (fdiskInfo.partitions || []).find(p => p.slug.toLowerCase() === 'qandy');
+        if (!existingPart) {
+          await DOS.fdiskNew('qandy', quotaRaw);
+        }
+        if (!DOS.getDrive('qandy')) {
+          await DOS.mount('qandy', 'qandy', { type: 'hdd' });
+        }
+
+        // 2. Ensure desktop (cylon-desktop.gfx) is mounted in RAM
+        if (!DOS.getDrive('desktop')) {
+          await DOS.mount('cylon-desktop.gfx', 'desktop', { type: 'ram' });
+        }
+
+        // 3. Create Admin account (file: u/user-admin, display: "Admin") + cpanelAdmins
+        const nowTs = DOS.timestamp();
+        const adminSave = await Login.saveUserAuthRecord('qandy', 'admin', {
+          username: 'Admin',
+          password: Login.hashPassword(password),
+          email:    '',
+          status:   'player',
+          created:  nowTs
+        }, false);
+        if (!adminSave.success) {
+          return send(false, { error: adminSave.error || 'Failed to save Admin account.' });
+        }
+
+        await deps.ensureDirPath('qandy', 'a');
+        const admListSave = await DOS.fileSave('qandy', '/', 'a/cpanelAdmins', 'admin\n', 'system', 'Admin');
+        if (!admListSave.success) {
+          return send(false, { error: admListSave.error || 'Failed to save a/cpanelAdmins.' });
+        }
+
+        // 4. Persist QANDY_HDD_DIR in .env and write qandyland.cfg
+        upsertDotEnvVar(envPath, 'QANDY_HDD_DIR', hddCheck.path);
+
+        const cfgLines = [
+          'mount qandy hdd',
+          'mount cylon-desktop.gfx ram desktop'
+        ];
+        fs.writeFileSync(deps.cfgFilePath, cfgLines.join('\n') + '\n', 'utf8');
+        if (deps.markServerInstalled) deps.markServerInstalled();
+
+        // 5. Issue session cookie for Admin
+        const issued = await Login.issueAuthCookie(req, res, 'qandy', {
+          username: 'Admin',
+          userKey:  'admin',
+          created:  nowTs
+        }, { saveUser: true, savePassword: false });
+
+        return send(true, {
+          serverInstalled: true,
+          hddDir: hddCheck.path,
+          user: { username: 'Admin', created: nowTs },
+          accounts: (issued && Array.isArray(issued.accounts)) ? issued.accounts : [],
+          isAdmin: true,
+          server: { id: deps.serverId || '', port: deps.port || '' },
+          serverDrives: getServerDrivesSnapshot(),
+          availableDrives: getAvailableMountFiles()
+        });
+      }
+
+      case 'add_drive': {
+        if (!deps.isServerInstalled || !deps.isServerInstalled()) {
+          return send(false, { error: 'Server must be installed first.' });
+        }
+        const cookieUser = await Login.resolveAuthCookie(req, null);
+        if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
+        if (!(await isCpanelAdmin(cookieUser.userKey))) {
+          return send(false, { error: 'Admin access required.' });
+        }
+
+        const rawSource = String(body.source || '').trim();
+        const mountType = String(body.type || 'ram').trim().toLowerCase();
+        const customName = String(body.name || '').trim().replace(/:$/, '');
+        if (!['ram', 'rom', 'hdd'].includes(mountType)) {
+          return send(false, { error: 'Invalid drive type (use ram, rom, or hdd).' });
+        }
+        if (!rawSource) return send(false, { error: 'Drive source is required.' });
+
+        const serverDir = fs.realpathSync(deps.serverDir || process.cwd());
+        let driveName = customName;
+        let cfgLine = '';
+
+        if (rawSource === 'ram:') {
+          if (!driveName) return send(false, { error: 'Drive name is required for a blank drive.' });
+          if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(driveName) || driveName.toLowerCase() === 'none') {
+            return send(false, { error: 'Invalid drive name.' });
+          }
+          if (DOS.getDrive(driveName)) {
+            return send(false, { error: 'Drive "' + driveName + '" is already mounted.' });
+          }
+
+          if (mountType === 'hdd') {
+            const fdiskInfo = await DOS.fdiskList();
+            if (!(fdiskInfo.partitions || []).some(p => p.slug.toLowerCase() === driveName.toLowerCase())) {
+              await DOS.fdiskNew(driveName, body.quota || '32M');
+            }
+            await DOS.mount(driveName, driveName, { type: 'hdd' });
+            cfgLine = `mount ${driveName} hdd`;
+          } else {
+            await DOS.mount('ram:', driveName, { type: 'ram' });
+            cfgLine = `mount ram: ${driveName}`;
+          }
+        } else {
+          if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*\.(gfx|json)$/i.test(rawSource) || NON_MOUNTABLE_FILES.has(rawSource.toLowerCase())) {
+            return send(false, { error: 'Invalid drive image filename.' });
+          }
+          const fullFile = path.join(serverDir, rawSource);
+          if (!fs.existsSync(fullFile)) {
+            return send(false, { error: 'File not found on server: ' + rawSource });
+          }
+          const realFile = fs.realpathSync(fullFile);
+          if (path.dirname(realFile) !== serverDir) {
+            return send(false, { error: 'Invalid file path.' });
+          }
+
+          if (!driveName) driveName = DOS.sourceName(rawSource);
+          if (!driveName || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(driveName) || driveName.toLowerCase() === 'none') {
+            return send(false, { error: 'Invalid drive name.' });
+          }
+          if (DOS.getDrive(driveName)) {
+            return send(false, { error: 'Drive "' + driveName + '" is already mounted.' });
+          }
+
+          if (mountType === 'hdd') {
+            const fdiskInfo = await DOS.fdiskList();
+            const hasPart = (fdiskInfo.partitions || []).some(p => p.slug.toLowerCase() === driveName.toLowerCase());
+            if (!hasPart) {
+              await DOS.fdiskNew(driveName, body.quota || '32M');
+              await DOS.mount(driveName, driveName, { type: 'hdd' });
+              const rawText = fs.readFileSync(realFile, 'utf8');
+              const impRes = await DOS.importDriveData(driveName, rawText, 'system', { mode: 'replace' });
+              if (!impRes.success) return send(false, { error: impRes.error || 'Import failed.' });
+            } else {
+              await DOS.mount(driveName, driveName, { type: 'hdd' });
+            }
+            cfgLine = `mount ${driveName} hdd`;
+          } else {
+            await DOS.mount(rawSource, driveName, { type: mountType });
+            cfgLine = `mount ${rawSource} ${mountType} ${driveName}`;
+          }
+        }
+
+        appendMountToCfg(cfgLine);
+        if (typeof deps.onDriveMounted === 'function') {
+          await deps.onDriveMounted(driveName);
+        }
+
+        return send(true, {
+          mounted: driveName,
+          cfgLine,
+          serverDrives: getServerDrivesSnapshot(),
+          availableDrives: getAvailableMountFiles()
+        });
+      }
+
+      case 'get_drive_alpha': {
+        const cookieUser = await Login.resolveAuthCookie(req, null);
+        if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
+        if (!(await isCpanelAdmin(cookieUser.userKey))) {
+          return send(false, { error: 'Admin access required.' });
+        }
+        const drive = DOS.resolveDriveName(body.drive || '');
+        const dObj = drive ? DOS.getDrive(drive) : null;
+        if (!dObj) return send(false, { error: 'Server drive not found.' });
+
+        const entries = [];
+        if (await DOS.dirExists(drive, 'a')) {
+          const dirRes = await DOS.getDirEntries(drive, 'a', { includeSizes: false });
+          for (const f of (dirRes.files || [])) {
+            const key = DOS.rawBaseName(f.name);
+            if (!key || key === DOS.MANIFEST_KEY) continue;
+            const loaded = await DOS.fileLoad(drive, '/', 'a/' + key, 'system');
+            entries.push({
+              key,
+              value: (loaded.success && loaded.content != null) ? String(loaded.content) : '',
+              readOnly: DOS.isWriteProtected(f.name)
+            });
+          }
+        }
+        return send(true, {
+          drive,
+          readOnly: !!dObj.readOnly,
+          entries
+        });
+      }
+
+      case 'save_drive_alpha': {
+        const cookieUser = await Login.resolveAuthCookie(req, null);
+        if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
+        if (!(await isCpanelAdmin(cookieUser.userKey))) {
+          return send(false, { error: 'Admin access required.' });
+        }
+        const drive = DOS.resolveDriveName(body.drive || '');
+        const dObj = drive ? DOS.getDrive(drive) : null;
+        if (!dObj) return send(false, { error: 'Server drive not found.' });
+        if (dObj.readOnly) return send(false, { error: 'Drive ' + drive + ':/ is read-only.' });
+
+        const key = String(body.key || '').trim();
+        if (!key || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(key)) {
+          return send(false, { error: 'Invalid variable name.' });
+        }
+
+        if (body.remove) {
+          const delRes = await DOS.fileDelete(drive, '/', 'a/' + key, 'system');
+          if (!delRes.success) return send(false, { error: delRes.error || 'Delete failed.' });
+          return send(true, { drive, key, removed: true });
+        }
+
+        await deps.ensureDirPath(drive, 'a');
+        const val = String(body.value == null ? '' : body.value);
+        const svRes = await DOS.fileSave(drive, '/', 'a/' + key, val, 'system', cookieUser.username);
+        if (!svRes.success) return send(false, { error: svRes.error || 'Save failed.' });
+        return send(true, { drive, key, value: val });
+      }
+
       case 'get_drive': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         const isAdmin = await isCpanelAdmin(cookieUser.userKey);
         const devDrives = await getAuthorizedWorldDrives(cookieUser.userKey, isAdmin);
@@ -260,7 +667,7 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'save_drive': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         const isAdmin = await isCpanelAdmin(cookieUser.userKey);
         const devDrives = await getAuthorizedWorldDrives(cookieUser.userKey, isAdmin);
@@ -426,7 +833,7 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'drop_now': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         const isAdmin = await isCpanelAdmin(cookieUser.userKey);
         const devDrives = await getAuthorizedWorldDrives(cookieUser.userKey, isAdmin);
@@ -469,7 +876,7 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'save_upstash': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         const isAdmin = await isCpanelAdmin(cookieUser.userKey);
         const devDrives = await getAuthorizedWorldDrives(cookieUser.userKey, isAdmin);
@@ -484,7 +891,7 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'admin_overview': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         if (!(await isCpanelAdmin(cookieUser.userKey))) {
           return send(false, { error: 'Admin access required.' });
@@ -506,20 +913,14 @@ async function handleRequest(req, res, rawPayload, session) {
         });
 
         const krystals = deps.krystals ? deps.krystals.getList() : [];
-        const tosRes = await loadTosText();
-        const drives = DOS.mounts().map(m => ({
-          name: m.name,
-          type: m.type,
-          readOnly: !!m.readOnly,
-          used: m.used,
-          count: m.count
-        }));
+        const tosRes = await Login.loadTosText();
+        const drives = getServerDrivesSnapshot();
 
         return send(true, { players, krystals, tos: tosRes.tos, drives });
       }
 
       case 'admin_save_tos': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         if (!(await isCpanelAdmin(cookieUser.userKey))) {
           return send(false, { error: 'Admin access required.' });
@@ -553,7 +954,7 @@ async function handleRequest(req, res, rawPayload, session) {
       }
 
       case 'admin_player_action': {
-        const cookieUser = await deps.resolveAuthCookie(req, null);
+        const cookieUser = await Login.resolveAuthCookie(req, null);
         if (!cookieUser || cookieUser.banned) return send(false, { error: 'Login required.' });
         if (!(await isCpanelAdmin(cookieUser.userKey))) {
           return send(false, { error: 'Admin access required.' });
@@ -595,229 +996,8 @@ async function handleRequest(req, res, rawPayload, session) {
         return send(false, { error: 'Unknown player action: ' + op });
       }
 
-      case 'tos': {
-        const tRes = await loadTosText();
-        return send(true, { tos: tRes.tos, missing: !!tRes.missing });
-      }
-
-      case 'readmsg': {
-        const ref = String(body.ref || '').trim();
-        const m = /^([a-z0-9][a-z0-9_-]*)-(\d+)-(\d+)$/i.exec(ref);
-        if (!m) return send(false, { error: 'Invalid message reference.' });
-        if (!deps.forums || typeof deps.forums.getPublicPost !== 'function') {
-          return send(false, { error: 'Forums reader is not available on this server.' });
-        }
-        const post = await deps.forums.getPublicPost(m[1].toLowerCase(), parseInt(m[2], 10), parseInt(m[3], 10));
-        if (!post) return send(false, { error: 'Post not found or requires forum login.' });
-        return send(true, { post });
-      }
-
-      case 'login': {
-        const uName = String(body.username || '').trim();
-        const uPass = String(body.password || '');
-        const useSaved = !!body.savedLogin;
-        const saveUser = useSaved ? true : (body.saveUser !== undefined ? !!body.saveUser : true);
-        const savePassword = saveUser && (useSaved ? true : !!body.savePassword);
-
-        const authDrive = deps.getUserAuthDrive(null);
-        if (!authDrive) {
-          return send(false, { code: '14', error: AUTH_ERRORS['14'] });
-        }
-
-        const userKey = uName.toLowerCase();
-        const authPath = deps.getUserAuthPath(userKey);
-
-        if (useSaved) {
-          if (!/^[A-Za-z0-9]{3,15}$/.test(uName) || typeof deps.resolveAuthVault !== 'function') {
-            return send(false, { code: '09', error: 'Saved login unavailable. Enter your password.' });
-          }
-          const vault = await deps.resolveAuthVault(req, authDrive);
-          const entry = (vault.accounts || []).find(a => a.userKey === userKey && a.saved);
-          if (!entry) {
-            return send(false, { code: '09', error: 'Saved password expired. Please enter your password.' });
-          }
-        } else {
-          const credErr = deps.validateCredentials(uName, uPass);
-          if (credErr) {
-            return send(false, { code: credErr, error: AUTH_ERRORS[credErr] || ('Auth error ' + credErr) });
-          }
-        }
-
-        const uLoad = await DOS.fileLoad(authDrive, '/', authPath, 'system');
-        if (!uLoad.success) {
-          const code = (uLoad.error && uLoad.error !== 'file not found') ? '14' : '09';
-          return send(false, { code, error: AUTH_ERRORS[code] });
-        }
-
-        const authRec = deps.parsePlayerRecord(uLoad.content);
-        if (!authRec) {
-          return send(false, { code: '09', error: AUTH_ERRORS['09'] });
-        }
-
-        if (!useSaved && !deps.verifyPassword(uPass, String(authRec.password || '').trim())) {
-          return send(false, { code: '09', error: AUTH_ERRORS['09'] });
-        }
-
-        const gSt = deps.parsePlayerStatus(authRec.status);
-        if (gSt.expired) {
-          authRec.status = 'player';
-          await deps.saveUserAuthRecord(authDrive, userKey, authRec, false);
-        } else if (gSt.type === 'ban') {
-          if (typeof deps.forgetAuthAccount === 'function') {
-            await deps.forgetAuthAccount(req, res, authDrive, userKey);
-          }
-          return send(false, { code: '22', error: AUTH_ERRORS['22'] });
-        }
-
-        const exactName = String(authRec.username || uName).trim();
-
-        const issued = await deps.issueAuthCookie(req, res, authDrive, {
-          username: exactName,
-          userKey:  userKey,
-          created:  authRec.created || DOS.timestamp()
-        }, { saveUser, savePassword });
-
-        const accounts = (issued && Array.isArray(issued.accounts)) ? issued.accounts : [];
-
-        return send(true, {
-          user: {
-            username: exactName,
-            created:  authRec.created || ''
-          },
-          accounts
-        });
-      }
-
-      case 'forget': {
-        const targetUser = String(body.username || '').trim();
-        if (!targetUser) {
-          return send(false, { error: 'Username is required.' });
-        }
-        if (typeof deps.forgetAuthAccount !== 'function') {
-          return send(false, { error: 'Account list management unavailable.' });
-        }
-        const fRes = await deps.forgetAuthAccount(req, res, null, targetUser);
-        return send(true, {
-          user: fRes.user || null,
-          accounts: Array.isArray(fRes.accounts) ? fRes.accounts : []
-        });
-      }
-
-      case 'register': {
-        const uName  = String(body.username || '').trim();
-        const uPass  = String(body.password || '');
-        const uEmail = String(body.email || '').trim();
-
-        const credErr = deps.validateCredentials(uName, uPass, uEmail);
-        if (credErr) {
-          return send(false, { code: credErr, error: AUTH_ERRORS[credErr] || ('Auth error ' + credErr) });
-        }
-
-        const authDrive = deps.getUserAuthDrive(null);
-        if (!authDrive) {
-          return send(false, { code: '14', error: AUTH_ERRORS['14'] });
-        }
-
-        const userKey  = uName.toLowerCase();
-        const lockKey  = 'user:' + userKey;
-        const authPath = deps.getUserAuthPath(userKey);
-
-        deps.inFlightUsers.add(lockKey);
-        try {
-          const exAuth = await DOS.fileExists(authDrive, '/', authPath);
-          if (!exAuth.success) {
-            return send(false, { code: '14', error: AUTH_ERRORS['14'] });
-          }
-          if (exAuth.exists) {
-            return send(false, { code: '10', error: AUTH_ERRORS['10'] });
-          }
-
-          const nowTs = DOS.timestamp();
-          const createdAuth = await deps.saveUserAuthRecord(authDrive, userKey, {
-            username: uName,
-            password: deps.hashPassword(uPass),
-            email:    uEmail,
-            status:   'player',
-            created:  nowTs
-          }, true);
-
-          if (!createdAuth.success) {
-            const code = createdAuth.exists ? '10' : '14';
-            return send(false, { code, error: AUTH_ERRORS[code] });
-          }
-
-          const guestList = Array.isArray(body.guestSessions) ? body.guestSessions : [];
-          const players = deps.getPlayers();
-          const kicked  = deps.getKicked();
-          const kickedSessionsList = [];
-          const seenSess = new Set();
-
-          for (let i = 0; i < guestList.length; i++) {
-            const entry = guestList[i];
-            const gSess = (entry && typeof entry === 'object')
-              ? String(entry.session || '').trim()
-              : String(entry || '').trim();
-            if (!gSess || seenSess.has(gSess)) continue;
-            seenSess.add(gSess);
-
-            const guest = players.get(gSess);
-            if (!guest || guest.userKey) continue;
-
-            if (guest.drive && guest.drive !== 'cpanel') {
-              const appCfg = await deps.getDriveAppConfig(guest.drive);
-              if (appCfg.world && !appCfg.lazyProfile && guest.item && !guest.item.startsWith('Za')) {
-                const tempPlayer = Object.assign({}, guest, {
-                  username:  uName,
-                  userKey:   userKey,
-                  status:    'player',
-                  lastLogin: nowTs,
-                  server:    ''
-                });
-                await deps.saveUserSnapshot(tempPlayer, gSess, { server: '' });
-              }
-              guest.skipSaveOnExit = true;
-              players.delete(gSess);
-              kicked.set(gSess, { msg: 'S^LC' + uName + '--LO--^S', at: Date.now() });
-              if (deps.removeFromWorld) {
-                await deps.removeFromWorld(guest, gSess);
-              }
-              kickedSessionsList.push(gSess);
-            }
-          }
-
-          return send(true, {
-            created: true,
-            username: uName,
-            kickedGuestSessions: kickedSessionsList
-          });
-        } finally {
-          deps.inFlightUsers.delete(lockKey);
-        }
-      }
-
-      case 'logout': {
-        if (deps.messages && typeof deps.messages.emptyTrash === 'function') {
-          try {
-            const cookieUser = await deps.resolveAuthCookie(req, null);
-            if (cookieUser && !cookieUser.banned && cookieUser.userKey) {
-              await deps.messages.emptyTrash(cookieUser.userKey);
-            }
-          } catch (e) {}
-        }
-        const accounts = await deps.revokeAuthCookie(req, res, null);
-        const players = deps.getPlayers();
-        if (session && players.has(session)) {
-          const old = players.get(session);
-          if (old && old.drive === 'cpanel') players.delete(session);
-        }
-        return send(true, {
-          user: null,
-          accounts: Array.isArray(accounts) ? accounts : []
-        });
-      }
-
       default:
-        return send(false, { error: 'Unknown AUTH/CPANEL action: ' + action });
+        return send(false, { error: 'Unknown CPANEL action: ' + action });
     }
   } catch (err) {
     return send(false, { error: err && err.message ? err.message : String(err) });

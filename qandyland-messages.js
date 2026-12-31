@@ -1,21 +1,11 @@
 'use strict';
 
 //
-// ──── Qandyland Private Messages – RAM + Per-File Upstash Persistence ────────
+// ──── Qandyland Private Messages ────────────────────────────────────────────
 //
-// Stores messages in RAM on messages:/p/messages/<userKey>/ and syncs every
-// write/delete per-file to qandy:/p/messages/<userKey>/ on Upstash.
+// Mailboxes live on:     messages:/p/messages/<user>/
+// User profiles live on: qandy:/p/messages/<user>
 //
-// Folders per user (<lc_username>):
-//   p/messages/<user>/msg-<num>.txt         (InBox)
-//   p/messages/<user>/Saved/msg-<num>.txt   (Saved)
-//   p/messages/<user>/Sent/msg-<num>.txt    (Sent)
-//   p/messages/<user>/Trash/msg-<num>.txt   (Trash)
-//   p/messages/<user>/msg-<num>.red         (Read marker at root)
-//   p/messages/<user>.lib                   (JSON summary + whoCan setting)
-//
-
-const Upstash = require('./qandyland-upstash.js');
 
 const MESSAGES_DIR = 'p/messages';
 const MAILBOX_LIMIT = 50;
@@ -26,9 +16,9 @@ let DOS                 = null;
 let Forums              = null;
 let getPlayerIndex      = () => new Map();
 let getKickedMap        = () => new Map();
-let kickPlayerHook      = null;
 let parseStatusFn       = null;
 let getUserAuthDrive    = null;
+let loadUserAuthFn      = null;
 let resolveAuthCookieFn = null;
 let revokeAuthCookieFn  = null;
 
@@ -56,8 +46,14 @@ function getMessagesDrive() {
   return DOS ? DOS.resolveDriveName('messages') : null;
 }
 
-function getPersistDrive() {
-  return DOS ? DOS.resolveDriveName('qandy') : null;
+function getProfileDrive() {
+  if (getUserAuthDrive) {
+    const d = getUserAuthDrive('messages');
+    if (d) return d;
+  }
+  const q = DOS ? DOS.resolveDriveName('qandy') : null;
+  if (q) return q;
+  return getMessagesDrive();
 }
 
 async function ensureDir(drive, dirPath) {
@@ -86,76 +82,42 @@ async function saveWithDirFallback(drive, relPath, content, owner) {
   return await DOS.fileSave(drive, '/', clean, content, 'system', owner || 'system');
 }
 
-async function syncSave(relPath, content, owner) {
+async function saveMessageFile(relPath, content, owner) {
   const mDrive = getMessagesDrive();
   if (!mDrive) throw new Error('messages:/ drive is not mounted');
   const clean = String(relPath).replace(/^\/+/, '');
-
   const res = await saveWithDirFallback(mDrive, clean, content, owner);
   if (!res.success) throw new Error(res.error || 'Failed to save to messages:/');
-
-  const qDrive = getPersistDrive();
-  if (qDrive) {
-    const qRes = await saveWithDirFallback(qDrive, clean, content, owner);
-    if (!qRes.success) throw new Error(qRes.error || 'Upstash sync failed');
-  }
   return true;
 }
 
-async function syncDelete(relPath) {
+async function deleteMessageFile(relPath) {
   const mDrive = getMessagesDrive();
+  if (!mDrive) return;
   const clean = String(relPath).replace(/^\/+/, '');
-  if (mDrive) await DOS.fileDelete(mDrive, '/', clean, 'system');
-
-  const qDrive = getPersistDrive();
-  if (qDrive) await DOS.fileDelete(qDrive, '/', clean, 'system');
-}
-
-async function hydrateMessagesTree() {
-  const mDrive = getMessagesDrive();
-  const qDrive = getPersistDrive();
-  if (!mDrive || !qDrive || !Upstash.isConfigured()) return;
-
-  const qDriveObj = DOS.getDrive(qDrive);
-  const ns = Upstash.getNamespace(qDriveObj);
-  const gate = MESSAGES_DIR.split('/')[0];
-  const rest = MESSAGES_DIR.split('/').slice(1).join('/');
-  const filePrefix = ns + ':' + gate + ':' + rest + '/';
-
-  const fScan = await Upstash.scanKeys(filePrefix.replace(/[\\*?\[\]]/g, '\\$&') + '*');
-  if (fScan.ok && fScan.keys.length > 0) {
-    const mget = await Upstash.mgetValues(fScan.keys);
-    if (mget.ok) {
-      for (let i = 0; i < fScan.keys.length; i++) {
-        const k = fScan.keys[i];
-        const relFile = MESSAGES_DIR + '/' + k.substring(filePrefix.length);
-        const val = mget.values[i] == null ? '' : mget.values[i];
-        await saveWithDirFallback(mDrive, relFile, val, 'system');
-      }
-      console.log('  [Messages] Hydrated ' + fScan.keys.length + ' file(s) from ' + qDrive + ':/' + MESSAGES_DIR + '/');
-    }
-  }
+  await DOS.fileDelete(mDrive, '/', clean, 'system');
 }
 
 async function init(deps) {
   DOS                 = deps.dos;
-  Forums              = deps.forums           || null;
-  getPlayerIndex      = deps.getPlayers       || getPlayerIndex;
-  getKickedMap        = deps.getKicked        || getKickedMap;
-  kickPlayerHook      = deps.removeFromWorld  || null;
-  parseStatusFn       = deps.parseStatus      || defaultParseStatus;
-  getUserAuthDrive    = deps.getUserAuthDrive || (() => getPersistDrive());
+  Forums              = deps.forums            || null;
+  getPlayerIndex      = deps.getPlayers        || getPlayerIndex;
+  getKickedMap        = deps.getKicked         || getKickedMap;
+  parseStatusFn       = deps.parseStatus       || defaultParseStatus;
+  getUserAuthDrive    = deps.getUserAuthDrive  || (() => DOS ? DOS.resolveDriveName('qandy') : null);
+  loadUserAuthFn      = deps.loadUserAuth      || null;
   resolveAuthCookieFn = deps.resolveAuthCookie || null;
   revokeAuthCookieFn  = deps.revokeAuthCookie  || null;
 
-  let mDrive = getMessagesDrive();
-  if (!mDrive) {
-    mDrive = await DOS.mount('ram:', 'messages', { type: 'ram' });
-    console.log('  [Messages] Auto-mounted RAM drive messages:/');
-  }
-  if (mDrive) {
-    await saveWithDirFallback(mDrive, 'a/gfxWorld', 'false', 'system');
-    await hydrateMessagesTree();
+  const mDrive = getMessagesDrive();
+  if (!mDrive) return;
+
+  const dObj = DOS.getDrive(mDrive);
+  if (dObj && !dObj.readOnly) {
+    const existing = await DOS.fileLoad(mDrive, '/', 'a/gfxWorld', 'system');
+    if (!existing.success || String(existing.content || '').trim() !== 'false') {
+      await saveWithDirFallback(mDrive, 'a/gfxWorld', 'false', 'system');
+    }
   }
 }
 
@@ -214,23 +176,35 @@ function redFilePath(userKey, num) {
   return `${MESSAGES_DIR}/${userKey}/msg-${num}.red`;
 }
 
-function libFilePath(userKey) {
-  return `${MESSAGES_DIR}/${userKey}.lib`;
+function profileFilePath(userKey) {
+  return `${MESSAGES_DIR}/${userKey}`;
 }
 
 async function loadUserLib(userKey) {
+  const pDrive = getProfileDrive();
   const mDrive = getMessagesDrive();
-  const def = { unread: 0, total: 0, nextmsg: 2, whoCan: 'anyone' };
-  if (!mDrive) return def;
-  const res = await DOS.fileLoad(mDrive, '/', libFilePath(userKey), 'system');
-  if (!res.success || !res.content) return def;
+  const def = { username: userKey, unread: 0, total: 0, nextmsg: 2, whoCan: 'anyone' };
+
+  let raw = null;
+  if (pDrive) {
+    const res = await DOS.fileLoad(pDrive, '/', profileFilePath(userKey), 'system');
+    if (res.success && res.content) raw = res.content;
+  }
+  // Fallback for legacy .lib files in messages:/p/messages/<user>.lib
+  if (!raw && mDrive) {
+    const leg = await DOS.fileLoad(mDrive, '/', `${MESSAGES_DIR}/${userKey}.lib`, 'system');
+    if (leg.success && leg.content) raw = leg.content;
+  }
+  if (!raw) return def;
+
   try {
-    const parsed = JSON.parse(res.content);
+    const parsed = JSON.parse(raw);
     return {
-      unread:  parseInt(parsed.unread, 10) || 0,
-      total:   parseInt(parsed.total, 10) || 0,
-      nextmsg: Math.max(2, parseInt(parsed.nextmsg, 10) || 2),
-      whoCan:  parsed.whoCan === 'nobody' ? 'nobody' : 'anyone'
+      username: parsed.username || userKey,
+      unread:   parseInt(parsed.unread, 10) || 0,
+      total:    parseInt(parsed.total, 10) || 0,
+      nextmsg:  Math.max(2, parseInt(parsed.nextmsg, 10) || 2),
+      whoCan:   parsed.whoCan === 'nobody' ? 'nobody' : 'anyone'
     };
   } catch (e) {
     return def;
@@ -315,20 +289,25 @@ async function scanMailbox(userKey) {
     counts,
     total,
     unread,
-    nextmsg: maxNum + 1,
-    whoCan: lib.whoCan
+    nextmsg:  maxNum + 1,
+    whoCan:   lib.whoCan,
+    username: lib.username || userKey
   };
 }
 
 async function rebuildAndSaveLib(userKey, overrides) {
   const scan = await scanMailbox(userKey);
   const lib = {
-    unread:  scan.unread,
-    total:   scan.total,
-    nextmsg: (overrides && overrides.nextmsg) ? Math.max(scan.nextmsg, overrides.nextmsg) : scan.nextmsg,
-    whoCan:  (overrides && overrides.whoCan) ? overrides.whoCan : scan.whoCan
+    username: (overrides && overrides.username) ? overrides.username : scan.username,
+    unread:   scan.unread,
+    total:    scan.total,
+    nextmsg:  (overrides && overrides.nextmsg) ? Math.max(scan.nextmsg, overrides.nextmsg) : scan.nextmsg,
+    whoCan:   (overrides && overrides.whoCan) ? overrides.whoCan : scan.whoCan
   };
-  await syncSave(libFilePath(userKey), JSON.stringify(lib), userKey);
+  const pDrive = getProfileDrive();
+  if (!pDrive) throw new Error('qandy:/ drive is not mounted');
+  const res = await saveWithDirFallback(pDrive, profileFilePath(userKey), JSON.stringify(lib, null, 2), userKey);
+  if (!res.success) throw new Error(res.error || 'Failed to save message profile');
   return { scan, lib };
 }
 
@@ -397,19 +376,23 @@ async function lookupRecipient(rawName) {
   if (!/^[A-Za-z0-9]{3,15}$/.test(clean) || /^guest/i.test(clean)) return null;
   const key = clean.toLowerCase();
 
-  const authDrive = getUserAuthDrive ? getUserAuthDrive('messages') : getPersistDrive();
+  const authDrive = getUserAuthDrive ? getUserAuthDrive('messages') : DOS.resolveDriveName('qandy');
   if (!authDrive) return null;
 
-  const uRes = await DOS.fileLoad(authDrive, '/', 'u/' + key, 'system');
-  if (!uRes.success || !uRes.content) return null;
-  try {
-    const rec = JSON.parse(uRes.content);
-    const st = parseStatusFn(rec.status);
-    if (st.type === 'ban') return { banned: true, userKey: key, username: rec.username || clean };
-    return { banned: false, userKey: key, username: rec.username || clean };
-  } catch (e) {
-    return null;
+  let rec = null;
+  if (loadUserAuthFn) {
+    const uLoad = await loadUserAuthFn(authDrive, key);
+    if (uLoad.success) rec = uLoad.record;
+  } else {
+    const uRes = await DOS.fileLoad(authDrive, '/', 'u/user-' + key, 'system');
+    if (uRes.success && uRes.content) {
+      try { rec = JSON.parse(uRes.content); } catch (e) {}
+    }
   }
+  if (!rec) return null;
+  const st = parseStatusFn(rec.status);
+  if (st.type === 'ban') return { banned: true, userKey: key, username: rec.username || clean };
+  return { banned: false, userKey: key, username: rec.username || clean };
 }
 
 async function emptyTrash(userKey) {
@@ -422,8 +405,8 @@ async function emptyTrash(userKey) {
 
     let deleted = 0;
     for (const num of trashData.txtNums) {
-      await syncDelete(msgFilePath(key, 'trash', num));
-      await syncDelete(redFilePath(key, num));
+      await deleteMessageFile(msgFilePath(key, 'trash', num));
+      await deleteMessageFile(redFilePath(key, num));
       deleted++;
     }
     await rebuildAndSaveLib(key);
@@ -438,7 +421,7 @@ async function handleRequest(req, res, rawPayload, session) {
   }
 
   if (!getMessagesDrive()) {
-    return send(false, { error: 'Messages RAM drive (messages:/) is not mounted.' });
+    return send(false, { error: 'Messages drive (messages:/) is not mounted.' });
   }
 
   let body;
@@ -547,10 +530,10 @@ async function handleRequest(req, res, rawPayload, session) {
           const redPath = redFilePath(viewer.userKey, num);
           if (!(await DOS.fileExists(getMessagesDrive(), '/', redPath)).exists) {
             const epoch = Math.floor(Date.now() / 1000) + '\n';
-            await syncSave(redPath, epoch, viewer.userKey);
+            await saveMessageFile(redPath, epoch, viewer.userKey);
           }
 
-          const { scan } = await rebuildAndSaveLib(viewer.userKey);
+          const { scan } = await rebuildAndSaveLib(viewer.userKey, { username: viewer.username });
 
           return send(true, {
             message: Object.assign({}, msg, { unread: false }),
@@ -606,15 +589,15 @@ async function handleRequest(req, res, rawPayload, session) {
           // 1. Deliver to recipient InBox
           const recipNum = recipScan.nextmsg;
           const recipContent = `${title}\n${viewer.username}\n${ts}\n${text}`;
-          await syncSave(msgFilePath(recipient.userKey, 'inbox', recipNum), recipContent, viewer.userKey);
-          await rebuildAndSaveLib(recipient.userKey, { nextmsg: recipNum + 1 });
+          await saveMessageFile(msgFilePath(recipient.userKey, 'inbox', recipNum), recipContent, viewer.userKey);
+          await rebuildAndSaveLib(recipient.userKey, { username: recipient.username, nextmsg: recipNum + 1 });
 
           // 2. Save sender Sent copy + mark read immediately
           const senderNum = isSelf ? (recipNum + 1) : senderScan.nextmsg;
           const sentContent = `${title}\n${recipient.username}\n${ts}\n${text}`;
-          await syncSave(msgFilePath(viewer.userKey, 'sent', senderNum), sentContent, viewer.userKey);
-          await syncSave(redFilePath(viewer.userKey, senderNum), Math.floor(Date.now() / 1000) + '\n', viewer.userKey);
-          const { scan: finalSenderScan } = await rebuildAndSaveLib(viewer.userKey, { nextmsg: senderNum + 1 });
+          await saveMessageFile(msgFilePath(viewer.userKey, 'sent', senderNum), sentContent, viewer.userKey);
+          await saveMessageFile(redFilePath(viewer.userKey, senderNum), Math.floor(Date.now() / 1000) + '\n', viewer.userKey);
+          const { scan: finalSenderScan } = await rebuildAndSaveLib(viewer.userKey, { username: viewer.username, nextmsg: senderNum + 1 });
 
           return send(true, {
             sentNum: senderNum,
@@ -643,10 +626,10 @@ async function handleRequest(req, res, rawPayload, session) {
           const loaded = await DOS.fileLoad(mDrive, '/', srcPath, 'system');
           if (!loaded.success) return send(false, { error: 'Message not found in ' + from + '.' });
 
-          await syncSave(msgFilePath(viewer.userKey, to, num), loaded.content, viewer.userKey);
-          await syncDelete(srcPath);
+          await saveMessageFile(msgFilePath(viewer.userKey, to, num), loaded.content, viewer.userKey);
+          await deleteMessageFile(srcPath);
 
-          const { scan } = await rebuildAndSaveLib(viewer.userKey);
+          const { scan } = await rebuildAndSaveLib(viewer.userKey, { username: viewer.username });
           return send(true, {
             counts: scan.counts,
             unread: scan.unread,
@@ -668,15 +651,14 @@ async function handleRequest(req, res, rawPayload, session) {
           if (!loaded.success) return send(false, { error: 'Message not found.' });
 
           if (folder === 'inbox' || folder === 'saved') {
-            await syncSave(msgFilePath(viewer.userKey, 'trash', num), loaded.content, viewer.userKey);
-            await syncDelete(srcPath);
+            await saveMessageFile(msgFilePath(viewer.userKey, 'trash', num), loaded.content, viewer.userKey);
+            await deleteMessageFile(srcPath);
           } else {
-            // Sent or Trash -> permanently delete .txt and .red
-            await syncDelete(srcPath);
-            await syncDelete(redFilePath(viewer.userKey, num));
+            await deleteMessageFile(srcPath);
+            await deleteMessageFile(redFilePath(viewer.userKey, num));
           }
 
-          const { scan } = await rebuildAndSaveLib(viewer.userKey);
+          const { scan } = await rebuildAndSaveLib(viewer.userKey, { username: viewer.username });
           return send(true, {
             permanent: (folder === 'sent' || folder === 'trash'),
             counts:    scan.counts,
@@ -702,7 +684,7 @@ async function handleRequest(req, res, rawPayload, session) {
       case 'whocan': {
         const whoCan = (String(body.whoCan || '').toLowerCase() === 'nobody') ? 'nobody' : 'anyone';
         return await enqueueUser(viewer.userKey, async () => {
-          const { lib } = await rebuildAndSaveLib(viewer.userKey, { whoCan });
+          const { lib } = await rebuildAndSaveLib(viewer.userKey, { username: viewer.username, whoCan });
           return send(true, { whoCan: lib.whoCan });
         });
       }

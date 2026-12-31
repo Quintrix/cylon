@@ -4,6 +4,23 @@
 
 'use strict';
 
+var http   = require('http');
+var https  = require('https');
+var path   = require('path');
+var fs     = require('fs');
+var crypto = require('crypto');
+
+// .env loader (no npm package required)
+(function loadDotEnv() {
+  var envPath = path.join(__dirname, '.env');
+  if (!fs.existsSync(envPath)) return;
+  fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(function (line) {
+    var m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+    if (!m || process.env[m[1]] !== undefined) return;
+    process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+  });
+})();
+
 // Sysop Variables
 var sysopOffline = true;            // only serves files to localHost
 var sysopCardWidth = 160;           // "Front-and-back punch card" limit
@@ -27,6 +44,7 @@ const Command  = require('./qandyland-command.js');
 const Upstash  = require('./qandyland-upstash.js');
 const Forums   = require('./qandyland-forums.js');
 const CPanel   = require('./qandyland-cpanel.js');
+const Login    = require('./qandyland-login.js');
 const Messages = require('./qandyland-messages.js');
 
 UNIVAC.inject({
@@ -38,23 +56,6 @@ UNIVAC.inject({
   getDirEntries:   DOS.getDirEntries,
   futureTimestamp: DOS.futureTimestamp
 });
-
-var http   = require('http');
-var https  = require('https');
-var path   = require('path');
-var fs     = require('fs');
-var crypto = require('crypto');
-
-// .env loader (no npm package required)
-(function loadDotEnv() {
-  var envPath = path.join(__dirname, '.env');
-  if (!fs.existsSync(envPath)) return;
-  fs.readFileSync(envPath, 'utf8').split(/\r?\n/).forEach(function (line) {
-    var m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
-    if (!m || process.env[m[1]] !== undefined) return;
-    process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
-  });
-})();
 
 // ── CLI Arguments & Configuration ─────────────────────────────────────────────
 
@@ -84,270 +85,43 @@ function parseCliArgs(argv) {
 var CLI_CONFIG          = parseCliArgs(process.argv.slice(2));
 var PORT                = CLI_CONFIG.port;
 var SERVER_ID           = CLI_CONFIG.serverId;
-var SESSION_COOKIE      = 'q';
-var AUTH_TOKEN_TTL_SEC  = 30 * 24 * 60 * 60; // 30 days
-var AUTH_TOKEN_TTL_MINS = 30 * 24 * 60;
-var MAX_SAVED_ACCOUNTS  = 7;
 
-function parseCookies(req) {
-  var out = Object.create(null);
-  var header = req && req.headers && req.headers.cookie;
-  if (!header || typeof header !== 'string') return out;
-  var parts = header.split(';');
-  for (var i = 0; i < parts.length; i++) {
-    var idx = parts[i].indexOf('=');
-    if (idx <= 0) continue;
-    var k = parts[i].slice(0, idx).trim();
-    var v = parts[i].slice(idx + 1).trim();
-    try { out[k] = decodeURIComponent(v); } catch (e) { out[k] = v; }
+var CFG_FILE_PATH         = path.resolve(process.cwd(), CLI_CONFIG.cfgFile);
+var serverInstalled       = fs.existsSync(CFG_FILE_PATH);
+var serverInstallCode     = '';
+var installFailedAttempts = 0;
+var MAX_INSTALL_ATTEMPTS  = 10;
+
+if (!serverInstalled) {
+  var envInstallKey = (process.env.QANDY_INSTALL_KEY || '').trim();
+  serverInstallCode = envInstallKey || crypto.randomBytes(4).toString('hex').toUpperCase();
+}
+
+function isServerInstalled() {
+  return serverInstalled && fs.existsSync(CFG_FILE_PATH);
+}
+
+function verifyInstallCode(code) {
+  if (isServerInstalled()) return { ok: false, error: 'Server is already installed.' };
+  if (installFailedAttempts >= MAX_INSTALL_ATTEMPTS) {
+    return { ok: false, error: 'Too many failed install attempts. Restart server to generate a new code.' };
   }
-  return out;
-}
-
-function isHttpsRequest(req) {
-  if (!req) return false;
-  if (req.socket && req.socket.encrypted) return true;
-  var proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  return proto === 'https';
-}
-
-function setAuthCookieHeader(req, res, token, maxAgeSec) {
-  if (!res || res.headersSent) return;
-  var flags = [
-    SESSION_COOKIE + '=' + encodeURIComponent(token || ''),
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax'
-  ];
-  if (typeof maxAgeSec === 'number') {
-    flags.push('Max-Age=' + Math.max(0, Math.floor(maxAgeSec)));
+  var supplied = String(code == null ? '' : code).trim();
+  if (!supplied || supplied.length !== serverInstallCode.length) {
+    installFailedAttempts++;
+    return { ok: false, error: 'Invalid install code.' };
   }
-  if (isHttpsRequest(req)) {
-    flags.push('Secure');
+  if (!crypto.timingSafeEqual(Buffer.from(supplied, 'utf8'), Buffer.from(serverInstallCode, 'utf8'))) {
+    installFailedAttempts++;
+    return { ok: false, error: 'Invalid install code.' };
   }
-  res.setHeader('Set-Cookie', flags.join('; '));
+  return { ok: true };
 }
 
-function hashAuthToken(rawToken) {
-  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
-}
-
-function normalizeVaultAccounts(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  var seen = Object.create(null);
-  var out = [];
-  for (var i = 0; i < rawList.length; i++) {
-    var entry = rawList[i];
-    if (!entry || !entry.userKey || !entry.username) continue;
-    var uk = String(entry.userKey).toLowerCase();
-    if (seen[uk]) continue;
-    seen[uk] = true;
-    out.push({
-      username: String(entry.username).trim(),
-      userKey:  uk,
-      created:  String(entry.created || ''),
-      saved:    !!entry.saved
-    });
-    if (out.length >= MAX_SAVED_ACCOUNTS) break;
-  }
-  return out;
-}
-
-function publicAccountsList(accounts) {
-  return (accounts || []).map(function (a) {
-    return { username: a.username, saved: !!a.saved };
-  });
-}
-
-async function loadAuthVault(req, driveHint) {
-  var cookies = parseCookies(req);
-  var rawToken = cookies[SESSION_COOKIE];
-  if (!rawToken || !/^[a-f0-9]{32,128}$/i.test(rawToken)) return null;
-
-  var authDrive = getUserAuthDrive(driveHint);
-  if (!authDrive) return null;
-
-  var tokenHash = hashAuthToken(rawToken);
-  var tPath = 't/' + tokenHash;
-  var tLoad = await DOS.fileLoad(authDrive, '/', tPath, 'system');
-  if (!tLoad.success || !tLoad.content) return null;
-
-  var tRec = parsePlayerRecord(tLoad.content);
-  if (!tRec || (tRec.expiresAt && Date.now() > tRec.expiresAt)) {
-    await DOS.fileDelete(authDrive, '/', tPath, 'system');
-    return null;
-  }
-
-  var accounts = normalizeVaultAccounts(tRec.accounts);
-  // Migrate legacy single-user token files cleanly (only when accounts array is absent)
-  if (!Array.isArray(tRec.accounts) && tRec.userKey) {
-    accounts = [{
-      username: String(tRec.username || tRec.userKey).trim(),
-      userKey:  String(tRec.userKey).toLowerCase(),
-      created:  String(tRec.created || ''),
-      saved:    false
-    }];
-  }
-
-  return {
-    rawToken:  rawToken,
-    tokenHash: tokenHash,
-    authDrive: authDrive,
-    tRec:      tRec,
-    accounts:  accounts
-  };
-}
-
-async function saveAuthVault(req, res, authDrive, rawToken, tRec, accounts) {
-  var token = rawToken || crypto.randomBytes(32).toString('hex');
-  var tokenHash = hashAuthToken(token);
-  var expTs = 'X' + DOS.futureTimestamp(AUTH_TOKEN_TTL_MINS);
-  var payload = JSON.stringify({
-    username:  tRec.username || null,
-    userKey:   tRec.userKey || null,
-    created:   tRec.created || '',
-    expiresAt: Date.now() + (AUTH_TOKEN_TTL_SEC * 1000),
-    accounts:  normalizeVaultAccounts(accounts)
-  });
-
-  await ensureDirPath(authDrive, 't');
-  var saveRes = await DOS.fileSave(authDrive, '/', 't/' + tokenHash, payload, 'system', 'system', expTs);
-  if (!saveRes.success) return null;
-
-  setAuthCookieHeader(req, res, token, AUTH_TOKEN_TTL_SEC);
-  return token;
-}
-
-async function issueAuthCookie(req, res, authDrive, userRec, opts) {
-  authDrive = authDrive || getUserAuthDrive(null);
-  if (!authDrive || !userRec || !userRec.userKey) return null;
-  opts = opts || {};
-
-  var userKey = String(userRec.userKey).toLowerCase();
-  var username = String(userRec.username || userKey).trim();
-  var created = userRec.created || DOS.timestamp();
-
-  var existing = await loadAuthVault(req, authDrive);
-  var accounts = existing ? existing.accounts.slice() : [];
-  var prevEntry = accounts.filter(function (a) { return a.userKey === userKey; })[0];
-  var saveUser = (opts.saveUser !== undefined) ? !!opts.saveUser : true;
-  var keepSaved = saveUser && ((opts.savePassword !== undefined)
-    ? !!opts.savePassword
-    : (prevEntry ? !!prevEntry.saved : false));
-
-  accounts = accounts.filter(function (a) { return a.userKey !== userKey; });
-  if (saveUser) {
-    accounts.unshift({
-      username: username,
-      userKey:  userKey,
-      created:  created,
-      saved:    keepSaved
-    });
-    accounts = accounts.slice(0, MAX_SAVED_ACCOUNTS);
-  }
-
-  var savedToken = await saveAuthVault(
-    req,
-    res,
-    authDrive,
-    existing ? existing.rawToken : null,
-    { username: username, userKey: userKey, created: created },
-    accounts
-  );
-  return {
-    token:    savedToken,
-    accounts: publicAccountsList(accounts)
-  };
-}
-
-async function resolveAuthVault(req, driveHint) {
-  var vault = await loadAuthVault(req, driveHint);
-  if (!vault) return { active: null, accounts: [] };
-
-  var accounts = vault.accounts.slice();
-  var active = null;
-
-  if (vault.tRec.userKey) {
-    var uLoad = await DOS.fileLoad(vault.authDrive, '/', getUserAuthPath(vault.tRec.userKey), 'system');
-    if (uLoad.success && uLoad.content) {
-      var authRec = parsePlayerRecord(uLoad.content);
-      if (authRec) {
-        var gSt = parsePlayerStatus(authRec.status);
-        if (gSt.expired) {
-          authRec.status = 'player';
-          await saveUserAuthRecord(vault.authDrive, vault.tRec.userKey, authRec, false);
-        }
-        if (gSt.type === 'ban') {
-          accounts = accounts.filter(function (a) { return a.userKey !== vault.tRec.userKey; });
-          active = { banned: true, userKey: vault.tRec.userKey };
-        } else {
-          active = {
-            tokenHash: vault.tokenHash,
-            userKey:   vault.tRec.userKey,
-            username:  String(authRec.username || vault.tRec.username || vault.tRec.userKey).trim(),
-            created:   authRec.created || vault.tRec.created || '',
-            status:    authRec.status || 'player',
-            authRec:   authRec
-          };
-        }
-      }
-    }
-  }
-
-  return {
-    rawToken:  vault.rawToken,
-    tokenHash: vault.tokenHash,
-    authDrive: vault.authDrive,
-    active:    active,
-    accounts:  accounts
-  };
-}
-
-async function resolveAuthCookie(req, driveHint) {
-  var v = await resolveAuthVault(req, driveHint);
-  return v.active;
-}
-
-async function revokeAuthCookie(req, res, driveHint) {
-  var vault = await loadAuthVault(req, driveHint);
-  if (vault && vault.accounts.length > 0) {
-    await saveAuthVault(
-      req, res, vault.authDrive, vault.rawToken,
-      { username: null, userKey: null, created: '' },
-      vault.accounts
-    );
-    return publicAccountsList(vault.accounts);
-  }
-  if (vault) {
-    await DOS.fileDelete(vault.authDrive, '/', 't/' + vault.tokenHash, 'system');
-  }
-  setAuthCookieHeader(req, res, '', 0);
-  return [];
-}
-
-async function forgetAuthAccount(req, res, driveHint, username) {
-  var targetKey = String(username || '').trim().toLowerCase();
-  var vault = await loadAuthVault(req, driveHint);
-  if (!vault || !targetKey) return { ok: true, user: null, accounts: [] };
-
-  var nextAccounts = vault.accounts.filter(function (a) { return a.userKey !== targetKey; });
-  var isCurrent = (vault.tRec.userKey === targetKey);
-  var nextUserRec = isCurrent
-    ? { username: null, userKey: null, created: '' }
-    : { username: vault.tRec.username || null, userKey: vault.tRec.userKey || null, created: vault.tRec.created || '' };
-
-  if (nextAccounts.length === 0 && !nextUserRec.userKey) {
-    await DOS.fileDelete(vault.authDrive, '/', 't/' + vault.tokenHash, 'system');
-    setAuthCookieHeader(req, res, '', 0);
-  } else {
-    await saveAuthVault(req, res, vault.authDrive, vault.rawToken, nextUserRec, nextAccounts);
-  }
-
-  return {
-    ok: true,
-    user: nextUserRec.userKey ? { username: nextUserRec.username, created: nextUserRec.created } : null,
-    accounts: publicAccountsList(nextAccounts)
-  };
+function markServerInstalled() {
+  serverInstalled = true;
+  serverInstallCode = '';
+  installFailedAttempts = 0;
 }
 
 var encodeZ = UNIVAC.encodeZ;
@@ -523,14 +297,24 @@ function logRequest(req, method, drive, name, session, result) {
 // ── Console display ───────────────────────────────────────────────────────────
 
 var BOX_WIDTH = 62; // inner width between ║ characters
+var ANSI_RE   = /\x1b\[[0-9;]*m/g;
+
+function _stripAnsi(text) {
+  return String(text == null ? '' : text).replace(ANSI_RE, '');
+}
 
 function _boxLine(text) {
   var s = (text == null ? '' : String(text));
-  if (s.length > BOX_WIDTH) s = s.slice(0, BOX_WIDTH);
-  return '║' + s + ' '.repeat(BOX_WIDTH - s.length) + '║';
+  var visible = _stripAnsi(s);
+  if (visible.length > BOX_WIDTH) {
+    s = visible.slice(0, BOX_WIDTH);
+    visible = s;
+  }
+  return '║' + s + ' '.repeat(BOX_WIDTH - visible.length) + '║';
 }
 
 function displayStartupBanner(publicIP, registryStatus, serverId) {
+  var useColor = !process.env.NO_COLOR && (process.stdout.isTTY || !!process.env.FORCE_COLOR);
   var line = '═'.repeat(BOX_WIDTH);
   console.log('╔' + line + '╗');
   console.log(_boxLine('       QANDYLAND SERVER AND UNIVAC PUNCH CODE PROCESSOR '));
@@ -557,6 +341,21 @@ function displayStartupBanner(publicIP, registryStatus, serverId) {
       var entry = ' ' + marker + ' ' + r.name.padEnd(15) + ' [' + r.type + '/' + mode + '] ' +
         '(' + r.count + ' files, ' + DOS.formatSize(r.used) + ')';
       console.log(_boxLine(entry));
+    }
+  }
+
+  if (!isServerInstalled() && serverInstallCode) {
+    console.log(_boxLine(''));
+    if (useColor) {
+      console.log(_boxLine(
+        ' [SETUP] qandyland.cfg not found (Demo mode)'
+      ));
+      console.log(_boxLine(
+        ' ▶ Install Code:\x1b[1;97m ' + serverInstallCode + ' \x1b[0m'
+      ));
+    } else {
+      console.log(_boxLine(' [SETUP] qandyland.cfg not found (Demo mode)'));
+      console.log(_boxLine(' ▶ Install Code: [' + serverInstallCode + ']'));
     }
   }
 
@@ -733,115 +532,6 @@ async function getDriveZBase(drive) {
   return gfxZBase;
 }
 
-function hashPassword(password) {
-  var salt = crypto.randomBytes(16).toString('hex');
-  var hash = crypto.scryptSync(String(password), salt, 32).toString('hex');
-  return salt + ':' + hash;
-}
-
-function verifyPassword(password, stored) {
-  if (!stored || stored.indexOf(':') === -1) return false;
-  var parts = stored.split(':');
-  var salt = parts[0];
-  var expectedHex = parts[1];
-  if (!salt || !expectedHex) return false;
-  var actualBuf = crypto.scryptSync(String(password), salt, 32);
-  var expectedBuf = Buffer.from(expectedHex, 'hex');
-  if (actualBuf.length !== expectedBuf.length) return false;
-  return crypto.timingSafeEqual(actualBuf, expectedBuf);
-}
-
-function validateCredentials(username, password, email) {
-  if (!username || username.length < 3) return '04';
-  if (username.length >= 16) return '05';
-  if (!/^[A-Za-z0-9]+$/.test(username)) return '03';
-  if (!/^[A-Z]/.test(username)) return '16';
-  if (/^guest/i.test(username)) return '17';
-  if (!password || password.length < 4) return '08';
-  if (/[\r\n]/.test(password) || password.indexOf('--') !== -1) return '07';
-  if (email && (email.length > 120 || /[\r\n]/.test(email) || email.indexOf('--') !== -1 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
-    return '07';
-  }
-  return null;
-}
-
-function formatTimestampFromMs(ms) {
-  var d = new Date(ms);
-  var pad = function (n) { return String(n).padStart(2, '0'); };
-  return (
-    String(d.getFullYear()) +
-    pad(d.getMonth() + 1) +
-    pad(d.getDate()) +
-    pad(d.getHours()) +
-    pad(d.getMinutes()) +
-    pad(d.getSeconds())
-  );
-}
-
-function formatTsReadable(ts) {
-  if (!ts || ts.length < 14) return ts || '';
-  return ts.slice(0, 4) + '-' + ts.slice(4, 6) + '-' + ts.slice(6, 8) + ' ' +
-         ts.slice(8, 10) + ':' + ts.slice(10, 12) + ':' + ts.slice(12, 14);
-}
-
-function parsePlayerStatus(statusStr) {
-  var s = String(statusStr || 'player').trim();
-  if (!s || s === 'player') {
-    return { type: 'player', until: null, expired: false };
-  }
-  var parts = s.split(/\s+/);
-  var kind = parts[0].toLowerCase();
-  if (kind !== 'ban' && kind !== 'mute') {
-    return { type: 'player', until: null, expired: false };
-  }
-  var until = parts[1] || null;
-  if (until && /^\d{14}$/.test(until)) {
-    if (DOS.timestamp() >= until) {
-      return { type: 'player', until: null, expired: true };
-    }
-    return { type: kind, until: until, expired: false };
-  }
-  return { type: kind, until: null, expired: false };
-}
-
-function parseDurationToStatus(kind, rawDuration) {
-  if (rawDuration === undefined || rawDuration === null || String(rawDuration).trim() === '') {
-    return { ok: true, status: kind }; // permanent
-  }
-  var d = String(rawDuration).trim().toLowerCase();
-  if (d === '0' || d === 'off' || d === 'none' || d === 'clear' || d === 'unban' || d === 'unmute') {
-    return { ok: true, status: 'player' };
-  }
-  if (d === 'perm' || d === 'permanent' || d === 'forever') {
-    return { ok: true, status: kind };
-  }
-  if (/^\d{14}$/.test(d)) {
-    return { ok: true, status: kind + ' ' + d };
-  }
-  var m = /^(\d+)\s*(s|m|h|d|w)$/i.exec(d);
-  if (!m) {
-    return { ok: false, error: 'Invalid duration "' + rawDuration + '". Use e.g. 30m, 12h, 7d, 0/off, or omit for permanent.' };
-  }
-  var n = parseInt(m[1], 10);
-  if (n <= 0) return { ok: true, status: 'player' };
-  var mult = { s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000 }[m[2].toLowerCase()];
-  return { ok: true, status: kind + ' ' + formatTimestampFromMs(Date.now() + n * mult) };
-}
-
-function parsePlayerRecord(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  try {
-    var obj = JSON.parse(raw);
-    return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function serializePlayerRecord(rec) {
-  return JSON.stringify(rec, null, 2);
-}
-
 async function getSpawnDefaults(drive, gfxZBase) {
   var sector = 'Bc';
   var zStr = encodeZ(0, gfxZBase);
@@ -856,7 +546,7 @@ async function getSpawnDefaults(drive, gfxZBase) {
   return { sector: sector, zStr: zStr };
 }
 
-// ── Account (/u/) & Queville Player (/q/) Path Helpers ────────────────────────
+// ── Queville Player (/p/) Path & Snapshot Helpers ─────────────────────────────
 
 async function ensureDirPath(targetDrive, dirPath) {
   if (!targetDrive || !dirPath) return;
@@ -873,21 +563,6 @@ async function ensureDirPath(targetDrive, dirPath) {
       }
     }
   }
-}
-
-function getUserAuthPath(userKey) {
-  return 'u/' + String(userKey).toLowerCase();
-}
-
-function extractAuthFields(rec, fallbackUsername) {
-  rec = rec || {};
-  return {
-    username: String(rec.username || fallbackUsername || '').trim(),
-    password: String(rec.password || ''),
-    email:    String(rec.email || ''),
-    status:   String(rec.status || 'player'),
-    created:  String(rec.created || DOS.timestamp())
-  };
 }
 
 function extractPlayerFields(rec, sp) {
@@ -909,24 +584,6 @@ function extractPlayerFields(rec, sp) {
   };
 }
 
-function getUserAuthDrive(drive) {
-  var qandyDrive = DOS.resolveDriveName('qandy');
-  if (qandyDrive) {
-    var qObj = DOS.getDrive(qandyDrive);
-    if (qObj && !qObj.readOnly) return qandyDrive;
-  }
-  if (drive) {
-    var dName = DOS.resolveDriveName(drive);
-    var dObj = dName ? DOS.getDrive(dName) : null;
-    if (dObj && !dObj.readOnly && dObj.type !== 'upstash') return dName;
-  }
-  var mounted = DOS.mounts();
-  for (var i = 0; i < mounted.length; i++) {
-    if (!mounted[i].readOnly && mounted[i].type !== 'upstash') return mounted[i].name;
-  }
-  return null;
-}
-
 async function saveUserSnapshot(player, session, overrides) {
   if (!player || !player.drive || !player.userKey) return false;
 
@@ -935,7 +592,7 @@ async function saveUserSnapshot(player, session, overrides) {
 
   var pPath = target.dir + '/' + player.userKey;
   var existingRes = await DOS.fileLoad(target.drive, '/', pPath, 'system');
-  var existingRec = existingRes.success ? (parsePlayerRecord(existingRes.content) || {}) : {};
+  var existingRec = existingRes.success ? (Login.parsePlayerRecord(existingRes.content) || {}) : {};
 
   var appCfg = await getDriveAppConfig(player.drive);
   var sp = { sector: '', zStr: '' };
@@ -983,22 +640,12 @@ async function saveUserSnapshot(player, session, overrides) {
   }, overrides || {}), sp);
 
   await ensureDirPath(target.drive, target.dir);
-  var saveRes = await DOS.fileSave(target.drive, '/', pPath, serializePlayerRecord(merged), 'system', 'system');
+  var saveRes = await DOS.fileSave(target.drive, '/', pPath, Login.serializePlayerRecord(merged), 'system', 'system');
   if (saveRes.success) {
     player.hasProfile = true;
     return true;
   }
   return false;
-}
-
-async function saveUserAuthRecord(authDrive, userKey, authRec, createOnly) {
-  await ensureDirPath(authDrive, 'u');
-  var payload = serializePlayerRecord(extractAuthFields(authRec, userKey));
-  return await DOS.fileSave(
-    authDrive, '/', getUserAuthPath(userKey), payload,
-    'system', 'system', null,
-    createOnly ? { createOnly: true } : undefined
-  );
 }
 
 function getGfxGameName(drive, upstashNs) {
@@ -1164,7 +811,9 @@ async function getPlayerStorageTarget(drive) {
   }
 
   var appCfg = await getDriveAppConfig(drive);
-  var useQandy = upstashNs && !appCfg.profileInArchive;
+  var qandyMounted = !!DOS.resolveDriveName('qandy');
+  var useQandy = qandyMounted && !appCfg.profileInArchive;
+
   var targetDrive = useQandy
     ? DOS.resolveDriveName('qandy')
     : DOS.resolveDriveName(drive);
@@ -1565,11 +1214,11 @@ async function executeWorldDrop(drive, dropItem, rawDropMsg, session, owner) {
     return { ok: false, error: 'Failed to place any random drops.' };
   }
 
-   var st = randomDropStates.get(drive);
-   if (st) {
-     st.lastDropAt = Date.now();
-     st.lastResult = 'Dropped ' + droppedCount + 'x ' + dropItem + ' across ' + touchedSectors.size + ' sector(s)';
-   }
+  var st = randomDropStates.get(drive);
+  if (st) {
+    st.lastDropAt = Date.now();
+    st.lastResult = 'Dropped ' + droppedCount + 'x ' + dropItem + ' across ' + touchedSectors.size + ' sector(s)';
+  }
 
   if (cleanDropMsg) {
     await ensureDirPath(drive, 'a');
@@ -1839,10 +1488,10 @@ async function plugboard(req, stacker, plugs, drive, session) {
     let serverUrl = getRequestServerUrl();
 
     // Global account ban check (/u/ status)
-    let globalStInfo = parsePlayerStatus(authRec.status);
+    let globalStInfo = Login.parsePlayerStatus(authRec.status);
     if (globalStInfo.expired) {
       authRec.status = 'player';
-      await saveUserAuthRecord(authDrive, userKey, authRec, false);
+      await Login.saveUserAuthRecord(authDrive, userKey, authRec, false);
     } else if (globalStInfo.type === 'ban') {
       return { ok: false, output: "S^LE22^S" };
     }
@@ -1854,7 +1503,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       return { ok: false, output: "S^LE14^S" };
     }
 
-    let pRec = pLoad.success ? parsePlayerRecord(pLoad.content) : null;
+    let pRec = pLoad.success ? Login.parsePlayerRecord(pLoad.content) : null;
     let playerNeedsSave = false;
     if (!pRec && !appCfg.lazyProfile) {
       pRec = extractPlayerFields(null, sp);
@@ -1862,7 +1511,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
     }
 
     if (pRec) {
-      let gameStInfo = parsePlayerStatus(pRec.status);
+      let gameStInfo = Login.parsePlayerStatus(pRec.status);
       if (gameStInfo.expired) {
         pRec.status = 'player';
         playerNeedsSave = true;
@@ -1873,7 +1522,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
       if (appCfg.world && pRec.server && pRec.server !== serverUrl) {
         if (playerNeedsSave) {
           await ensureDirPath(target.drive, target.dir);
-          await DOS.fileSave(target.drive, '/', pSavePath, serializePlayerRecord(pRec), 'system', 'system');
+          await DOS.fileSave(target.drive, '/', pSavePath, Login.serializePlayerRecord(pRec), 'system', 'system');
         }
         return { ok: false, output: "S^LE23^S" };
       }
@@ -2011,12 +1660,12 @@ async function plugboard(req, stacker, plugs, drive, session) {
         if (!player.item || player.item === "" || player.item.startsWith('Za') || !player.pubId) break;
 
         if (player.userKey) {
-          let muteCheck = parsePlayerStatus(player.status);
+          let muteCheck = Login.parsePlayerStatus(player.status);
           if (muteCheck.expired) {
             player.status = 'player';
             await saveUserSnapshot(player, session, { status: 'player' });
           } else if (muteCheck.type === 'mute') {
-            let untilText = muteCheck.until ? (' until ' + formatTsReadable(muteCheck.until)) : ' permanently';
+            let untilText = muteCheck.until ? (' until ' + Login.formatTsReadable(muteCheck.until)) : ' permanently';
             output += 'S^WhYou are muted' + untilText + '.--^S';
             break;
           }
@@ -2501,7 +2150,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
 
       case 'LK': {
         if (tape) { await runtape(tape); tape = ""; }
-        let cookieUser = await resolveAuthCookie(req, drive);
+        let cookieUser = await Login.resolveAuthCookie(req, drive);
         if (!cookieUser) {
           output += "S^LE09^S";
           refresh = false; skipPostTick = true;
@@ -2509,13 +2158,13 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
         if (cookieUser.banned) {
-          await revokeAuthCookie(req, stacker, drive);
+          await Login.revokeAuthCookie(req, stacker, drive);
           output += "S^LE22^S";
           refresh = false; skipPostTick = true;
           column = plugs.length;
           break;
         }
-        let authDrive = await getUserAuthDrive(drive);
+        let authDrive = await Login.getUserAuthDrive(drive);
         let target    = await getPlayerStorageTarget(drive);
         if (!authDrive || !target.ok) {
           output += "S^LE14^S";
@@ -2547,7 +2196,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
         let uPass = endPass !== -1 ? plugs.slice(column, endPass) : '';
         column = endPass !== -1 ? endPass + 2 : plugs.length;
 
-        let err = validateCredentials(uName, uPass);
+        let err = Login.validateCredentials(uName, uPass, '', { isLogin: true });
         if (err) {
           output += "S^LE" + err + "^S";
           refresh = false; skipPostTick = true;
@@ -2555,7 +2204,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let authDrive = await getUserAuthDrive(drive);
+        let authDrive = await Login.getUserAuthDrive(drive);
         let target    = await getPlayerStorageTarget(drive);
         if (!authDrive || !target.ok) {
           output += "S^LE14^S";
@@ -2564,22 +2213,21 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let userKey  = uName.toLowerCase();
-        let lockKey  = 'user:' + userKey;
-        let authPath = getUserAuthPath(userKey);
+        let userKey = uName.toLowerCase();
+        let lockKey = 'user:' + userKey;
 
         inFlightUsers.add(lockKey);
         try {
-          let uLoad = await DOS.fileLoad(authDrive, '/', authPath, 'system');
+          let uLoad = await Login.loadUserAuthRecord(authDrive, userKey);
           if (!uLoad.success) {
-            output += (uLoad.error && uLoad.error !== 'file not found') ? "S^LE14^S" : "S^LE09^S";
+            output += uLoad.storageError ? "S^LE14^S" : "S^LE09^S";
             refresh = false; skipPostTick = true;
             column = plugs.length;
             break;
           }
 
-          let authRec = parsePlayerRecord(uLoad.content);
-          if (!authRec || !verifyPassword(uPass, String(authRec.password || '').trim())) {
+          let authRec = uLoad.record;
+          if (!authRec || !Login.verifyPassword(uPass, String(authRec.password || '').trim())) {
             output += "S^LE09^S";
             refresh = false; skipPostTick = true;
             column = plugs.length;
@@ -2593,9 +2241,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
             refresh = false; skipPostTick = true;
             column = plugs.length;
           } else {
-            let existingCookie = await resolveAuthCookie(req, drive);
+            let existingCookie = await Login.resolveAuthCookie(req, drive);
             if (!existingCookie || existingCookie.userKey !== userKey) {
-              await issueAuthCookie(req, stacker, authDrive, {
+              await Login.issueAuthCookie(req, stacker, authDrive, {
                 username: exactName,
                 userKey:  userKey,
                 created:  authRec.created || DOS.timestamp()
@@ -2634,7 +2282,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let err = validateCredentials(uName, uPass, uEmail);
+        let err = Login.validateCredentials(uName, uPass, uEmail);
         if (err) {
           output += "S^LE" + err + "^S";
           refresh = false; skipPostTick = true;
@@ -2642,7 +2290,7 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let authDrive = await getUserAuthDrive(drive);
+        let authDrive = await Login.getUserAuthDrive(drive);
         let target    = await getPlayerStorageTarget(drive);
         if (!authDrive || !target.ok) {
           output += "S^LE14^S";
@@ -2651,13 +2299,12 @@ async function plugboard(req, stacker, plugs, drive, session) {
           break;
         }
 
-        let userKey  = uName.toLowerCase();
-        let lockKey  = 'user:' + userKey;
-        let authPath = getUserAuthPath(userKey);
+        let userKey = uName.toLowerCase();
+        let lockKey = 'user:' + userKey;
 
         inFlightUsers.add(lockKey);
         try {
-          let exAuth = await DOS.fileExists(authDrive, '/', authPath);
+          let exAuth = await Login.userAuthExists(authDrive, userKey);
           if (!exAuth.success) {
             output += "S^LE14^S";
             refresh = false; skipPostTick = true;
@@ -2672,9 +2319,9 @@ async function plugboard(req, stacker, plugs, drive, session) {
           }
 
           let nowTs = DOS.timestamp();
-          let createdAuth = await saveUserAuthRecord(authDrive, userKey, {
+          let createdAuth = await Login.saveUserAuthRecord(authDrive, userKey, {
             username: uName,
-            password: hashPassword(uPass),
+            password: Login.hashPassword(uPass),
             email:    uEmail,
             status:   'player',
             created:  nowTs
@@ -3860,7 +3507,7 @@ function isLivePlayerWorldFile(entryName) {
 function isRuntimeWorldEntry(entryName, ts, options) {
   var n = String(entryName || '');
   if (ts && String(ts).charAt(0) === 'X') return true;
-  if (n.indexOf('b/') === 0 || n.indexOf('u/') === 0) return true;
+  if (n.indexOf('b/') === 0 || n.indexOf('u/') === 0 || n.indexOf('t/') === 0) return true;
   if (n === 'p' || n.indexOf('p/') === 0) {
     if (options && options.preserveProfileDir) {
       var dirNoSlash = options.preserveProfileDir.replace(/\/+$/, '');
@@ -4078,7 +3725,7 @@ var upstashAdmin = {
     var gfx = await getUpstashGfxNamespace(drive);
     if (!gfx) return { ok: false, error: 'Upstash is not enabled on ' + drive + ':/' };
 
-    var authDrive = await getUserAuthDrive(drive);
+    var authDrive = await Login.getUserAuthDrive(drive);
     if (!authDrive) return { ok: false, error: 'qandy:/ drive is not mounted.' };
 
     var target = await getPlayerStorageTarget(drive);
@@ -4087,15 +3734,15 @@ var upstashAdmin = {
     var userKey = String(username || '').trim().toLowerCase();
     var pPath = target.dir + '/' + userKey;
 
-    var uRes = await DOS.fileLoad(authDrive, '/', getUserAuthPath(userKey), 'system');
+    var uRes = await Login.loadUserAuthRecord(authDrive, userKey);
     var qRes = await DOS.fileLoad(target.drive, '/', pPath, 'system');
 
     if (!uRes.success && !qRes.success) {
       return { ok: false, error: 'Player "' + username + '" not found.' };
     }
 
-    var uRec = uRes.success ? (parsePlayerRecord(uRes.content) || {}) : {};
-    var qRec = qRes.success ? (parsePlayerRecord(qRes.content) || {}) : {};
+    var uRec = uRes.success ? (uRes.record || {}) : {};
+    var qRec = qRes.success ? (Login.parsePlayerRecord(qRes.content) || {}) : {};
     var merged = Object.assign({}, uRec, qRec, {
       username:     uRec.username || qRec.username || userKey,
       globalStatus: uRec.status || 'player',
@@ -4103,31 +3750,29 @@ var upstashAdmin = {
       status:       qRec.status || uRec.status || 'player',
       email:        uRec.email || ''
     });
-    return { ok: true, gfx: gfx, record: merged, statusInfo: parsePlayerStatus(merged.status) };
+    return { ok: true, gfx: gfx, record: merged, statusInfo: Login.parsePlayerStatus(merged.status) };
   },
 
   setStatus: async function (drive, username, kind, durationArg) {
     var gfx = await getUpstashGfxNamespace(drive);
     if (!gfx) return { ok: false, error: 'Upstash is not enabled on ' + drive + ':/' };
 
-    var parsedDur = parseDurationToStatus(kind, durationArg);
+    var parsedDur = Login.parseDurationToStatus(kind, durationArg);
     if (!parsedDur.ok) return { ok: false, error: parsedDur.error };
 
     var userKey = String(username || '').trim().toLowerCase();
     var newStatus = parsedDur.status;
 
     if (kind === 'ban') {
-      var authDrive = await getUserAuthDrive(drive);
+      var authDrive = await Login.getUserAuthDrive(drive);
       if (!authDrive) return { ok: false, error: 'qandy:/ drive is not mounted.' };
 
-      var authPath = getUserAuthPath(userKey);
-      var uRes = await DOS.fileLoad(authDrive, '/', authPath, 'system');
-      if (!uRes.success || !uRes.content) return { ok: false, error: 'User "' + username + '" not found in /u/.' };
-      var uRec = parsePlayerRecord(uRes.content);
-      if (!uRec) return { ok: false, error: 'Corrupt user record.' };
+      var uRes = await Login.loadUserAuthRecord(authDrive, userKey);
+      if (!uRes.success || !uRes.record) return { ok: false, error: 'User "' + username + '" not found in /u/.' };
+      var uRec = uRes.record;
 
       uRec.status = newStatus;
-      var uSave = await saveUserAuthRecord(authDrive, userKey, uRec, false);
+      var uSave = await Login.saveUserAuthRecord(authDrive, userKey, uRec, false);
       if (!uSave.success) return { ok: false, error: uSave.error };
 
       var active = findActiveSession(drive, userKey);
@@ -4145,7 +3790,7 @@ var upstashAdmin = {
     var pPath = target.dir + '/' + userKey;
     var qRes = await DOS.fileLoad(target.drive, '/', pPath, 'system');
     if (!qRes.success || !qRes.content) return { ok: false, error: 'Player "' + username + '" not found in ' + target.drive + ':/' + target.dir };
-    var qRec = parsePlayerRecord(qRes.content);
+    var qRec = Login.parsePlayerRecord(qRes.content);
     if (!qRec) return { ok: false, error: 'Corrupt player record.' };
 
     var activePlayer = findActiveSession(drive, userKey);
@@ -4161,7 +3806,7 @@ var upstashAdmin = {
     }
 
     qRec.status = newStatus;
-    var qSave = await DOS.fileSave(target.drive, '/', pPath, serializePlayerRecord(qRec), 'system', 'system');
+    var qSave = await DOS.fileSave(target.drive, '/', pPath, Login.serializePlayerRecord(qRec), 'system', 'system');
     if (!qSave.success) return { ok: false, error: qSave.error };
     return { ok: true, username: qRec.username || userKey, status: newStatus, kicked: false };
   },
@@ -4316,7 +3961,12 @@ var upstashAdmin = {
 var server = http.createServer(function (req, res) {
 
   var origin = req.headers.origin;
-  var originAllowed = !origin || ALLOWED_ORIGINS.has(origin);
+  var reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  var originHost = '';
+  if (origin) {
+    try { originHost = new URL(origin).host.toLowerCase(); } catch (e) {}
+  }
+  var originAllowed = !origin || ALLOWED_ORIGINS.has(origin) || (!!reqHost && originHost === reqHost);
 
   if (origin && originAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
@@ -4443,13 +4093,17 @@ var server = http.createServer(function (req, res) {
         });
       }
 
-      var isAuthReq = (typeof command === 'string' &&
-        (command.indexOf('AUTH:') === 0 || command.indexOf('CPANEL:') === 0));
-
+      var isAuthReq = (typeof command === 'string' && command.indexOf('AUTH:') === 0);
       if (isAuthReq) {
-        var authPayload = command.indexOf('AUTH:') === 0 ? command.slice(5) : command.slice(7);
         return await enqueueSession(session, function () {
-          return CPanel.handleRequest(req, res, authPayload, session);
+          return Login.handleRequest(req, res, command.slice(5), session);
+        });
+      }
+
+      var isCpanelReq = (typeof command === 'string' && command.indexOf('CPANEL:') === 0);
+      if (isCpanelReq) {
+        return await enqueueSession(session, function () {
+          return CPanel.handleRequest(req, res, command.slice(7), session);
         });
       }
 
@@ -4535,11 +4189,17 @@ var server = http.createServer(function (req, res) {
     });
     if (hasBlockedSegment) return serve404(res);
 
+    var hddBase = DOS.getHddDriver().getHddBaseDir();
+    if (resolvedPath === hddBase || resolvedPath.startsWith(hddBase + path.sep)) {
+      return serve404(res);
+    }
+
     // 3. Block server-side code, config, and package manifests
     var top = segments[0].toLowerCase();
     var base = path.basename(resolvedPath).toLowerCase();
     if (
       top === 'qandyland.cfg' ||
+      top === 'qandydrives' ||
       base === 'package.json' ||
       base === 'package-lock.json' ||
       /^qandyland.*\.js$/i.test(base) ||
@@ -4591,6 +4251,12 @@ var commandExecutor = Command.createExecutor({
       console.warn('[Upstash] Shutdown flush failed:', e.message);
     }
 
+    try {
+      await DOS.flushHddAll();
+    } catch (e) {
+      console.warn('[HDD] Shutdown flush failed:', e.message);
+    }
+
     server.close(function () {
       process.stdout.write('All connections closed. HTTP server stopped.\n\n');
       process.exit(0);
@@ -4613,103 +4279,127 @@ async function _proceedWithStartup() {
       var res = await commandExecutor(line);
       if (res && res.output) console.log('  ' + res.output);
     }
-  }
+  } else if (CLI_CONFIG.mounts.length === 0) {
+    console.log('No ' + CLI_CONFIG.cfgFile + ' found; checking environment mounts');
 
-  // 2. Apply any CLI --mount <source>[:name][:type] flags
-  if (CLI_CONFIG.mounts.length > 0) {
-    usedConfig = true;
-    for (var mi = 0; mi < CLI_CONFIG.mounts.length; mi++) {
-      var parts = CLI_CONFIG.mounts[mi].split(':');
-      // Handle URLs like https://host/world.json:world:rom
-      var src = parts[0];
-      var restParts = parts.slice(1);
-      if (/^https?$/i.test(src) && restParts.length > 0) {
-        src = src + ':' + restParts.shift();
-      }
-      var mName = restParts[0] || null;
-      var mType = restParts[1] || 'ram';
-      try {
-        var mounted = await DOS.mount(src, mName, { type: mType });
-        console.log('  Mounted ' + mounted + ':/ (' + mType + ') from ' + src);
-      } catch (e) {
-        console.error('  Failed to mount ' + src + ': ' + e.message);
+    // 1. If QANDY_HDD_DIR is set and qandy.json exists, mount it as qandy:/
+    var hddEnv = (process.env.QANDY_HDD_DIR || '').trim();
+    if (hddEnv) {
+      var hddBase = DOS.getHddDriver().getHddBaseDir();
+      var qandyJson = path.join(hddBase, 'qandy.json');
+      if (fs.existsSync(qandyJson)) {
+        var hddRes = await commandExecutor('mount qandy hdd');
+        if (hddRes && hddRes.output) console.log('  ' + hddRes.output);
+      } else {
+        console.log('  QANDY_HDD_DIR is set, but qandy.json was not found in ' + hddBase + '; skipping HDD mount');
       }
     }
+
+    // 2. If Upstash is configured, mount it as qandy:/ (or upstash:/ if qandy:/ is already HDD)
+    if (Upstash.isConfigured()) {
+      var upCmd = DOS.getDrive('qandy')
+        ? 'mount qandy upstash upstash'
+        : 'mount qandy upstash';
+      var upRes = await commandExecutor(upCmd);
+      if (upRes && upRes.output) console.log('  ' + upRes.output);
+    }
+
+    // 3. Always ensure demo desktop is mounted in RAM
+    if (!DOS.getDrive('desktop')) {
+      var defRes = await commandExecutor('mount cylon-desktop.gfx ram desktop');
+      if (defRes && defRes.output) console.log('  ' + defRes.output);
+    }
   }
+}
+
+function initForumsModule() {
+  return Forums.init({
+    dos:               DOS,
+    getPlayers:        () => playerIndex,
+    getKicked:         () => kickedSessions,
+    removeFromWorld:   removePlayerFromWorld,
+    parseStatus:       Login.parsePlayerStatus,
+    parseDuration:     Login.parseDurationToStatus,
+    getUserAuthDrive:  Login.getUserAuthDrive,
+    getUserAuthPath:   Login.getUserAuthPath,
+    loadUserAuth:      Login.loadUserAuthRecord,
+    saveUserAuth:      Login.saveUserAuthRecord,
+    resolveAuthCookie: Login.resolveAuthCookie,
+    revokeAuthCookie:  Login.revokeAuthCookie
+  });
+}
+
+function initMessagesModule() {
+  return Messages.init({
+    dos:               DOS,
+    forums:            Forums,
+    getPlayers:        () => playerIndex,
+    getKicked:         () => kickedSessions,
+    removeFromWorld:   removePlayerFromWorld,
+    parseStatus:       Login.parsePlayerStatus,
+    getUserAuthDrive:  Login.getUserAuthDrive,
+    getUserAuthPath:   Login.getUserAuthPath,
+    loadUserAuth:      Login.loadUserAuthRecord,
+    resolveAuthCookie: Login.resolveAuthCookie,
+    revokeAuthCookie:  Login.revokeAuthCookie
+  });
 }
 
 (async function _initializeServer() {
   await _proceedWithStartup();
   await initUpstashGfxDrives();
   await initRandomDropSchedulers();
-  await Forums.init({
-    dos: DOS,
-    getPlayers: () => playerIndex,
-    getKicked: () => kickedSessions,
-    removeFromWorld: removePlayerFromWorld,
-    parseStatus: parsePlayerStatus,
-    parseDuration: parseDurationToStatus,
-    getUserAuthDrive: typeof getUserAuthDrive === 'function' ? getUserAuthDrive : (() => DOS.resolveDriveName('qandy')),
-    resolveAuthCookie: resolveAuthCookie,
-    revokeAuthCookie:  revokeAuthCookie
-  });
 
-  await Messages.init({
+  Login.init({
     dos:               DOS,
     forums:            Forums,
-    getPlayers:        function () { return playerIndex; },
-    getKicked:         function () { return kickedSessions; },
-    removeFromWorld:   removePlayerFromWorld,
-    parseStatus:       parsePlayerStatus,
-    getUserAuthDrive:  typeof getUserAuthDrive === 'function' ? getUserAuthDrive : function () { return DOS.resolveDriveName('qandy'); },
-    resolveAuthCookie: resolveAuthCookie,
-    revokeAuthCookie:  revokeAuthCookie
+    messages:          Messages,
+    ensureDirPath:     ensureDirPath,
+    getPlayers:        () => playerIndex,
+    getKicked:         () => kickedSessions,
+    inFlightUsers:     inFlightUsers,
+    getDriveAppConfig: getDriveAppConfig,
+    saveUserSnapshot:  saveUserSnapshot,
+    removeFromWorld:   removePlayerFromWorld
   });
 
+  await initForumsModule();
+  await initMessagesModule();
+
   CPanel.init({
-    dos: DOS,
-    forums: Forums,
-    krystals: Krystals,
-    upstashAdmin: upstashAdmin,
-    isDevTeamMember: isDevTeamMember,
-    executeWorldDrop: executeWorldDrop,
-    postServerChatBubble: postServerChatBubble,
+    dos:                    DOS,
+    login:                  Login,
+    forums:                 Forums,
+    krystals:               Krystals,
+    upstashAdmin:           upstashAdmin,
+    isDevTeamMember:        isDevTeamMember,
+    executeWorldDrop:       executeWorldDrop,
+    postServerChatBubble:   postServerChatBubble,
     clearServerChatBubbles: clearServerChatBubbles,
-    getRandomDropStatus: getRandomDropStatus,
-    rescheduleRandomDrop: rescheduleRandomDrop,
-    parseRandomDropLines: parseRandomDropLines,
-    parseRandomDropRate: parseRandomDropRate,
-    validDropItemRe: VALID_DROP_ITEM_RE,
-    validSectorIdRe: VALID_SECTOR_ID_RE,
-    sanitizeBroadcastMsg: sanitizeBroadcastMsg,
-    ensureDirPath: ensureDirPath,
-    getDriveZBase: getDriveZBase,
-    encodeZ: encodeZ,
-    decodeZ: decodeZ,
-    serverId: SERVER_ID,
-    port: PORT,
-    getPlayers: function () { return playerIndex; },
-    getKicked: function () { return kickedSessions; },
-    removeFromWorld: removePlayerFromWorld,
-    getUserAuthDrive: getUserAuthDrive,
-    getUserAuthPath: getUserAuthPath,
-    validateCredentials: validateCredentials,
-    hashPassword: hashPassword,
-    verifyPassword: verifyPassword,
-    parsePlayerRecord: parsePlayerRecord,
-    serializePlayerRecord: serializePlayerRecord,
-    saveUserAuthRecord: saveUserAuthRecord,
-    parsePlayerStatus: parsePlayerStatus,
-    inFlightUsers: inFlightUsers,
-    getDriveAppConfig: getDriveAppConfig,
-    saveUserSnapshot: saveUserSnapshot,
-    issueAuthCookie:   issueAuthCookie,
-    resolveAuthCookie: resolveAuthCookie,
-    revokeAuthCookie:  revokeAuthCookie,
-    resolveAuthVault:   resolveAuthVault,
-    forgetAuthAccount:  forgetAuthAccount,
-    publicAccountsList: publicAccountsList
-});
+    getRandomDropStatus:    getRandomDropStatus,
+    rescheduleRandomDrop:   rescheduleRandomDrop,
+    parseRandomDropLines:   parseRandomDropLines,
+    parseRandomDropRate:    parseRandomDropRate,
+    validDropItemRe:        VALID_DROP_ITEM_RE,
+    validSectorIdRe:        VALID_SECTOR_ID_RE,
+    sanitizeBroadcastMsg:   sanitizeBroadcastMsg,
+    ensureDirPath:          ensureDirPath,
+    getDriveZBase:          getDriveZBase,
+    encodeZ:                encodeZ,
+    decodeZ:                decodeZ,
+    serverId:               SERVER_ID,
+    port:                   PORT,
+    serverDir:              __dirname,
+    cfgFilePath:            CFG_FILE_PATH,
+    isServerInstalled:      isServerInstalled,
+    verifyInstallCode:      verifyInstallCode,
+    markServerInstalled:    markServerInstalled,
+    onDriveMounted: async function (driveName) {
+      if (driveName === 'forums') await initForumsModule();
+      else if (driveName === 'messages') await initMessagesModule();
+    },
+    getPlayers:             () => playerIndex
+  });
 
   server.listen(PORT, '0.0.0.0', function () {
     Krystals.init(server);
@@ -4727,7 +4417,16 @@ async function _proceedWithStartup() {
 async function shutdownWithFlush() {
   stopAllRandomDropSchedulers();
   try {
-    await flushAllPlayersToUpstash();
+    try {
+      await flushAllPlayersToUpstash();
+    } catch (e) {
+      console.warn('[Upstash] Shutdown flush failed:', e.message);
+    }
+    try {
+      await DOS.flushHddAll();
+    } catch (e) {
+      console.warn('[HDD] Shutdown flush failed:', e.message);
+    }
   } finally {
     process.exit(0);
   }

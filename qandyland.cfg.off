@@ -1,4 +1,5 @@
-mount qandy upstash
+mount qandy hdd
+mount forums hdd
+mount messages hdd
 mount cylon-desktop.gfx ram desktop
 mount cylon-queville.gfx ram queville
-mount cylon-forums.gfx ram forums

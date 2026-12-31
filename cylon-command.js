@@ -686,7 +686,7 @@ async function handleCylonCommand(line) {
               installcmds.push('fdisk boot cylon');
               installcmds.push('import ' + sourceGfx + ' ls desktop'); // Flashes GFX to localStorage
               installcmds.push('cylon:');
-              installcmds.push('reboot');
+              installcmds.push('reboot -y');
 
               if (!cylonPart && !dtPart && !flags.yes) {
                 var totalBytes = 0;

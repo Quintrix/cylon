@@ -9,9 +9,9 @@
     * { box-sizing: border-box; }
     html, body {
         margin: 0; padding: 0; height: 100%; width: 100%;
-        background-color: var(--bg-color, #000);
-        color: var(--fg-color, #0f0);
-        font-family: var(--font-face, monospace);
+        background-color: var(--bg-color, #006000);
+        color: var(--fg-color, #fff8dc);
+        font-family: var(--font-face, Courier, monospace);
         overflow: hidden;
     }
 
@@ -30,9 +30,9 @@
         justify-content: space-between;
         gap: 6px;
         padding: 8px 10px;
-        background-color: var(--menu-bg, #111);
-        color: var(--menu-fg, #aaa);
-        border-bottom: 2px solid var(--fg-color, #0f0);
+        background-color: var(--case-bg, #2b1a08);
+        color: var(--case-fg, #eebf60);
+        border-bottom: 2px solid var(--case-fg, #6b441a);
         flex: 0 0 auto;
     }
     .drv-title-group {
@@ -41,7 +41,7 @@
         gap: 8px;
         font-weight: bold;
         font-size: 15px;
-        color: var(--fg-color, #0f0);
+        color: var(--fg-color, #fff8dc);
     }
     .drv-actions {
         display: flex;
@@ -50,9 +50,9 @@
     }
 
     .drv-btn {
-        background: var(--menu-bg, #111);
-        color: var(--fg-color, #0f0);
-        border: 1px solid var(--fg-color, #0f0);
+        background: color-mix(in srgb, var(--menu-bg, #eebf60) 78%, #ffffff 22%);
+        color: var(--menu-fg, #000080);
+        border: 1px solid var(--case-fg, #6b441a);
         border-radius: 3px;
         padding: 4px 9px;
         font-family: inherit;
@@ -62,23 +62,26 @@
         user-select: none;
     }
     .drv-btn:hover, .drv-btn.active {
-        background: var(--sel-bg, #333);
-        color: var(--sel-fg, #0f0);
+        background: var(--sel-bg, #004400);
+        color: var(--sel-fg, #fff8dc);
     }
     .drv-btn:active {
         transform: scale(0.97);
     }
     .drv-btn.danger {
-        border-color: var(--text-fg3, #ff4444);
-        color: var(--text-fg3, #ff4444);
+        background: #990000;
+        color: #ffffff;
+        border-color: var(--text-fg3, #ff6666);
     }
 
     /* Quota & Status Bars */
     .drv-quota-bar {
         padding: 6px 10px;
-        background: rgba(255, 255, 255, 0.03);
-        border-bottom: 1px dashed var(--sel-bg, #333);
+        background-color: var(--menu-bg, #eebf60);
+        color: var(--menu-fg, #000080);
+        border-bottom: 2px solid var(--case-fg, #6b441a);
         font-size: 12px;
+        font-weight: bold;
         flex: 0 0 auto;
     }
     .drv-quota-text {
@@ -89,17 +92,18 @@
         margin-bottom: 4px;
     }
     .drv-status {
-        padding: 5px 10px;
+        padding: 6px 10px;
         font-size: 12px;
-        border-bottom: 1px solid var(--sel-bg, #333);
-        background: var(--menu-bg, #111);
-        color: var(--fg-color, #0f0);
+        font-weight: bold;
+        border-bottom: 1px solid var(--case-fg, #6b441a);
+        background: var(--sel-bg, #004400);
+        color: var(--sel-fg, #fff8dc);
         display: none;
         flex: 0 0 auto;
     }
     .drv-status.visible { display: block; }
-    .drv-status.error { color: var(--text-fg3, #ff5555); }
-    .drv-status.warn { color: var(--text-fg2, #ffff00); }
+    .drv-status.error { background: #990000; color: #ffffff; }
+    .drv-status.warn { background: #8a5200; color: #ffffff; }
 
     /* Main Scroll Area */
     #drv-scroll {
@@ -119,9 +123,9 @@
         font-weight: bold;
         letter-spacing: 1px;
         padding-bottom: 4px;
-        border-bottom: 1px solid var(--fg-color, #0f0);
+        border-bottom: 2px solid var(--fg-color, #fff8dc);
         margin-bottom: 6px;
-        color: var(--fg-color, #0f0);
+        color: var(--fg-color, #fff8dc);
     }
 
     .drv-list {
@@ -137,16 +141,18 @@
         justify-content: space-between;
         gap: 8px;
         padding: 8px 10px;
-        border: 1px solid var(--sel-bg, #333);
-        border-radius: 4px;
-        background: rgba(255, 255, 255, 0.02);
+        border: 2px solid var(--case-fg, #6b441a);
+        border-radius: 5px;
+        background-color: var(--menu-bg, #eebf60);
+        color: var(--menu-fg, #000080);
         cursor: pointer;
     }
     .drv-row:hover {
-        background: var(--sel-bg, #1a1a1a);
+        background-color: color-mix(in srgb, var(--menu-bg, #eebf60) 85%, #ffffff 15%);
     }
     .drv-row.current {
-        border-color: var(--fg-color, #0f0);
+        border-color: var(--sel-fg, #fff8dc);
+        box-shadow: inset 3px 0 0 var(--sel-bg, #004400);
     }
 
     .drv-row-main {
@@ -163,27 +169,31 @@
     .drv-name {
         font-weight: bold;
         font-size: 14px;
-        color: var(--fg-color, #0f0);
+        color: var(--menu-fg, #000080);
     }
     .drv-badge {
         font-size: 10px;
+        font-weight: bold;
         padding: 1px 5px;
-        border: 1px solid var(--menu-fg, #666);
+        border: 1px solid var(--case-fg, #6b441a);
         border-radius: 3px;
-        color: var(--menu-fg, #aaa);
+        background: color-mix(in srgb, var(--menu-bg, #eebf60) 70%, #ffffff 30%);
+        color: var(--menu-fg, #000080);
         text-transform: uppercase;
     }
     .drv-badge.accent {
-        border-color: var(--fg-color, #0f0);
-        color: var(--fg-color, #0f0);
+        background: var(--sel-bg, #004400);
+        color: var(--sel-fg, #fff8dc);
+        border-color: var(--case-fg, #6b441a);
     }
     .drv-badge.warn {
-        border-color: var(--text-fg2, #ff0);
-        color: var(--text-fg2, #ff0);
+        background: #8a5200;
+        color: #ffffff;
+        border-color: #ffcc66;
     }
     .drv-meta {
         font-size: 12px;
-        opacity: 0.85;
+        opacity: 0.9;
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
@@ -200,38 +210,39 @@
     .drv-meter {
         width: 100%;
         height: 6px;
-        background: var(--menu-bg, #111);
-        border: 1px solid var(--sel-bg, #444);
+        background: var(--input-bg, #2b1a08);
+        border: 1px solid var(--case-fg, #6b441a);
         border-radius: 3px;
         overflow: hidden;
     }
     .drv-meter-fill {
         height: 100%;
-        background: var(--fg-color, #0f0);
+        background: var(--sel-bg, #004400);
         width: 0%;
         transition: width 0.2s;
     }
     .drv-meter-label {
         font-size: 11px;
         text-align: right;
-        opacity: 0.85;
+        font-weight: bold;
     }
 
     .drv-empty {
         padding: 10px;
         font-size: 12px;
-        opacity: 0.65;
         font-style: italic;
-        border: 1px dashed var(--sel-bg, #333);
+        background-color: var(--menu-bg, #eebf60);
+        color: var(--menu-fg, #000080);
+        border: 1px dashed var(--case-fg, #6b441a);
         border-radius: 4px;
     }
 
-    /* In-App Modal (works cleanly with cylon-sdk.js virtual keyboard proxy) */
+    /* In-App Modal */
     #drv-modal-backdrop {
         display: none;
         position: fixed;
         inset: 0;
-        background: rgba(0, 0, 0, 0.82);
+        background: rgba(0, 0, 0, 0.75);
         z-index: 50;
         align-items: center;
         justify-content: center;
@@ -245,19 +256,20 @@
         max-width: 440px;
         max-height: 92vh;
         overflow-y: auto;
-        background: var(--menu-bg, #111);
-        color: var(--fg-color, #0f0);
-        border: 2px solid var(--fg-color, #0f0);
-        border-radius: 5px;
+        background: var(--menu-bg, #eebf60);
+        color: var(--menu-fg, #000080);
+        border: 2px solid var(--case-fg, #6b441a);
+        border-radius: 6px;
         padding: 12px;
         display: flex;
         flex-direction: column;
         gap: 10px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
     }
     .modal-title {
         font-size: 15px;
         font-weight: bold;
-        border-bottom: 1px solid var(--sel-bg, #333);
+        border-bottom: 1px dashed var(--case-fg, #6b441a);
         padding-bottom: 6px;
         display: flex;
         justify-content: space-between;
@@ -270,14 +282,14 @@
     }
     .modal-field label {
         font-size: 12px;
-        color: var(--menu-fg, #aaa);
+        font-weight: bold;
     }
     .modal-input, .modal-textarea {
         width: 100%;
-        background: var(--bg-color, #000);
-        color: var(--fg-color, #0f0);
-        border: 1px solid var(--fg-color, #0f0);
-        border-radius: 3px;
+        background: var(--input-bg, #2b1a08);
+        color: var(--input-fg, #fff8dc);
+        border: 1px solid var(--case-fg, #6b441a);
+        border-radius: 4px;
         padding: 6px 8px;
         font-family: inherit;
         font-size: 14px;
@@ -294,17 +306,20 @@
     .modal-note {
         font-size: 12px;
         line-height: 1.35;
-        color: var(--menu-fg, #ccc);
     }
     .modal-note.warn {
-        color: var(--text-fg2, #ffff00);
+        background: #8a5200;
+        color: #ffffff;
+        padding: 6px 8px;
+        border-radius: 4px;
+        font-weight: bold;
     }
     .modal-footer {
         display: flex;
         justify-content: flex-end;
         gap: 8px;
         padding-top: 6px;
-        border-top: 1px solid var(--sel-bg, #333);
+        border-top: 1px dashed var(--case-fg, #6b441a);
     }
 </style>
 </head>

@@ -568,7 +568,7 @@ window.onload = async function() {
                     let filename = fullPath.substring(fullPath.lastIndexOf('/') + 1);
                     let iconId = filename.substring(0, 2);
 
-                    if (window.ObjDown && await window.ObjDown(fullPath)) {
+                    if (!isRemote && window.ObjDown && await window.ObjDown(fullPath)) {
                         return;
                     }
 

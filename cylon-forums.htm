@@ -672,8 +672,8 @@
     searchNewOnly: false,
     searchRecentOnly: false,
     searchPage: 1,
-    searchTotalPages: 1,
-    searchTotalResults: 0,
+    searchHasMore: false,
+    searchCursors: [null],
     searchSinceDate: '',
     searchResults: [],
     searchExecuted: false,
@@ -1151,6 +1151,9 @@
     STATE.searchUser = prefill.user !== undefined ? prefill.user : STATE.searchUser;
     STATE.searchNewOnly = false;
     STATE.searchRecentOnly = false;
+    STATE.searchPage = 1;
+    STATE.searchHasMore = false;
+    STATE.searchCursors = [null];
     STATE.searchExecuted = false;
     STATE.searchResults = [];
     STATE.view = 'search';
@@ -1166,10 +1169,12 @@
     const user       = opts.user       !== undefined ? String(opts.user).trim()       : STATE.searchUser;
     const newOnly    = opts.newOnly    !== undefined ? !!opts.newOnly                 : STATE.searchNewOnly;
     const recentOnly = opts.recentOnly !== undefined ? !!opts.recentOnly              : STATE.searchRecentOnly;
-    const page       = opts.page       !== undefined ? (parseInt(opts.page, 10) || 1) : 1;
+    const page       = opts.page       !== undefined ? Math.max(1, parseInt(opts.page, 10) || 1) : 1;
+    const cursor     = (page === 1) ? null : (STATE.searchCursors[page - 1] || null);
+    if (page === 1) STATE.searchCursors = [null];
 
     try {
-      const data = await forumCall({ action: 'search', q, board, user, newOnly, recentOnly, page });
+      const data = await forumCall({ action: 'search', q, board, user, newOnly, recentOnly, page, cursor });
       if (!data.ok) {
         STATE.curBoard = null;
         STATE.curThread = null;
@@ -1198,9 +1203,11 @@
       STATE.searchUser = user;
       STATE.searchNewOnly = newOnly;
       STATE.searchRecentOnly = recentOnly;
-      STATE.searchPage = data.page;
-      STATE.searchTotalPages = data.totalPages;
-      STATE.searchTotalResults = data.totalResults;
+      STATE.searchPage = data.page || page;
+      STATE.searchHasMore = !!data.hasMore;
+      if (data.hasMore && data.nextCursor) {
+        STATE.searchCursors[STATE.searchPage] = data.nextCursor;
+      }
       STATE.searchSinceDate = data.sinceDate || '';
       STATE.searchResults = data.results || [];
       STATE.searchExecuted = true;
@@ -1710,11 +1717,31 @@
             loadThread(STATE.curBoard.code, STATE.curThread.msgnum, STATE.threadPage);
           } else if (STATE.profileReturnView === 'board' && STATE.curBoard) {
             loadBoard(STATE.curBoard.code, STATE.boardPage);
+          } else if (STATE.profileReturnView === 'search') {
+            STATE.curProfile = null;
+            STATE.curProfileUsername = '';
+            STATE.curBoard = null;
+            STATE.curThread = null;
+            STATE.focusPostIdx = null;
+            STATE.view = 'search';
+            closeComposer();
+            renderAll();
+            scrollPageTop();
           } else {
             loadIndex();
           }
         } else if (STATE.view === 'thread') {
-          loadBoard(STATE.curBoard.code, STATE.boardPage);
+          if (STATE.threadReturnView === 'search') {
+            STATE.curBoard = null;
+            STATE.curThread = null;
+            STATE.focusPostIdx = null;
+            STATE.view = 'search';
+            closeComposer();
+            renderAll();
+            scrollPageTop();
+          } else {
+            loadBoard(STATE.curBoard.code, STATE.boardPage);
+          }
         } else {
           loadIndex();
         }
@@ -1821,13 +1848,16 @@
         </div>`;
 
       if (STATE.searchExecuted) {
-        let heading = `Search Results (${STATE.searchTotalResults})`;
+        const countSuffix = (STATE.searchPage > 1 || STATE.searchHasMore)
+          ? `Page ${STATE.searchPage}`
+          : `(${STATE.searchResults.length})`;
+        let heading = `Search Results ${countSuffix}`;
         if (STATE.searchNewOnly) {
           heading = STATE.searchSinceDate
-            ? `New Posts since ${fmtDate(STATE.searchSinceDate)} (${STATE.searchTotalResults})`
-            : `Latest Posts (${STATE.searchTotalResults})`;
+            ? `New Posts since ${fmtDate(STATE.searchSinceDate)} ${countSuffix}`
+            : `Latest Posts ${countSuffix}`;
         } else if (STATE.searchRecentOnly) {
-          heading = `Recent Posts (${STATE.searchTotalResults})`;
+          heading = `Recent Posts ${countSuffix}`;
         }
         html += `<div class="cat-header">${esc(heading)}</div>`;
 
@@ -1851,11 +1881,11 @@
                 </div>
               </div>`;
           }
-          if (STATE.searchTotalPages > 1) {
+          if (STATE.searchPage > 1 || STATE.searchHasMore) {
             html += `<div class="pager">
               <button type="button" data-spage="${STATE.searchPage - 1}" ${STATE.searchPage <= 1 ? 'disabled' : ''}>Prev</button>
-              <span>Page ${STATE.searchPage} / ${STATE.searchTotalPages}</span>
-              <button type="button" data-spage="${STATE.searchPage + 1}" ${STATE.searchPage >= STATE.searchTotalPages ? 'disabled' : ''}>Next</button>
+              <span>Page ${STATE.searchPage}</span>
+              <button type="button" data-spage="${STATE.searchPage + 1}" ${!STATE.searchHasMore ? 'disabled' : ''}>Search Deeper</button>
             </div>`;
           }
         }
@@ -2185,7 +2215,7 @@
 
     const openHit = e.target.closest('[data-open-hit]');
     if (openHit) {
-      STATE.threadReturnView = 'board';
+      STATE.threadReturnView = 'search';
       loadThread(
         openHit.getAttribute('data-open-hit'),
         parseInt(openHit.getAttribute('data-hit-msg'), 10),
