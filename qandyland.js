@@ -37,6 +37,14 @@ var ALLOWED_ORIGINS = new Set(
     .filter(Boolean)
 );
 
+var PUBLIC_GFX_ALLOWLIST = new Set(
+  (process.env.PUBLIC_GFX_ALLOWLIST ||
+    'cylon-desktop.gfx,cylon-desktop-pc.gfx,cylon-desktop-tv.gfx,cylon-files.gfx,cylon-capflag.gfx,cylon-qandy.gfx,cylon-queville.gfx,cylon-forums.gfx')
+    .split(',')
+    .map(function (s) { return s.trim().toLowerCase(); })
+    .filter(Boolean)
+);
+
 const UNIVAC   = require('./qandyland-univac.js');
 const Krystals = require('./qandyland-krystals.js');
 const DOS      = require('./qandyland-dos.js');
@@ -1076,7 +1084,7 @@ async function executeWorldDrop(drive, dropItem, rawDropMsg, session, owner) {
   var rawMsg = rawDropMsg ? String(rawDropMsg).trim() : '';
   if (rawMsg.length >= 2 &&
       ((rawMsg[0] === '"' && rawMsg[rawMsg.length - 1] === '"') ||
-       (rawMsg[0] === "'" && rawMsg[rawMsg.length - 1] === "'"))) {
+       (rawMsg[0] === "'" && rawMsg[msg.length - 1] === "'"))) {
     rawMsg = rawMsg.slice(1, -1);
   }
   var cleanDropMsg = rawMsg ? sanitizeBroadcastMsg(rawMsg) : '';
@@ -3661,6 +3669,7 @@ async function initUpstashGfxDrives() {
     }
 
     if (!gfxNs) continue;
+    if (driveObj.type !== 'ram') continue;
 
     if (!qandyDrive) {
       throw new Error('Drive "' + driveName + '" has a/gfxUpstash enabled, but qandy:/ is not mounted.');
@@ -3678,6 +3687,292 @@ async function initUpstashGfxDrives() {
       throw new Error('Could not load ' + qandyDrive + ':/g/' + gfxNs + ': ' + res.error);
     } else {
       console.log('  ' + qandyDrive + ':/g/' + gfxNs + ' not found; using local ' + (srcBase || driveName) + '.');
+    }
+  }
+}
+
+// ── Public .gfx Generator & qandy:/g/ Cache ──────────────────────────────────
+
+var publicGfxCache      = new Map(); // driveName -> { gfx, json, dirty }
+var publicGfxInFlight   = new Map(); // driveName -> Promise
+var publicGfxSyncTimers = new Map(); // driveName -> Timeout
+
+function isPublicGfxEntry(entryName, ts) {
+  var n = String(entryName || '');
+  if (!n) return false;
+  if (ts && String(ts).charAt(0) === 'X') return false;
+
+  var inAllowedDir = (
+    n === 'a' || n.indexOf('a/') === 0 ||
+    n === 'w' || n.indexOf('w/') === 0 ||
+    n === 'q' || n.indexOf('q/') === 0
+  );
+  if (!inAllowedDir) return false;
+
+  if (n.indexOf('w/') === 0) {
+    if (isLivePlayerWorldFile(n)) return false;
+    if (/^w\/(S[a-d]|W[bgst].*)$/.test(n)) return false;
+    var mSec = /^w\/[^/]+\/([^/]+)$/.exec(n);
+    if (mSec) {
+      var base = mSec[1];
+      if (base.indexOf('Wb') === 0 || ((base.length === 4 || base.length === 6) && (base.charAt(0) === 'W' || base.charAt(0) === 'X'))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+async function isWorldOrGfxDrive(driveName) {
+  var driveObj = DOS.getDrive(driveName);
+  if (!driveObj) return false;
+  var srcBase = path.basename(String(driveObj.source || '').split(/[?#]/)[0]);
+  if (/\.gfx$/i.test(srcBase)) return true;
+  return await DOS.dirExists(driveName, 'w');
+}
+
+async function getPublicGfxFilename(driveName) {
+  var driveObj = DOS.getDrive(driveName);
+  if (!driveObj) return null;
+
+  var upstashNs = await getUpstashGfxNamespace(driveName);
+  if (upstashNs && /\.gfx$/i.test(upstashNs)) return upstashNs;
+
+  var srcClean = String(driveObj.source || '').split(/[?#]/)[0];
+  var srcBase = srcClean ? path.basename(srcClean) : '';
+  if (srcBase && /\.gfx$/i.test(srcBase)) return srcBase;
+
+  var cylonName = 'cylon-' + driveObj.name + '.gfx';
+  if (PUBLIC_GFX_ALLOWLIST.has(cylonName.toLowerCase())) return cylonName;
+
+  var plainName = driveObj.name + '.gfx';
+  if (PUBLIC_GFX_ALLOWLIST.has(plainName.toLowerCase())) return plainName;
+
+  return cylonName;
+}
+
+async function buildPublicGfxArchive(driveName) {
+  var resolved = DOS.resolveDriveName(driveName);
+  if (!resolved) return { ok: false, error: 'Drive "' + driveName + '" is not mounted.' };
+
+  var exp = await DOS.exportDrive(resolved);
+  if (!exp.success) return { ok: false, error: exp.error };
+
+  var archive;
+  try {
+    archive = JSON.parse(exp.json);
+  } catch (e) {
+    return { ok: false, error: 'Failed to parse exported drive JSON.' };
+  }
+
+  var cleanEntries = (archive.entries || []).filter(function (e) {
+    return isPublicGfxEntry(e.name, e.timestamp);
+  });
+
+  var cleanArchive = {
+    format:  DOS.ARCHIVE_FORMAT,
+    version: DOS.ARCHIVE_VERSION,
+    drive:   resolved,
+    created: archive.created || new Date().toISOString(),
+    entries: cleanEntries
+  };
+
+  return {
+    ok:    true,
+    drive: resolved,
+    count: cleanEntries.length,
+    json:  JSON.stringify(cleanArchive, null, 2)
+  };
+}
+
+async function writePublicGfxToQandy(driveName, gfxName, jsonText) {
+  var qandyDrive = DOS.resolveDriveName('qandy');
+  if (!qandyDrive || !gfxName) return;
+  var qObj = DOS.getDrive(qandyDrive);
+  if (!qObj || qObj.readOnly) return;
+
+  // Preserve Upstash backup semantics when a RAM drive has a/gfxUpstash enabled
+  var driveObj = DOS.getDrive(driveName);
+  if (driveObj && driveObj.type === 'ram' && (await getUpstashGfxNamespace(driveName))) {
+    return;
+  }
+
+  await ensureDirPath(qandyDrive, 'g');
+  await DOS.fileSave(qandyDrive, '/', 'g/' + gfxName, jsonText, 'system', 'system');
+}
+
+async function rebuildPublicGfx(driveName, options) {
+  options = options || {};
+  var resolved = DOS.resolveDriveName(driveName);
+  if (!resolved) return null;
+
+  if (publicGfxInFlight.has(resolved)) {
+    return await publicGfxInFlight.get(resolved);
+  }
+
+  var promise = (async function () {
+    if (!(await isWorldOrGfxDrive(resolved))) return null;
+
+    var gfxName = await getPublicGfxFilename(resolved);
+    var built = await buildPublicGfxArchive(resolved);
+    if (!built.ok) return null;
+
+    publicGfxCache.set(resolved, {
+      gfx:   gfxName,
+      json:  built.json,
+      dirty: false
+    });
+
+    if (options.writeQandy !== false) {
+      await writePublicGfxToQandy(resolved, gfxName, built.json);
+    }
+
+    return built.json;
+  })();
+
+  publicGfxInFlight.set(resolved, promise);
+  try {
+    return await promise;
+  } finally {
+    publicGfxInFlight.delete(resolved);
+  }
+}
+
+function invalidatePublicGfx(driveName, entryPath) {
+  var resolved = DOS.resolveDriveName(driveName) || driveName;
+  if (!resolved) return;
+
+  if (entryPath === '__umount__') {
+    publicGfxCache.delete(resolved);
+    publishedGfxSnapshots.delete(resolved);
+    if (publicGfxSyncTimers.has(resolved)) {
+      clearTimeout(publicGfxSyncTimers.get(resolved));
+      publicGfxSyncTimers.delete(resolved);
+    }
+    return;
+  }
+
+  // Writes to qandy:/ (including qandy:/g/) never invalidate world/desktop caches
+  if (resolved === DOS.resolveDriveName('qandy')) return;
+
+  if (entryPath !== '*' && !isPublicGfxEntry(entryPath)) return;
+
+  var entry = publicGfxCache.get(resolved);
+  if (entry) entry.dirty = true;
+
+  if (publicGfxSyncTimers.has(resolved)) {
+    clearTimeout(publicGfxSyncTimers.get(resolved));
+  }
+  var timer = setTimeout(function () {
+    publicGfxSyncTimers.delete(resolved);
+    rebuildPublicGfx(resolved);
+  }, 2000);
+  if (timer.unref) timer.unref();
+  publicGfxSyncTimers.set(resolved, timer);
+}
+
+DOS.setOnMutate(invalidatePublicGfx);
+
+async function resolvePublicGfxDriveForRequest(reqBase) {
+  var target = String(reqBase || '').toLowerCase();
+  if (!target) return null;
+
+  for (var pair of publicGfxCache.entries()) {
+    if (pair[1] && pair[1].gfx && pair[1].gfx.toLowerCase() === target) {
+      return pair[0];
+    }
+  }
+
+  var mounted = DOS.mounts();
+  for (var i = 0; i < mounted.length; i++) {
+    var m = mounted[i];
+    if (!(await isWorldOrGfxDrive(m.name))) continue;
+
+    var gfxName = await getPublicGfxFilename(m.name);
+    var srcBase = path.basename(String(m.source || '').split(/[?#]/)[0]);
+    if (
+      (gfxName && gfxName.toLowerCase() === target) ||
+      (srcBase && srcBase.toLowerCase() === target) ||
+      (m.name.toLowerCase() + '.gfx' === target) ||
+      ('cylon-' + m.name.toLowerCase() + '.gfx' === target)
+    ) {
+      return m.name;
+    }
+  }
+
+  return null;
+}
+
+async function getPublicGfxSnapshotForRequest(reqBase) {
+  var driveName = await resolvePublicGfxDriveForRequest(reqBase);
+  if (driveName) {
+    var cached = publicGfxCache.get(driveName);
+    if (cached && !cached.dirty) return cached.json;
+    var rebuilt = await rebuildPublicGfx(driveName);
+    if (rebuilt !== null) return rebuilt;
+  }
+  return findPublishedSnapshotForRequest(reqBase);
+}
+
+async function cleanupRuntimeWorldDrive(driveName) {
+  var resolved = DOS.resolveDriveName(driveName);
+  var driveObj = resolved ? DOS.getDrive(resolved) : null;
+  if (!driveObj || driveObj.readOnly || driveObj.type === 'upstash') return 0;
+  if (!(await DOS.dirExists(resolved, 'w'))) return 0;
+
+  var removed = 0;
+
+  // Delete direct runtime files under p/ (e.g. p/aae[), preserving p/<gameName>/ subdirs
+  if (await DOS.dirExists(resolved, 'p')) {
+    var pDir = await DOS.getDirEntries(resolved, 'p', { includeSizes: false });
+    for (var pi = 0; pi < pDir.files.length; pi++) {
+      if ((await DOS.fileDelete(resolved, '/', pDir.files[pi].name, 'system')).success) {
+        removed++;
+      }
+    }
+  }
+
+  var wDir = await DOS.getDirEntries(resolved, 'w', { includeSizes: false });
+  for (var wi = 0; wi < wDir.files.length; wi++) {
+    var wf = wDir.files[wi];
+    if (isRuntimeWorldEntry(wf.name, wf.timestamp)) {
+      if ((await DOS.fileDelete(resolved, '/', wf.name, 'system')).success) removed++;
+    }
+  }
+
+  for (var si = 0; si < wDir.subdirs.length; si++) {
+    var secPath = 'w/' + wDir.subdirs[si];
+    var sDir = await DOS.getDirEntries(resolved, secPath, { includeSizes: false });
+    for (var fi = 0; fi < sDir.files.length; fi++) {
+      var sf = sDir.files[fi];
+      if (isRuntimeWorldEntry(sf.name, sf.timestamp)) {
+        if ((await DOS.fileDelete(resolved, '/', sf.name, 'system')).success) removed++;
+      }
+    }
+  }
+
+  return removed;
+}
+
+async function initPublicGfxCaches() {
+  var mounted = DOS.mounts();
+  for (var i = 0; i < mounted.length; i++) {
+    var m = mounted[i];
+    if (!(await isWorldOrGfxDrive(m.name))) continue;
+
+    if (m.type === 'hdd') {
+      var swept = await cleanupRuntimeWorldDrive(m.name);
+      if (swept > 0) {
+        console.log('  Cleaned ' + swept + ' stale runtime file(s) from ' + m.name + ':/');
+      }
+    }
+
+    var built = await rebuildPublicGfx(m.name);
+    if (built !== null) {
+      var entry = publicGfxCache.get(m.name);
+      if (entry) {
+        console.log('  Cached ' + m.name + ':/ -> ' + entry.gfx + ' (' + DOS.formatSize(DOS.utf8len(built)) + ')');
+      }
     }
   }
 }
@@ -3976,14 +4271,6 @@ var server = http.createServer(function (req, res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-Token');
   }
 
-  var PUBLIC_GFX_ALLOWLIST = new Set(
-    (process.env.PUBLIC_GFX_ALLOWLIST ||
-      'cylon-desktop.gfx,cylon-desktop-pc.gfx,cylon-desktop-tv.gfx,cylon-files.gfx,cylon-capflag.gfx,cylon-qandy.gfx,cylon-queville.gfx,cylon-forums.gfx')
-      .split(',')
-      .map(function (s) { return s.trim().toLowerCase(); })
-      .filter(Boolean)
-  );
-
   if (req.method === 'OPTIONS') {
     res.writeHead(originAllowed ? 204 : 403);
     return res.end();
@@ -4157,17 +4444,26 @@ var server = http.createServer(function (req, res) {
     if (!PUBLIC_GFX_ALLOWLIST.has(reqBase.toLowerCase())) {
       return serve404(res);
     }
-    var publishedJson = findPublishedSnapshotForRequest(reqBase);
-    if (publishedJson !== null) {
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff'
-      });
-      return res.end(req.method === 'HEAD' ? '' : publishedJson);
-    }
+    return getPublicGfxSnapshotForRequest(reqBase).then(function (publishedJson) {
+      if (publishedJson !== null) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(publishedJson, 'utf8'),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        return res.end(req.method === 'HEAD' ? '' : publishedJson);
+      }
+      serveStaticFile(res, pathname);
+    }).catch(function () {
+      serveStaticFile(res, pathname);
+    });
   }
 
+  return serveStaticFile(res, pathname);
+});
+
+function serveStaticFile(res, pathname) {
   var realBase = fs.realpathSync(__dirname);
   var filePath = path.join(realBase, pathname);
 
@@ -4229,7 +4525,7 @@ var server = http.createServer(function (req, res) {
   } catch (e) {
     serve404(res);
   }
-});
+}
 
 // ── Server initialization ─────────────────────────────────────────────────────
 
@@ -4348,6 +4644,7 @@ function initMessagesModule() {
 (async function _initializeServer() {
   await _proceedWithStartup();
   await initUpstashGfxDrives();
+  await initPublicGfxCaches();
   await initRandomDropSchedulers();
 
   Login.init({
@@ -4397,6 +4694,10 @@ function initMessagesModule() {
     onDriveMounted: async function (driveName) {
       if (driveName === 'forums') await initForumsModule();
       else if (driveName === 'messages') await initMessagesModule();
+      else if (await isWorldOrGfxDrive(driveName)) {
+        await cleanupRuntimeWorldDrive(driveName);
+        await rebuildPublicGfx(driveName);
+      }
     },
     getPlayers:             () => playerIndex
   });

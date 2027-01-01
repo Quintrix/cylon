@@ -62,9 +62,21 @@ var mountOrder  = [];
 var currentName = null;
 var _driveCwds  = Object.create(null);
 var _bigbangFn  = null;
+var _onMutate   = null;
 
 function injectBigBang(fn) {
   _bigbangFn = fn;
+}
+
+function setOnMutate(fn) {
+  _onMutate = typeof fn === 'function' ? fn : null;
+}
+
+function _notifyMutate(driveName, entryPath) {
+  if (!_onMutate) return;
+  try {
+    _onMutate(driveName, entryPath);
+  } catch (e) {}
 }
 
 // ── Drive Lookup & Mount Table Helpers ────────────────────────────────────────
@@ -644,6 +656,7 @@ function driveDelete(driveName) {
   var idx = mountOrder.indexOf(dn);
   if (idx >= 0) mountOrder.splice(idx, 1);
   if (currentName === dn) currentName = mountOrder.length ? mountOrder[0] : null;
+  _notifyMutate(dn, '__umount__');
   return { success: true };
 }
 
@@ -858,7 +871,9 @@ async function formatDrive(name) {
   var drv = getExternalDriver(drive);
   if (drv) {
     _driveCwds[resolved] = '/';
-    return await drv.formatDrive(drive, dosHelpers);
+    var extFmt = await drv.formatDrive(drive, dosHelpers);
+    _notifyMutate(resolved, '*');
+    return extFmt;
   }
   var erased = drive.manifestMap.size;
   drive.storage.clear();
@@ -867,6 +882,7 @@ async function formatDrive(name) {
   drive.totalSize = 0;
   _driveCwds[resolved] = '/';
   _saveManifest(resolved, []);
+  _notifyMutate(resolved, '*');
   return { name: resolved, erased: erased };
 }
 
@@ -881,7 +897,11 @@ async function fileSave(driveName, cwd, name, content, session, owner, customTs,
 
   var drv = getExternalDriver(drive);
   if (drv) {
-    return await drv.fileSave(drive, cwd, name, content, session, owner, customTs, dosHelpers, options);
+    var extSave = await drv.fileSave(drive, cwd, name, content, session, owner, customTs, dosHelpers, options);
+    if (extSave && extSave.success && (!customTs || String(customTs).charAt(0) !== 'X')) {
+      _notifyMutate(resolved, resolveName(cwd, normName(name)));
+    }
+    return extSave;
   }
 
   var fname = normName(name);
@@ -933,6 +953,9 @@ async function fileSave(driveName, cwd, name, content, session, owner, customTs,
   if (canonical.charAt(0) !== '<') drive.totalSize += (size - oldSize);
 
   _debounceSaveManifestToStorage(resolved);
+  if (!customTs || String(customTs).charAt(0) !== 'X') {
+    _notifyMutate(resolved, canonical);
+  }
   return { success: true, result: true };
 }
 
@@ -984,7 +1007,11 @@ async function fileDelete(driveName, cwd, name, session) {
 
   var drv = getExternalDriver(drive);
   if (drv) {
-    return await drv.fileDelete(drive, cwd, name, session, dosHelpers);
+    var extDel = await drv.fileDelete(drive, cwd, name, session, dosHelpers);
+    if (extDel && extDel.success) {
+      _notifyMutate(resolved, resolveName(cwd, normName(name)));
+    }
+    return extDel;
   }
 
   var fname = normName(name);
@@ -1005,6 +1032,9 @@ async function fileDelete(driveName, cwd, name, session) {
   }
 
   _debounceSaveManifestToStorage(resolved);
+  if (!isExpiredTimestamp(existing.timestamp)) {
+    _notifyMutate(resolved, canonical);
+  }
   return { success: true, result: 'deleted' };
 }
 
@@ -1016,7 +1046,12 @@ async function fileRename(driveName, cwd, name, dest, session) {
 
   var drv = getExternalDriver(drive);
   if (drv) {
-    return await drv.fileRename(drive, cwd, name, dest, session, dosHelpers);
+    var extRen = await drv.fileRename(drive, cwd, name, dest, session, dosHelpers);
+    if (extRen && extRen.success) {
+      _notifyMutate(resolved, resolveName(cwd, normName(name)).replace(/\/+$/, ''));
+      _notifyMutate(resolved, resolveName(cwd, normName(dest)).replace(/\/+$/, ''));
+    }
+    return extRen;
   }
 
   var fname = normName(name);
@@ -1105,6 +1140,8 @@ async function fileRename(driveName, cwd, name, dest, session) {
     }
 
     _debounceSaveManifestToStorage(resolved);
+    _notifyMutate(resolved, srcCanonical);
+    _notifyMutate(resolved, destCanonical);
     return { success: true, result: 'renamed' };
   }
 
@@ -1135,6 +1172,8 @@ async function fileRename(driveName, cwd, name, dest, session) {
   });
 
   _debounceSaveManifestToStorage(resolved);
+  _notifyMutate(resolved, srcCanonical);
+  _notifyMutate(resolved, destCanonical);
   return { success: true, result: 'renamed' };
 }
 
@@ -1261,7 +1300,11 @@ async function dirMake(driveName, cwd, name, session) {
 
   var drv = getExternalDriver(drive);
   if (drv) {
-    return await drv.dirMake(drive, cwd, name, session, dosHelpers);
+    var extMk = await drv.dirMake(drive, cwd, name, session, dosHelpers);
+    if (extMk && extMk.success) {
+      _notifyMutate(resolved, resolveName(cwd, normName(name)).replace(/\/+$/, ''));
+    }
+    return extMk;
   }
 
   var dirName = normName(name);
@@ -1293,6 +1336,7 @@ async function dirMake(driveName, cwd, name, session) {
   var newManifest = manifest.filter(function (e) { return e.name !== MANIFEST_KEY; });
   newManifest.push({ name: dirToken, size: 0, timestamp: ts, owner: '', session: session || '' });
   _saveManifest(resolved, newManifest);
+  _notifyMutate(resolved, canonical);
 
   return { success: true, result: 'done' };
 }
@@ -1344,7 +1388,11 @@ async function dirRemove(driveName, cwd, name, session) {
 
   var drv = getExternalDriver(drive);
   if (drv) {
-    return await drv.dirRemove(drive, cwd, name, session, dosHelpers);
+    var extRm = await drv.dirRemove(drive, cwd, name, session, dosHelpers);
+    if (extRm && extRm.success) {
+      _notifyMutate(resolved, resolveName(cwd, normName(name)).replace(/\/+$/, ''));
+    }
+    return extRm;
   }
 
   var dirName = normName(name);
@@ -1383,6 +1431,7 @@ async function dirRemove(driveName, cwd, name, session) {
     return e.name !== MANIFEST_KEY && e.name !== dirToken;
   });
   _saveManifest(resolved, newManifest);
+  _notifyMutate(resolved, canonical);
 
   return { success: true, result: 'done' };
 }
@@ -1750,11 +1799,14 @@ async function importDriveData(driveName, rawText, session, options) {
   var drv = getExternalDriver(drive);
   if (drv) {
     var extImp = await drv.importDriveData(drive, dirs, files, session, replace, dosHelpers);
-    if (replace && extImp.success) {
-      var extCwd = getDriveCwd(resolved).replace(/^\/+|\/+$/g, '');
-      if (extCwd && !(await dirExists(resolved, extCwd))) {
-        setDriveCwd(resolved, '/');
+    if (extImp.success) {
+      if (replace) {
+        var extCwd = getDriveCwd(resolved).replace(/^\/+|\/+$/g, '');
+        if (extCwd && !(await dirExists(resolved, extCwd))) {
+          setDriveCwd(resolved, '/');
+        }
       }
+      _notifyMutate(resolved, '*');
     }
     return extImp;
   }
@@ -1797,6 +1849,8 @@ async function importDriveData(driveName, rawText, session, options) {
       setDriveCwd(resolved, '/');
     }
   }
+
+  _notifyMutate(resolved, '*');
 
   return {
     success: true,
@@ -1859,6 +1913,7 @@ module.exports = {
   VALID_NAME_RE: VALID_NAME_RE,
 
   injectBigBang: injectBigBang,
+  setOnMutate: setOnMutate,
   getHddDriver: getHddDriver,
 
   drives: drives,
