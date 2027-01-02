@@ -16,7 +16,7 @@
     width: 100%;
     min-height: 100%;
     background-color: #000000;
-    color: #e8f0eb;
+    color: #aaaaaa;
     font-family: 'Courier New', Courier, monospace;
   }
 
@@ -30,9 +30,9 @@
 
   .portal-screen {
     width: 100%;
-    max-width: 760px;
+    max-width: 780px;
     background-color: #000000;
-    color: #e8f0eb;
+    color: #aaaaaa;
     border: none;
     outline: none;
     box-shadow: none;
@@ -50,7 +50,7 @@
     display: block;
     margin: 0 auto 6px auto;
     max-width: 100%;
-    max-height: clamp(44px, 16dvh, 96px);
+    max-height: clamp(40px, 15dvh, 96px);
     width: auto;
     height: auto;
     image-rendering: pixelated;
@@ -64,7 +64,7 @@
   }
 
   .portal-col-login {
-    border-right: 2px solid #2b4436;
+    border-right: 2px solid #000000;
     padding-right: clamp(10px, 2.5vw, 22px);
     display: flex;
     flex-direction: column;
@@ -72,7 +72,6 @@
   }
 
   .portal-col-preview {
-    text-align: center;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -83,134 +82,99 @@
     margin: auto 0;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
+    align-items: center;
     gap: 10px;
     width: 100%;
   }
 
-  .launcher-list {
+  /* ANSI BBS Main Menu */
+  .bbs-menu {
     display: flex;
     flex-direction: column;
-    gap: 9px;
-    width: 100%;
-  }
-
-  .launcher-btn,
-  .launcher-btn:visited {
-    display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
     width: 100%;
-    min-height: 48px;
-    padding: 10px 14px;
-    border: 2px solid #88b694;
-    border-radius: 3px;
-    text-decoration: none;
-    color: #ffffff;
-    box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.25), 0 3px 0 rgba(0, 0, 0, 0.75);
-    touch-action: manipulation;
-    transition: transform 0.08s ease, filter 0.12s ease;
+    gap: 12px;
   }
 
-  .launcher-btn:hover {
-    filter: brightness(1.15);
-    color: #ffffff;
-    text-decoration: none;
+  .bbs-menu-title {
+    text-align: center;
+    color: #aaaaaa;
+    font-weight: bold;
+    font-size: clamp(21px, 3vh, 25px);
+    line-height: 1.3;
   }
 
-  .launcher-btn:active {
-    transform: translateY(1px);
-    color: #ffffff;
-    text-decoration: none;
+  .bbs-qandy-cap {
+    color: #55ffff;
   }
 
-  .launcher-main {
+.bbs-menu-rule {
+    color: #ff55ff;
+    line-height: 1;
+    user-select: none;
+  }
+  
+  .bbs-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .bbs-menu-item,
+  .bbs-menu-item:visited {
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    text-align: left;
+    text-decoration: none;
+    font-size: clamp(21px, 3vh, 25px);
+    line-height: 1.4;
+    touch-action: manipulation;
   }
 
-  .launcher-title {
-    font-size: clamp(15px, 3vh, 17px);
-    font-weight: bold;
-    color: #ffffff;
-    letter-spacing: 0.4px;
-  }
-
-  .launcher-desc {
-    font-size: clamp(12px, 2.3vh, 14px);
-    font-weight: bold;
-  }
-
-  .launcher-arrow {
-    font-size: 16px;
+  .bbs-menu-label {
+    display: inline-block;
+    width: 8ch;
+    text-align: right;
+    color: #5555ff;
     font-weight: bold;
     flex-shrink: 0;
-    opacity: 0.9;
   }
 
-  /* Launcher Color Themes (AOL-style short & wide blocks) */
-  .launcher-green {
-    background: linear-gradient(180deg, #1e7e45 0%, #11522b 100%);
-    border-color: #7dff9b;
-  }
-  .launcher-green .launcher-desc,
-  .launcher-green .launcher-arrow {
-    color: #b8ffd0;
+  .bbs-menu-colon {
+    color: #aaaaaa;
+    font-weight: normal;
+    margin-right: 1ch;
+    flex-shrink: 0;
   }
 
-  .launcher-blue {
-    background: linear-gradient(180deg, #1f619d 0%, #123b63 100%);
-    border-color: #66d9ff;
-  }
-  .launcher-blue .launcher-desc,
-  .launcher-blue .launcher-arrow {
-    color: #b3ecff;
+  .bbs-menu-desc {
+    color: #aaaaaa;
+    font-weight: normal;
   }
 
-  .launcher-gold {
-    background: linear-gradient(180deg, #b57714 0%, #754a08 100%);
-    border-color: #ffd866;
-  }
-  .launcher-gold .launcher-desc,
-  .launcher-gold .launcher-arrow {
-    color: #fff0b3;
+  .bbs-menu-item:hover .bbs-menu-label,
+  .bbs-menu-item:focus .bbs-menu-label {
+    color: #55ffff;
+    text-decoration: underline;
   }
 
-  .launcher-purple {
-    background: linear-gradient(180deg, #6f358c 0%, #441e59 100%);
-    border-color: #d699ff;
-  }
-  .launcher-purple .launcher-desc,
-  .launcher-purple .launcher-arrow {
-    color: #ecd1ff;
+  .bbs-menu-item:hover .bbs-menu-colon,
+  .bbs-menu-item:hover .bbs-menu-desc,
+  .bbs-menu-item:focus .bbs-menu-colon,
+  .bbs-menu-item:focus .bbs-menu-desc {
+    color: #ffffff;
   }
 
-  .launcher-red {
-    background: linear-gradient(180deg, #a62b2b 0%, #681717 100%);
-    border-color: #ff8585;
-  }
-  .launcher-red .launcher-desc,
-  .launcher-red .launcher-arrow {
-    color: #ffd1d1;
-  }
-
-  .launcher-teal {
-    background: linear-gradient(180deg, #157a7e 0%, #0c4d50 100%);
-    border-color: #6ef7f0;
-  }
-  .launcher-teal .launcher-desc,
-  .launcher-teal .launcher-arrow {
-    color: #c2fffc;
+  .bbs-menu-item:active .bbs-menu-label,
+  .bbs-menu-item:active .bbs-menu-colon,
+  .bbs-menu-item:active .bbs-menu-desc {
+    color: #ff5555;
   }
 
   .portal-col-title {
-    font-size: clamp(15px, 3vh, 18px);
+    font-size: clamp(21px, 3vh, 25px);
     font-weight: bold;
-    color: #ffffff;
+    color: #aaaaaa;
     text-align: center;
     letter-spacing: 1px;
     margin-bottom: 2px;
@@ -218,14 +182,14 @@
 
   a,
   .portal-link {
-    color: #00ffff;
+    color: #55ffff;
     font-weight: bold;
     text-decoration: underline;
     cursor: pointer;
   }
   a:visited,
   .portal-link:visited {
-    color: #00ffff;
+    color: #55ffff;
   }
   a:hover,
   .portal-link:hover {
@@ -233,7 +197,7 @@
   }
   a:active,
   .portal-link:active {
-    color: #ff6666;
+    color: #ff5555;
   }
 
   input[type="text"],
@@ -243,20 +207,21 @@
     font-family: inherit;
     font-size: 14px;
     font-weight: bold;
-    padding: 6px 8px;
-    background: #111614;
-    color: #ffffff;
-    border: 2px solid #49715c;
+    padding: 5px 7px;
+    background: #000000;
+    color: #aaaaaa;
+    border: 1px solid #00aaaa;
     border-radius: 0;
     outline: none;
   }
   input::placeholder {
-    color: #7ca08d;
-    opacity: 0.75;
+    color: #555555;
+    opacity: 1;
   }
   input:focus,
   select:focus {
-    border-color: #00ffff;
+    border-color: #55ffff;
+    color: #ffffff;
   }
 
   button,
@@ -265,10 +230,10 @@
     font-family: inherit;
     font-size: 14px;
     font-weight: bold;
-    padding: 6px 12px;
-    background: #1a241f;
-    color: #ffffff;
-    border: 2px solid #88b694;
+    padding: 5px 11px;
+    background: #000000;
+    color: #55ffff;
+    border: 1px solid #00aaaa;
     border-radius: 0;
     cursor: pointer;
     text-decoration: none;
@@ -276,19 +241,21 @@
   }
   button:hover,
   .btn-link:hover {
-    background: #2b3d34;
+    background: #0000aa;
     color: #ffffff;
+    border-color: #55ffff;
   }
   button.primary,
   .btn-link.primary {
-    background: #9ad284;
-    color: #000000;
-    border-color: #ffffff;
+    background: #0000aa;
+    color: #ffffff;
+    border-color: #5555ff;
   }
   button.primary:hover,
   .btn-link.primary:hover {
-    filter: brightness(1.08);
+    background: #00aaaa;
     color: #000000;
+    border-color: #55ffff;
   }
   button:disabled {
     opacity: 0.45;
@@ -323,7 +290,7 @@
     align-items: center;
     gap: 7px;
     font-size: 13px;
-    color: #9ec0ae;
+    color: #aaaaaa;
     cursor: pointer;
     user-select: none;
   }
@@ -331,7 +298,7 @@
     width: 15px;
     height: 15px;
     margin: 0;
-    accent-color: #9ad284;
+    accent-color: #55ffff;
   }
   .save-pw-row input:disabled {
     opacity: 0.45;
@@ -340,9 +307,9 @@
 
   .saved-badge {
     font-size: 12px;
-    color: #9ad284;
-    background: #101914;
-    border: 1px dashed #6b9e78;
+    color: #55ff55;
+    background: #000000;
+    border: 1px dashed #00aa00;
     padding: 5px 7px;
     text-align: center;
   }
@@ -356,19 +323,21 @@
     margin-top: 2px;
   }
 
+  #portal-status {
+    width: 100%;
+  }
+
   .status-banner {
-    padding: 6px 10px;
-    font-size: 12px;
+    padding: 4px 6px;
+    font-size: 13px;
     font-weight: bold;
-    border: 2px solid #9ad284;
-    background: #101c15;
-    color: #9ad284;
+    background: #000000;
+    color: #55ff55;
     text-align: center;
   }
   .status-banner.error {
-    border-color: #ff7777;
-    background: #4d1010;
-    color: #ffffff;
+    background: #000000;
+    color: #ff5555;
   }
 
   /* Registration & ToS Message Reader */
@@ -377,6 +346,7 @@
     flex-direction: column;
     gap: 8px;
     font-size: 13px;
+    color: #aaaaaa;
   }
   .reg-head {
     display: flex;
@@ -384,7 +354,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    border-bottom: 2px solid #2b4436;
+    border-bottom: 1px solid #00aaaa;
     padding-bottom: 6px;
   }
   .form-row {
@@ -400,25 +370,25 @@
   }
   .form-field label {
     font-size: 12px;
-    color: #9ec0ae;
+    color: #aaaaaa;
     font-weight: bold;
   }
   .reg-notice {
     font-size: 12px;
     line-height: 1.4;
     padding: 7px 9px;
-    border: 1px dashed #b8c76f;
-    background: #111612;
-    color: #b8c76f;
+    border: 1px dashed #aa5500;
+    background: #000000;
+    color: #ffff55;
   }
   .reg-tos-row {
     display: flex;
     align-items: flex-start;
     gap: 8px;
     padding: 7px 9px;
-    border: 1px solid #49715c;
-    background: #111614;
-    color: #e8f0eb;
+    border: 1px solid #00aaaa;
+    background: #000000;
+    color: #aaaaaa;
     font-size: 12px;
     line-height: 1.4;
   }
@@ -427,33 +397,34 @@
     height: 15px;
     margin: 2px 0 0 0;
     flex: 0 0 auto;
-    accent-color: #9ad284;
+    accent-color: #55ffff;
   }
 
   /* BBCode inside ToS / Reader */
-  .bb-headline { font-size: 16px; font-weight: bold; margin: 4px 0; }
+  .bb-headline { font-size: 16px; font-weight: bold; margin: 4px 0; color: #55ffff; }
   .bb-pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
   .bb-code {
     background: #000000;
-    border: 1px solid #49715c;
+    border: 1px solid #555555;
     padding: 6px 8px;
     margin: 5px 0;
     overflow-x: auto;
   }
   .bb-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; }
-  .bb-quote { border-left: 3px solid #6b9e78; padding: 4px 8px; margin: 4px 0; }
+  .bb-quote { border-left: 2px solid #00aaaa; padding: 4px 8px; margin: 4px 0; }
   .bb-img { max-width: 100%; max-height: 300px; height: auto; }
   .bb-youtube { width: 100%; max-width: 440px; aspect-ratio: 16 / 9; border: 0; display: block; }
-  .msg-reader-meta { font-size: 11px; color: #9ec0ae; }
+  .msg-reader-meta { font-size: 11px; color: #00aaaa; }
 
-  @media (max-width: 600px) {
+  /* Portrait mode (or very narrow windows) stacks top-to-bottom; landscape stays side-by-side */
+  @media (max-width: 600px) and (orientation: portrait), (max-width: 480px) {
     .portal-cols {
       grid-template-columns: 1fr;
       gap: 14px;
     }
     .portal-col-login {
       border-right: none;
-      border-bottom: 2px solid #2b4436;
+      border-bottom: 2px solid #000000;
       padding-right: 0;
       padding-bottom: 14px;
     }
@@ -474,32 +445,27 @@
   var MAX_SAVED_ACCOUNTS = 7;
   var GITHUB_URL = 'https://github.com/Quintrix/cylon';
 
-  // Easy-to-extend launcher buttons (themes: green, blue, gold, purple, red, teal)
   var LAUNCHERS = [
     {
       title: 'Queville',
-      desc: 'Free to Play!',
-      href: 'cylon.htm?load=cylon-queville.htm',
-      theme: 'green'
+      desc: 'Free to play!',
+      href: 'cylon.htm?load=cylon-queville.htm'
     },
     {
       title: 'Forums',
       desc: 'No email required!',
-      href: 'cylon.htm?load=cylon-forums.htm',
-      theme: 'blue'
+      href: 'cylon.htm?load=cylon-forums.htm'
     },
     {
       title: 'Desktop',
-      desc: 'Easy to Use!',
-      href: 'cylon.htm',
-      theme: 'gold'
+      desc: 'Easy to use!',
+      href: 'cylon.htm'
     },
     {
       title: 'GitHub',
-      desc: 'Get the Source Code!',
+      desc: 'Get the source code!',
       href: GITHUB_URL,
-      external: true,
-      theme: 'purple'
+      external: true
     }
   ];
 
@@ -832,22 +798,27 @@
     render();
   }
 
-  function buildLaunchersHtml() {
-    var html = '<div class="launcher-list">';
+function buildLaunchersHtml() {
+    var html =
+      '<div class="bbs-menu">' +
+        '<div class="bbs-menu-title">' +
+          '<span class="bbs-qandy-cap">Q</span>andy.<span class="bbs-qandy-cap">N</span>et Main Menu' +
+          '<div class="bbs-menu-rule">─────────────────────────</div>' +
+        '</div>' +
+        '<div class="bbs-menu-list">';
+        
     for (var i = 0; i < LAUNCHERS.length; i++) {
       var item = LAUNCHERS[i];
-      var themeClass = 'launcher-' + esc(item.theme || 'green');
       var attrs = item.external ? ' target="_blank" rel="noopener noreferrer"' : '';
       html +=
-        '<a class="launcher-btn ' + themeClass + '" href="' + esc(item.href) + '"' + attrs + '>' +
-          '<span class="launcher-main">' +
-            '<span class="launcher-title">' + esc(item.title) + '</span>' +
-            '<span class="launcher-desc">' + esc(item.desc) + '</span>' +
-          '</span>' +
-          '<span class="launcher-arrow" aria-hidden="true">&raquo;</span>' +
+        '<a class="bbs-menu-item" href="' + esc(item.href) + '"' + attrs + '>' +
+          '<span class="bbs-menu-label">' + esc(item.title) + '</span>' +
+          '<span class="bbs-menu-colon">:</span>' +
+          '<span class="bbs-menu-desc">' + esc(item.desc) + '</span>' +
         '</a>';
     }
-    html += '</div>';
+
+    html += '</div></div>';
     return html;
   }
 
@@ -1120,7 +1091,6 @@
     }
 
     mainEl.innerHTML =
-      '<div id="portal-status" style="display:none;"></div>' +
       '<div class="portal-cols">' +
         '<div class="portal-col-login">' +
           '<img class="portal-logo" src="qandyland.png" alt="Qandyland">' +
@@ -1134,6 +1104,7 @@
         '</div>' +
         '<div class="portal-col-preview">' +
           '<div class="portal-preview-body">' +
+            '<div id="portal-status" style="display:none;"></div>' +
             buildLaunchersHtml() +
           '</div>' +
         '</div>' +
@@ -1170,60 +1141,6 @@
   initPortal();
 })();
 </script>
-
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256" shape-rendering="crispEdges">
-  <!-- Night sky & road backdrop -->
-  <rect width="32" height="32" fill="#050814"/>
-  <!-- Stars -->
-  <rect x="4" y="3" width="1" height="1" fill="#88aaff"/>
-  <rect x="11" y="5" width="1" height="1" fill="#ffffff"/>
-  <rect x="27" y="4" width="1" height="1" fill="#88aaff"/>
-  <!-- Crescent moon -->
-  <rect x="22" y="3" width="3" height="1" fill="#ffe066"/>
-  <rect x="21" y="4" width="2" height="3" fill="#ffe066"/>
-  <rect x="22" y="7" width="3" height="1" fill="#ffe066"/>
-
-  <!-- Horizon glow -->
-  <rect x="0" y="12" width="32" height="1" fill="#102030"/>
-  <rect x="0" y="13" width="32" height="19" fill="#080c14"/>
-
-  <!-- Subtle headlight beam cone -->
-  <polygon points="10,25 14,14 18,14 22,25" fill="#162838"/>
-
-  <!-- Center dashed lane line -->
-  <rect x="15" y="14" width="2" height="1" fill="#446655"/>
-  <rect x="15" y="17" width="2" height="2" fill="#66aa77"/>
-  <rect x="15" y="21" width="2" height="3" fill="#88dd99"/>
-
-  <!-- Perspective roadside reflector pylons (left) -->
-  <rect x="12" y="13" width="1" height="1" fill="#88ff88"/>
-  <rect x="9"  y="15" width="1" height="2" fill="#ccffcc"/>
-  <rect x="5"  y="18" width="2" height="4" fill="#ffffff"/>
-  <rect x="5"  y="18" width="2" height="1" fill="#ffe066"/>
-  <rect x="1"  y="22" width="2" height="6" fill="#ffffff"/>
-  <rect x="1"  y="22" width="2" height="1" fill="#ffe066"/>
-
-  <!-- Perspective roadside reflector pylons (right) -->
-  <rect x="19" y="13" width="1" height="1" fill="#88ff88"/>
-  <rect x="22" y="15" width="1" height="2" fill="#ccffcc"/>
-  <rect x="25" y="18" width="2" height="4" fill="#ffffff"/>
-  <rect x="25" y="18" width="2" height="1" fill="#ffe066"/>
-  <rect x="29" y="22" width="2" height="6" fill="#ffffff"/>
-  <rect x="29" y="22" width="2" height="1" fill="#ffe066"/>
-
-  <!-- Distant car taillights ahead -->
-  <rect x="14" y="15" width="1" height="1" fill="#ff4444"/>
-  <rect x="17" y="15" width="1" height="1" fill="#ff4444"/>
-
-  <!-- Player car hood silhouette & glowing headlights -->
-  <rect x="8"  y="25" width="16" height="2" fill="#1e2a38"/>
-  <rect x="6"  y="27" width="20" height="5" fill="#2c3e50"/>
-  <rect x="7"  y="27" width="18" height="1" fill="#66ff66"/>
-  <rect x="8"  y="25" width="2"  height="2" fill="#ffe066"/>
-  <rect x="22" y="25" width="2"  height="2" fill="#ffe066"/>
-  <rect x="11" y="29" width="10" height="2" fill="#141c24"/>
-</svg>
-
 
 </body>
 </html>

@@ -20,7 +20,16 @@ function keyboard() {
 
     window.modState = { shift: new Set(), ctrl: new Set(), alt: new Set() };
     window.shift = 0; window.ctrl = 0; window.alt = 0; window.caps = false;
+    window.fnMode = false;
     window.allKeys = [];
+
+    var layoutOverride = null; // null = auto, 'portrait', or 'landscape'
+    var currentIsPortrait = null;
+
+    var stickyMod = { shift: false, ctrl: false, alt: false };
+    var modHold = { shift: null, ctrl: null, alt: null };
+    var lastModTapUp = { shift: 0, ctrl: 0, alt: 0 };
+    var DOUBLE_TAP_MS = 350;
 
     function spacerDef(flex) {
         return {id: '_sp_' + Math.random().toString(36).slice(2), label: '', flex: flex, isSpacer: true};
@@ -29,6 +38,33 @@ function keyboard() {
     function setModifier(type, id, on) {
         if (on) window.modState[type].add(id); else window.modState[type].delete(id);
         window[type] = window.modState[type].size > 0 ? 1 : 0;
+    }
+
+    function modTypeForKey(id) {
+        if (id === 'lshift' || id === 'rshift') return 'shift';
+        if (id === 'lctrl'  || id === 'rctrl')  return 'ctrl';
+        if (id === 'lalt'   || id === 'ralt')   return 'alt';
+        return null;
+    }
+
+    function modIdsForType(type) {
+        if (type === 'shift') return ['lshift', 'rshift'];
+        if (type === 'ctrl')  return ['lctrl', 'rctrl'];
+        if (type === 'alt')   return ['lalt', 'ralt'];
+        return [];
+    }
+
+    function syncStickyVisuals() {
+        ['shift', 'ctrl', 'alt'].forEach(function(type) {
+            modIdsForType(type).forEach(function(id) {
+                var el = document.getElementById('kb-' + id);
+                if (el) el.classList.toggle('locked', stickyMod[type]);
+            });
+        });
+        var capsEl = document.getElementById('kb-caps');
+        if (capsEl) capsEl.classList.toggle('locked', !!window.caps);
+        var fnEl = document.getElementById('kb-fn');
+        if (fnEl) fnEl.classList.toggle('locked', !!window.fnMode);
     }
 
     function isLetterKey(lookup) {
@@ -43,9 +79,6 @@ function keyboard() {
         var capsOn = !!window.caps;
 
         if (isLetterKey(lookup)) {
-            if (window.activeKeycapOpts && window.activeKeycapOpts.upperLetters) {
-                return shifted;
-            }
             return (capsOn !== shiftOn) ? shifted : normal;
         }
         return shiftOn ? shifted : normal;
@@ -56,18 +89,51 @@ function keyboard() {
         if (key.isSpacer) return;
         btn.classList.add('active');
 
-        if (key.id === 'lshift' || key.id === 'rshift') {
-            setModifier('shift', key.id, true); updateKeyLabels();
-        } else if (key.id === 'lctrl' || key.id === 'rctrl') {
-            setModifier('ctrl', key.id, true); updateKeyLabels();
-        } else if (key.id === 'lalt' || key.id === 'ralt') {
-            setModifier('alt', key.id, true); updateKeyLabels();
-        } else if (key.id === 'caps') {
-            window.caps = !window.caps;
-            if (window.caps) btn.classList.add('locked'); else btn.classList.remove('locked');
+        var modType = modTypeForKey(key.id);
+        if (modType) {
+            var now = Date.now();
+            if (stickyMod[modType]) {
+                // Single tap while sticky -> unlock
+                stickyMod[modType] = false;
+                setModifier(modType, 'sticky-' + modType, false);
+                modHold[modType] = { time: now, usedOther: false, skipTapRecord: true, id: key.id };
+                lastModTapUp[modType] = 0;
+                syncStickyVisuals();
+                updateKeyLabels();
+                return;
+            }
+            if (lastModTapUp[modType] && (now - lastModTapUp[modType]) <= DOUBLE_TAP_MS) {
+                // Double-tap -> lock sticky
+                stickyMod[modType] = true;
+                setModifier(modType, 'sticky-' + modType, true);
+                modHold[modType] = { time: now, usedOther: false, skipTapRecord: true, id: key.id };
+                lastModTapUp[modType] = 0;
+                syncStickyVisuals();
+                updateKeyLabels();
+                return;
+            }
+            // Normal hold start
+            setModifier(modType, key.id, true);
+            modHold[modType] = { time: now, usedOther: false, skipTapRecord: false, id: key.id };
             updateKeyLabels();
+            return;
+        }
+
+        // Non-modifier pressed: mark any held modifiers as used so release won't count as a tap
+        ['shift', 'ctrl', 'alt'].forEach(function(m) {
+            if (modHold[m]) modHold[m].usedOther = true;
+            lastModTapUp[m] = 0;
+        });
+
+        if (key.id === 'caps') {
+            window.caps = !window.caps;
+            syncStickyVisuals();
+            updateKeyLabels();
+        } else if (key.id === 'fn') {
+            window.fnMode = !window.fnMode;
+            buildKeyboardGrid(true);
         } else {
-            let charToType;
+            var charToType;
             if (key.id === 'space') charToType = ' ';
             else if (key.noType) charToType = null;
             else if (key.dual) charToType = computeActiveChar(key);
@@ -81,12 +147,18 @@ function keyboard() {
         if (key.isSpacer) return;
         btn.classList.remove('active');
 
-        if (key.id === 'lshift' || key.id === 'rshift') {
-            setModifier('shift', key.id, false); updateKeyLabels();
-        } else if (key.id === 'lctrl' || key.id === 'rctrl') {
-            setModifier('ctrl', key.id, false); updateKeyLabels();
-        } else if (key.id === 'lalt' || key.id === 'ralt') {
-            setModifier('alt', key.id, false); updateKeyLabels();
+        var modType = modTypeForKey(key.id);
+        if (modType) {
+            setModifier(modType, key.id, false);
+            var info = modHold[modType];
+            modHold[modType] = null;
+            if (info && !info.usedOther && !info.skipTapRecord && (Date.now() - info.time) <= DOUBLE_TAP_MS) {
+                lastModTapUp[modType] = Date.now();
+            } else if (info && info.usedOther) {
+                lastModTapUp[modType] = 0;
+            }
+            syncStickyVisuals();
+            updateKeyLabels();
         }
     }
 
@@ -103,8 +175,6 @@ function keyboard() {
         btn.id = 'kb-' + def.id;
         btn.style.flex = def.flex || 1;
         btn.textContent = def.label;
-
-        if (def.id === 'caps' && window.caps) btn.classList.add('locked');
 
         btn.addEventListener('touchstart', function(e) { pressDown(e, def, btn); }, {passive: false});
         btn.addEventListener('touchend', function(e) { pressUp(e, def, btn); }, {passive: false});
@@ -124,303 +194,163 @@ function keyboard() {
         container.appendChild(rowDiv);
     }
 
-    // Build Static Keyboard Structure
-    var grid = document.getElementById('kb-grid');
+    function buildLandscapeGrid(grid) {
+        var colsWrap = document.createElement('div');
+        colsWrap.className = 'kb-cols-wrap';
 
-    var colsWrap = document.createElement('div');
-    colsWrap.className = 'kb-cols-wrap';
+        var main = document.createElement('div');
+        main.className = 'kb-col kb-main-block';
 
-    var main = document.createElement('div');
-    main.className = 'kb-col kb-main-block';
+        var fnRow = document.createElement('div');
+        fnRow.className = 'kb-row kb-fn-row';
+        fnRow.appendChild(makeKeyEl({id: "esc", label: "Esc", keyCode: 27, flex: 5, noType: true}));
 
-    var fnRow = document.createElement('div');
-    fnRow.className = 'kb-row kb-fn-row';
-    fnRow.appendChild(makeKeyEl({id: "esc", label: "Esc", keyCode: 27, flex: 5, noType: true}));
+        for (var i = 1; i <= 12; i++) {
+            if (i === 5 || i === 9) fnRow.appendChild(makeKeyEl(spacerDef(0.6)));
+            var fGrp = document.createElement('div'); fGrp.className = 'kb-row'; fGrp.style.flex = '4';
+            fGrp.appendChild(makeKeyEl({id: 'f'+i, label: 'F'+i, keyCode: 111+i, flex: 1, noType: true, extraClass: 'kb-fn-key'}));
+            fnRow.appendChild(fGrp);
+        }
+        main.appendChild(fnRow);
 
-    for (var i = 1; i <= 12; i++) {
-        if (i === 5 || i === 9) fnRow.appendChild(makeKeyEl(spacerDef(0.6)));
-        var fGrp = document.createElement('div'); fGrp.className = 'kb-row'; fGrp.style.flex = '4';
-        fGrp.appendChild(makeKeyEl({id: 'f'+i, label: 'F'+i, keyCode: 111+i, flex: 1, noType: true, extraClass: 'kb-fn-key'}));
-        fnRow.appendChild(fGrp);
+        var mainRows = [
+            [ {id:"backtick", label:"`", keyCode:192, flex: 1.5, dual: true}, {id:"n1", label:"1", keyCode:49, flex: 1, dual: true}, {id:"n2", label:"2", keyCode:50, flex: 1, dual: true}, {id:"n3", label:"3", keyCode:51, flex: 1, dual: true}, {id:"n4", label:"4", keyCode:52, flex: 1, dual: true}, {id:"n5", label:"5", keyCode:53, flex: 1, dual: true}, {id:"n6", label:"6", keyCode:54, flex: 1, dual: true}, {id:"n7", label:"7", keyCode:55, flex: 1, dual: true}, {id:"n8", label:"8", keyCode:56, flex: 1, dual: true}, {id:"n9", label:"9", keyCode:57, flex: 1, dual: true}, {id:"n0", label:"0", keyCode:48, flex: 1, dual: true}, {id:"dash", label:"-", keyCode:173, flex: 1, dual: true}, {id:"equal", label:"=", keyCode:61, flex: 1, dual: true}, {id:"back", label:"Back", keyCode:8, flex: 2, noType: true} ],
+            [ {id:"tab", label:"Tab", keyCode:9, flex: 1.5, noType: true}, {id:"q", label:"q", keyCode:81, flex: 1, dual: true}, {id:"w", label:"w", keyCode:87, flex: 1, dual: true}, {id:"e", label:"e", keyCode:69, flex: 1, dual: true}, {id:"r", label:"r", keyCode:82, flex: 1, dual: true}, {id:"t", label:"t", keyCode:84, flex: 1, dual: true}, {id:"y", label:"y", keyCode:89, flex: 1, dual: true}, {id:"u", label:"u", keyCode:85, flex: 1, dual: true}, {id:"i", label:"i", keyCode:73, flex: 1, dual: true}, {id:"o", label:"o", keyCode:79, flex: 1, dual: true}, {id:"p", label:"p", keyCode:80, flex: 1, dual: true}, {id:"open", label:"[", keyCode:219, flex: 1, dual: true}, {id:"close", label:"]", keyCode:221, flex: 1, dual: true}, {id:"backslash", label:"\\", keyCode:220, flex: 1.5, dual: true} ],
+            [ {id:"caps", label:"Caps", keyCode:20, flex: 1.8, noType: true}, {id:"a", label:"a", keyCode:65, flex: 1, dual: true}, {id:"s", label:"s", keyCode:83, flex: 1, dual: true}, {id:"d", label:"d", keyCode:68, flex: 1, dual: true}, {id:"f", label:"f", keyCode:70, flex: 1, dual: true}, {id:"g", label:"g", keyCode:71, flex: 1, dual: true}, {id:"h", label:"h", keyCode:72, flex: 1, dual: true}, {id:"j", label:"j", keyCode:74, flex: 1, dual: true}, {id:"k", label:"k", keyCode:75, flex: 1, dual: true}, {id:"l", label:"l", keyCode:76, flex: 1, dual: true}, {id:"colon", label:";", keyCode:59, flex: 1, dual: true}, {id:"quote", label:"'", keyCode:222, flex: 1, dual: true}, {id:"enter", label:"Enter", keyCode:13, flex: 2.2, noType: true} ],
+            [ {id:"lshift", label:"Shift", keyCode:16, flex: 2.3, noType: true}, {id:"z", label:"z", keyCode:90, flex: 1, dual: true}, {id:"x", label:"x", keyCode:88, flex: 1, dual: true}, {id:"c", label:"c", keyCode:67, flex: 1, dual: true}, {id:"v", label:"v", keyCode:86, flex: 1, dual: true}, {id:"b", label:"b", keyCode:66, flex: 1, dual: true}, {id:"n", label:"n", keyCode:78, flex: 1, dual: true}, {id:"m", label:"m", keyCode:77, flex: 1, dual: true}, {id:"comma", label:",", keyCode:188, flex: 1, dual: true}, {id:"dot", label:".", keyCode:190, flex: 1, dual: true}, {id:"slash", label:"/", keyCode:191, flex: 1, dual: true}, {id:"rshift", label:"Shift", keyCode:16, flex: 2.3, noType: true} ],
+            [ {id:"lctrl", label:"Ctrl", keyCode:17, flex: 1.3, noType: true}, {id:"lalt", label:"Alt", keyCode:18, flex: 1.3, noType: true}, {id:"space", label:"Space", keyCode:32, flex: 6}, {id:"ralt", label:"Alt", keyCode:18, flex: 1.3, noType: true}, {id:"rctrl", label:"Ctrl", keyCode:17, flex: 1.3, noType: true} ]
+        ];
+        mainRows.forEach(function(r) { appendRow(main, r); });
+        colsWrap.appendChild(main);
+
+        var nav = document.createElement('div');
+        nav.className = 'kb-col kb-nav-block';
+
+        var sidePanel = document.createElement('div');
+        sidePanel.id = 'kb-side-panel';
+        sidePanel.className = 'kb-row kb-side-panel';
+        nav.appendChild(sidePanel);
+
+        var navRows = [
+            [ {id:"ins", label:"Ins", keyCode:45, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"home", label:"Home", keyCode:36, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"pgup", label:"PgUp", keyCode:33, flex:1, noType:true, extraClass:"kb-nav-key"} ],
+            [ {id:"del", label:"Del", keyCode:46, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"end", label:"End", keyCode:35, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"pgdn", label:"PgDn", keyCode:34, flex:1, noType:true, extraClass:"kb-nav-key"} ],
+            [ spacerDef(1) ],
+            [ spacerDef(1), {id:"up", label:"▲", keyCode:38, flex:1, noType:true, extraClass:"kb-nav-key"}, spacerDef(1) ],
+            [ {id:"left", label:"◀", keyCode:37, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"down", label:"▼", keyCode:40, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"right", label:"▶", keyCode:39, flex:1, noType:true, extraClass:"kb-nav-key"} ]
+        ];
+        navRows.forEach(function(r) { appendRow(nav, r); });
+        colsWrap.appendChild(nav);
+
+        grid.appendChild(colsWrap);
     }
-    main.appendChild(fnRow);
 
-    const mainRows = [
-        [ {id:"backtick", label:"`", keyCode:192, flex: 1.5, dual: true}, {id:"n1", label:"1", keyCode:49, flex: 1, dual: true}, {id:"n2", label:"2", keyCode:50, flex: 1, dual: true}, {id:"n3", label:"3", keyCode:51, flex: 1, dual: true}, {id:"n4", label:"4", keyCode:52, flex: 1, dual: true}, {id:"n5", label:"5", keyCode:53, flex: 1, dual: true}, {id:"n6", label:"6", keyCode:54, flex: 1, dual: true}, {id:"n7", label:"7", keyCode:55, flex: 1, dual: true}, {id:"n8", label:"8", keyCode:56, flex: 1, dual: true}, {id:"n9", label:"9", keyCode:57, flex: 1, dual: true}, {id:"n0", label:"0", keyCode:48, flex: 1, dual: true}, {id:"dash", label:"-", keyCode:173, flex: 1, dual: true}, {id:"equal", label:"=", keyCode:61, flex: 1, dual: true}, {id:"back", label:"Back", keyCode:8, flex: 2, noType: true} ],
-        [ {id:"tab", label:"Tab", keyCode:9, flex: 1.5, noType: true}, {id:"q", label:"q", keyCode:81, flex: 1, dual: true}, {id:"w", label:"w", keyCode:87, flex: 1, dual: true}, {id:"e", label:"e", keyCode:69, flex: 1, dual: true}, {id:"r", label:"r", keyCode:82, flex: 1, dual: true}, {id:"t", label:"t", keyCode:84, flex: 1, dual: true}, {id:"y", label:"y", keyCode:89, flex: 1, dual: true}, {id:"u", label:"u", keyCode:85, flex: 1, dual: true}, {id:"i", label:"i", keyCode:73, flex: 1, dual: true}, {id:"o", label:"o", keyCode:79, flex: 1, dual: true}, {id:"p", label:"p", keyCode:80, flex: 1, dual: true}, {id:"open", label:"[", keyCode:219, flex: 1, dual: true}, {id:"close", label:"]", keyCode:221, flex: 1, dual: true}, {id:"backslash", label:"\\", keyCode:220, flex: 1.5, dual: true} ],
-        [ {id:"caps", label:"Caps", keyCode:20, flex: 1.8, noType: true}, {id:"a", label:"a", keyCode:65, flex: 1, dual: true}, {id:"s", label:"s", keyCode:83, flex: 1, dual: true}, {id:"d", label:"d", keyCode:68, flex: 1, dual: true}, {id:"f", label:"f", keyCode:70, flex: 1, dual: true}, {id:"g", label:"g", keyCode:71, flex: 1, dual: true}, {id:"h", label:"h", keyCode:72, flex: 1, dual: true}, {id:"j", label:"j", keyCode:74, flex: 1, dual: true}, {id:"k", label:"k", keyCode:75, flex: 1, dual: true}, {id:"l", label:"l", keyCode:76, flex: 1, dual: true}, {id:"colon", label:";", keyCode:59, flex: 1, dual: true}, {id:"quote", label:"'", keyCode:222, flex: 1, dual: true}, {id:"enter", label:"Enter", keyCode:13, flex: 2.2, noType: true} ],
-        [ {id:"lshift", label:"Shift", keyCode:16, flex: 2.3, noType: true}, {id:"z", label:"z", keyCode:90, flex: 1, dual: true}, {id:"x", label:"x", keyCode:88, flex: 1, dual: true}, {id:"c", label:"c", keyCode:67, flex: 1, dual: true}, {id:"v", label:"v", keyCode:86, flex: 1, dual: true}, {id:"b", label:"b", keyCode:66, flex: 1, dual: true}, {id:"n", label:"n", keyCode:78, flex: 1, dual: true}, {id:"m", label:"m", keyCode:77, flex: 1, dual: true}, {id:"comma", label:",", keyCode:188, flex: 1, dual: true}, {id:"dot", label:".", keyCode:190, flex: 1, dual: true}, {id:"slash", label:"/", keyCode:191, flex: 1, dual: true}, {id:"rshift", label:"Shift", keyCode:16, flex: 2.3, noType: true} ],
-        [ {id:"lctrl", label:"Ctrl", keyCode:17, flex: 1.3, noType: true}, {id:"lalt", label:"Alt", keyCode:18, flex: 1.3, noType: true}, {id:"space", label:"Space", keyCode:32, flex: 6}, {id:"ralt", label:"Alt", keyCode:18, flex: 1.3, noType: true}, {id:"rctrl", label:"Ctrl", keyCode:17, flex: 1.3, noType: true} ]
-    ];
-    mainRows.forEach(function(r) { appendRow(main, r); });
-    colsWrap.appendChild(main);
+    function buildPortraitGrid(grid) {
+        var row0 = [
+            {id:"esc",  label:"Esc",  keyCode:27, flex:1, noType:true, extraClass:"kb-mod-key"},
+            {id:"tab",  label:"Tab",  keyCode:9,  flex:1, noType:true, extraClass:"kb-mod-key"},
+            {id:"ins",  label:"Ins",  keyCode:45, flex:1, noType:true, extraClass:"kb-nav-key"},
+            {id:"del",  label:"Del",  keyCode:46, flex:1, noType:true, extraClass:"kb-nav-key"},
+            {id:"home", label:"Home", keyCode:36, flex:1, noType:true, extraClass:"kb-nav-key"},
+            {id:"end",  label:"End",  keyCode:35, flex:1, noType:true, extraClass:"kb-nav-key"},
+            window.fnMode
+                ? {id:"f11", label:"F11", keyCode:122, flex:1, noType:true, extraClass:"kb-fn-key"}
+                : {id:"pgup", label:"PgUp", keyCode:33, flex:1, noType:true, extraClass:"kb-nav-key"},
+            window.fnMode
+                ? {id:"f12", label:"F12", keyCode:123, flex:1, noType:true, extraClass:"kb-fn-key"}
+                : {id:"pgdn", label:"PgDn", keyCode:34, flex:1, noType:true, extraClass:"kb-nav-key"},
+            {id:"caps", label:"Caps", keyCode:20, flex:1, noType:true, extraClass:"kb-mod-key"},
+            {id:"fn",   label:"Fn",   keyCode:0,  flex:1, noType:true, extraClass:"kb-mod-key"}
+        ];
 
-    var nav = document.createElement('div');
-    nav.className = 'kb-col kb-nav-block';
+        var row1 = window.fnMode
+            ? [
+                {id:"f1",  label:"F1",  keyCode:112, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f2",  label:"F2",  keyCode:113, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f3",  label:"F3",  keyCode:114, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f4",  label:"F4",  keyCode:115, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f5",  label:"F5",  keyCode:116, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f6",  label:"F6",  keyCode:117, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f7",  label:"F7",  keyCode:118, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f8",  label:"F8",  keyCode:119, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f9",  label:"F9",  keyCode:120, flex:1, noType:true, extraClass:"kb-fn-key"},
+                {id:"f10", label:"F10", keyCode:121, flex:1, noType:true, extraClass:"kb-fn-key"}
+              ]
+            : [
+                {id:"n1", label:"1", keyCode:49, flex:1, dual:true},
+                {id:"n2", label:"2", keyCode:50, flex:1, dual:true},
+                {id:"n3", label:"3", keyCode:51, flex:1, dual:true},
+                {id:"n4", label:"4", keyCode:52, flex:1, dual:true},
+                {id:"n5", label:"5", keyCode:53, flex:1, dual:true},
+                {id:"n6", label:"6", keyCode:54, flex:1, dual:true},
+                {id:"n7", label:"7", keyCode:55, flex:1, dual:true},
+                {id:"n8", label:"8", keyCode:56, flex:1, dual:true},
+                {id:"n9", label:"9", keyCode:57, flex:1, dual:true},
+                {id:"n0", label:"0", keyCode:48, flex:1, dual:true}
+              ];
 
-    var sidePanel = document.createElement('div');
-    sidePanel.id = 'kb-side-panel';
-    sidePanel.className = 'kb-row kb-side-panel';
-    nav.appendChild(sidePanel);
-
-    const navRows = [
-        [ {id:"ins", label:"Ins", keyCode:45, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"home", label:"Home", keyCode:36, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"pgup", label:"PgUp", keyCode:33, flex:1, noType:true, extraClass:"kb-nav-key"} ],
-        [ {id:"del", label:"Del", keyCode:46, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"end", label:"End", keyCode:35, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"pgdn", label:"PgDn", keyCode:34, flex:1, noType:true, extraClass:"kb-nav-key"} ],
-        [ spacerDef(1) ],
-        [ spacerDef(1), {id:"up", label:"▲", keyCode:38, flex:1, noType:true, extraClass:"kb-nav-key"}, spacerDef(1) ],
-        [ {id:"left", label:"◀", keyCode:37, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"down", label:"▼", keyCode:40, flex:1, noType:true, extraClass:"kb-nav-key"}, {id:"right", label:"▶", keyCode:39, flex:1, noType:true, extraClass:"kb-nav-key"} ]
-    ];
-    navRows.forEach(function(r) { appendRow(nav, r); });
-    colsWrap.appendChild(nav);
-
-    grid.appendChild(colsWrap);
-
-//----------------------------------------------------------------------------------------
-window.kbKeycapsByContext = Object.create(null);
-window.kbActiveContext = '__terminal__';
-window.activeKeycaps = null;
-window.activeKeycapOpts = null;
-
-function applyActiveKeycapState() {
-    var entry = window.kbKeycapsByContext[window.kbActiveContext] || null;
-    window.activeKeycaps = entry ? entry.keycaps : null;
-    window.activeKeycapOpts = entry ? entry.opts : null;
-    if (typeof window.setKeyVisual === 'function') {
-        window.setKeyVisual('f3', 'locked', !!(window.activeKeycapOpts && window.activeKeycapOpts.highlightF3));
+        var portraitRows = [
+            row0,
+            row1,
+            [ {id:"q", label:"q", keyCode:81, flex:1, dual:true}, {id:"w", label:"w", keyCode:87, flex:1, dual:true}, {id:"e", label:"e", keyCode:69, flex:1, dual:true}, {id:"r", label:"r", keyCode:82, flex:1, dual:true}, {id:"t", label:"t", keyCode:84, flex:1, dual:true}, {id:"y", label:"y", keyCode:89, flex:1, dual:true}, {id:"u", label:"u", keyCode:85, flex:1, dual:true}, {id:"i", label:"i", keyCode:73, flex:1, dual:true}, {id:"o", label:"o", keyCode:79, flex:1, dual:true}, {id:"p", label:"p", keyCode:80, flex:1, dual:true} ],
+            [ {id:"a", label:"a", keyCode:65, flex:1, dual:true}, {id:"s", label:"s", keyCode:83, flex:1, dual:true}, {id:"d", label:"d", keyCode:68, flex:1, dual:true}, {id:"f", label:"f", keyCode:70, flex:1, dual:true}, {id:"g", label:"g", keyCode:71, flex:1, dual:true}, {id:"h", label:"h", keyCode:72, flex:1, dual:true}, {id:"j", label:"j", keyCode:74, flex:1, dual:true}, {id:"k", label:"k", keyCode:75, flex:1, dual:true}, {id:"l", label:"l", keyCode:76, flex:1, dual:true}, {id:"quote", label:"'", keyCode:222, flex:1, dual:true} ],
+            [ {id:"lshift", label:"Shift", keyCode:16, flex:1.5, noType:true, extraClass:"kb-mod-key"}, {id:"z", label:"z", keyCode:90, flex:1, dual:true}, {id:"x", label:"x", keyCode:88, flex:1, dual:true}, {id:"c", label:"c", keyCode:67, flex:1, dual:true}, {id:"v", label:"v", keyCode:86, flex:1, dual:true}, {id:"b", label:"b", keyCode:66, flex:1, dual:true}, {id:"n", label:"n", keyCode:78, flex:1, dual:true}, {id:"m", label:"m", keyCode:77, flex:1, dual:true}, {id:"back", label:"Back", keyCode:8, flex:1.5, noType:true, extraClass:"kb-mod-key"} ],
+            [ {id:"backtick", label:"`", keyCode:192, flex:1, dual:true}, {id:"dash", label:"-", keyCode:173, flex:1, dual:true}, {id:"equal", label:"=", keyCode:61, flex:1, dual:true}, {id:"open", label:"[", keyCode:219, flex:1, dual:true}, {id:"close", label:"]", keyCode:221, flex:1, dual:true}, {id:"backslash", label:"\\", keyCode:220, flex:1, dual:true}, {id:"colon", label:";", keyCode:59, flex:1, dual:true}, {id:"comma", label:",", keyCode:188, flex:1, dual:true}, {id:"dot", label:".", keyCode:190, flex:1, dual:true}, {id:"slash", label:"/", keyCode:191, flex:1, dual:true} ],
+            [ {id:"lctrl", label:"Ctrl", keyCode:17, flex:1.05, noType:true, extraClass:"kb-mod-key"}, {id:"lalt", label:"Alt", keyCode:18, flex:1.05, noType:true, extraClass:"kb-mod-key"}, {id:"space", label:"Space", keyCode:32, flex:2.8, extraClass:"kb-mod-key"}, {id:"left", label:"◀", keyCode:37, flex:0.95, noType:true, extraClass:"kb-nav-key"}, {id:"up", label:"▲", keyCode:38, flex:0.95, noType:true, extraClass:"kb-nav-key"}, {id:"down", label:"▼", keyCode:40, flex:0.95, noType:true, extraClass:"kb-nav-key"}, {id:"right", label:"▶", keyCode:39, flex:0.95, noType:true, extraClass:"kb-nav-key"}, {id:"enter", label:"Enter", keyCode:13, flex:1.3, noType:true, extraClass:"kb-mod-key"} ]
+        ];
+        portraitRows.forEach(function(r) { appendRow(grid, r); });
     }
-    updateKeyLabels();
-}
 
-window.setKeyboardKeycaps = function(keycaps, ctxKey, opts) {
-    ctxKey = ctxKey || window.kbActiveContext || '__terminal__';
-    if (keycaps && typeof keycaps === 'object') {
-        window.kbKeycapsByContext[ctxKey] = {
-            keycaps: keycaps,
-            opts: opts || { upperLetters: false, highlightF3: true }
-        };
-    } else {
-        delete window.kbKeycapsByContext[ctxKey];
+    function detectPortrait() {
+        if (layoutOverride === 'portrait') return true;
+        if (layoutOverride === 'landscape') return false;
+        return window.innerWidth < window.innerHeight;
     }
-    if (ctxKey === window.kbActiveContext) {
-        applyActiveKeycapState();
-    }
-};
 
-window.switchKeyboardContext = function(ctxKey) {
-    window.kbActiveContext = ctxKey || '__terminal__';
-    applyActiveKeycapState();
-};
-
-function updateKeyLabels() {
-    window.allKeys.forEach(function(key) {
-        var el = document.getElementById('kb-' + key.id);
-        if (!el) return;
-
-        if (key.dual) {
-            var lookup = key.label.toLowerCase();
-            var normal = (window.normalKeys && window.normalKeys[lookup]) || key.label;
-            var shifted = (window.shiftedKeys && window.shiftedKeys[lookup]) || key.label;
-            var active = computeActiveChar(key);
-
-            var imgUrl = window.activeKeycaps && window.activeKeycaps[active];
-            if (imgUrl) {
-                var img = el.querySelector('img.kb-keycap-img');
-                if (!img) {
-                    el.textContent = '';
-                    img = document.createElement('img');
-                    img.className = 'kb-keycap-img';
-                    img.width = 32;
-                    img.height = 32;
-                    img.alt = active;
-                    img.style.cssText = 'width:32px;height:32px;max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none;display:block;margin:auto;';
-                    img.onerror = function() { this.style.display = 'none'; };
-                    el.appendChild(img);
-                }
-                if (img.getAttribute('src') !== imgUrl) {
-                    img.style.display = 'block';
-                    img.src = imgUrl;
-                }
-                el.classList.add('kb-has-keycap');
-            } else {
-                if (el.classList.contains('kb-has-keycap')) {
-                    el.classList.remove('kb-has-keycap');
-                }
+    function updateKeyLabels() {
+        window.allKeys.forEach(function(key) {
+            var el = document.getElementById('kb-' + key.id);
+            if (!el) return;
+            if (key.dual) {
+                var lookup = key.label.toLowerCase();
+                var normal = (window.normalKeys && window.normalKeys[lookup]) || key.label;
+                var shifted = (window.shiftedKeys && window.shiftedKeys[lookup]) || key.label;
+                var active = computeActiveChar(key);
                 el.textContent = active;
+                el.classList.toggle('active-shift', active === shifted && shifted !== normal);
             }
-
-            if (active === shifted && shifted !== normal) {
-                el.classList.add('active-shift');
-            } else {
-                el.classList.remove('active-shift');
-            }
-        }
-    });
-}
-//----------------------------------------------------------------------------------------
-
-    updateKeyLabels();
-
-    var inputViewOffset = 0;
-    var lastCharW = 10, lastPromptWidth = 0, lastCharsPerLine = 20;
-    var lastLine1Start = 0, lastLine2Start = 0, lastLine1Text = '', lastLine2Text = '';
-
-    function measureLineGeometry() {
-        var promptEl = document.getElementById('kb-prompt');
-        var wrapEl = document.getElementById('kb-input-lines');
-        if (!promptEl || !wrapEl) return {charW: lastCharW, promptWidth: lastPromptWidth, charsPerLine: lastCharsPerLine};
-        if (!window._measureCtx) window._measureCtx = document.createElement('canvas').getContext('2d');
-        var ctx = window._measureCtx;
-        var cs = getComputedStyle(promptEl);
-        ctx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
-        var charW = ctx.measureText('0').width || 10;
-        var promptWidth = ctx.measureText(promptEl.textContent || '').width;
-        var totalWidth = wrapEl.clientWidth;
-        var charsPerLine = Math.max(1, Math.floor((totalWidth - promptWidth) / charW));
-        return {charW: charW, promptWidth: promptWidth, charsPerLine: charsPerLine};
+        });
     }
 
-    function buildLineSpans(lineText, showCursor, posInLine, lineGlobalStart) {
-        var frag = document.createDocumentFragment();
-        var selStart = null, selEnd = null;
-        if (selAnchor !== null && selAnchor !== cursorPos) {
-            var gStart = Math.min(selAnchor, cursorPos);
-            var gEnd = Math.max(selAnchor, cursorPos);
-            var lineEnd = lineGlobalStart + lineText.length;
-            var s = Math.max(gStart, lineGlobalStart);
-            var eIdx = Math.min(gEnd, lineEnd);
-            if (s < eIdx) { selStart = s - lineGlobalStart; selEnd = eIdx - lineGlobalStart; }
-        }
+    function buildKeyboardGrid(force) {
+        var grid = document.getElementById('kb-grid');
+        if (!grid) return;
+        var isPortrait = detectPortrait();
+        if (!force && isPortrait === currentIsPortrait) return;
 
-        function addSpan(str, cls) {
-            var span = document.createElement('span');
-            span.textContent = str === '' ? '\u00A0' : str;
-            if (str === '') span.style.display = 'none';
-            if (cls) span.className = cls;
-            frag.appendChild(span);
-        }
+        currentIsPortrait = isPortrait;
+        document.body.classList.toggle('kb-portrait', isPortrait);
+        grid.innerHTML = '';
+        window.allKeys = [];
 
-        if (selStart !== null) {
-            addSpan(lineText.slice(0, selStart));
-            addSpan(lineText.slice(selStart, selEnd), 'kb-selected');
-            addSpan(lineText.slice(selEnd));
-        } else if (showCursor) {
-            var before = lineText.slice(0, posInLine);
-            var atChar = lineText.slice(posInLine, posInLine + 1);
-            var after = lineText.slice(posInLine + 1);
-            addSpan(before);
-            var cursorSpan = document.createElement('span');
-            if (insertMode) {
-                cursorSpan.className = 'kb-cursor-bar';
-                cursorSpan.innerHTML = '&#8203;'; // Fix: zero-width space gives it height when empty
-                frag.appendChild(cursorSpan);
-                addSpan(atChar + after);
-            } else {
-                cursorSpan.className = 'kb-cursor-block';
-                cursorSpan.textContent = atChar === '' ? '\u00A0' : atChar;
-                frag.appendChild(cursorSpan);
-                addSpan(after);
-            }
-        } else {
-            addSpan(lineText);
-        }
-        return frag;
+        if (isPortrait) buildPortraitGrid(grid);
+        else buildLandscapeGrid(grid);
+
+        syncStickyVisuals();
+        updateKeyLabels();
     }
 
-    function renderInputLine() {
-        var render1 = document.getElementById('kb-input-render1');
-        var render2 = document.getElementById('kb-input-render2');
-        var indent = document.getElementById('kb-line2-indent');
-        if (!render1 || !render2) return;
+    buildKeyboardGrid(true);
+    window.addEventListener('resize', function() { buildKeyboardGrid(false); });
 
-        var text = (window.proxyInputMask && (osMode === 'app-edit' || osMode === 'app-textarea'))
-            ? '*'.repeat(inputBuffer.length)
-            : inputBuffer;
-
-        // Multiline text & cursor are rendered directly inside the app's mirrored <textarea>
-        if (osMode === 'app-textarea' && !window.proxyInputInPopup) {
-            document.body.classList.add('textarea-mode');
-            return;
-        } else {
-            document.body.classList.remove('textarea-mode');
-        }
-
-        var geom = measureLineGeometry();
-
-        lastCharW = geom.charW; lastPromptWidth = geom.promptWidth; lastCharsPerLine = geom.charsPerLine;
-        if (indent) indent.style.width = geom.promptWidth + 'px';
-
-        var capacity = geom.charsPerLine * 2;
-        if (cursorPos < inputViewOffset || cursorPos >= inputViewOffset + capacity) {
-            inputViewOffset = Math.floor(cursorPos / geom.charsPerLine) * geom.charsPerLine;
-        }
-
-        var line1Start = inputViewOffset;
-        var line2Start = inputViewOffset + geom.charsPerLine;
-        var line1Text = text.slice(line1Start, line1Start + geom.charsPerLine);
-        var line2Text = text.slice(line2Start, line2Start + geom.charsPerLine);
-        lastLine1Start = line1Start; lastLine2Start = line2Start;
-        lastLine1Text = line1Text; lastLine2Text = line2Text;
-
-        var relPos = cursorPos - inputViewOffset;
-        var cursorOnLine2 = relPos >= geom.charsPerLine;
-        var posInLine = cursorOnLine2 ? relPos - geom.charsPerLine : relPos;
-
-        render1.innerHTML = '';
-        render1.appendChild(buildLineSpans(line1Text, !cursorOnLine2, posInLine, line1Start));
-        render2.innerHTML = '';
-        render2.appendChild(buildLineSpans(line2Text, cursorOnLine2, posInLine, line2Start));
-    }
-
-    function handleLineClick(e, lineNum) {
-        var row = e.currentTarget;
-        var rect = row.getBoundingClientRect();
-        var clickX = e.clientX - rect.left - lastPromptWidth;
-        var idx = Math.round(clickX / lastCharW);
-        if (idx < 0) idx = 0;
-        var lineText = lineNum === 0 ? lastLine1Text : lastLine2Text;
-        if (idx > lineText.length) idx = lineText.length;
-        var lineStart = lineNum === 0 ? lastLine1Start : lastLine2Start;
-        cursorPos = Math.max(0, Math.min(inputBuffer.length, lineStart + idx));
-        selAnchor = null;
-        renderInputLine();
-        if (osMode === 'app-edit' || osMode === 'app-textarea') {
-            sendProxyInput('QANDY_UPDATE_INPUT');
-        }
-    }
-
-    function sendTypedToApp(payload) {
-        var activeFrame = document.querySelector('.page-frame.active');
-        if (activeFrame && activeFrame.contentWindow) {
-            activeFrame.contentWindow.postMessage(
-                Object.assign({ type: 'QANDY_KB_TYPED' }, payload),
-                (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*")
-            );
-        }
-    }
-    
-    function sendProxyInput(type, extra) {
-        if (typeof window.applyProxyInputToTarget === 'function') {
-            window.applyProxyInputToTarget(type, proxyInputId, inputBuffer, extra);
-            return;
-        }
-        var activeFrame = document.querySelector('.page-frame.active');
-        if (activeFrame && activeFrame.contentWindow) {
-            activeFrame.contentWindow.postMessage(Object.assign({
-                type: type,
-                id: proxyInputId,
-                value: inputBuffer,
-                cursorPos: cursorPos,
-                selAnchor: selAnchor,
-                insertMode: insertMode
-            }, extra || {}), (window.location.origin && window.location.origin !== "null" ? window.location.origin : "*"));
-        }
-    }
-
-    window.updateOverlayInput = function() {
-        renderInputLine();
+    window.setKeyboardLayoutMode = function(mode) {
+        layoutOverride = (mode === 'portrait' || mode === 'landscape') ? mode : null;
+        buildKeyboardGrid(true);
+        if (window.fitScreenToGrid) setTimeout(window.fitScreenToGrid, 50);
     };
-    window.renderInputLine = renderInputLine;
-    window.setModifier = setModifier;
+
+    // Safe no-op stubs so cylon.htm & cylon-command.js continue to work cleanly
+    window.setKeyboardKeycaps = function() {};
+    window.switchKeyboardContext = function() {};
     window.updateKeyLabels = updateKeyLabels;
     
     window.setKeyVisual = function(id, cls, on) {
