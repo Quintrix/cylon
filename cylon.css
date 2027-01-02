@@ -49,7 +49,7 @@
             background-color: var(--bg-color, #000); 
             color: var(--fg-color, #0f0);
             font-family: var(--font-face, monospace); 
-            margin: 0; height: 100vh; width: 100vw;
+            margin: 0; height: 100dvh; width: 100vw;
             overflow: hidden; overscroll-behavior-y: none; 
             user-select: none; -webkit-user-select: none;
         }
@@ -66,7 +66,7 @@
         #screen-wrapper {
             position: absolute;
             top: 0; left: 0; right: 0; margin: 0 auto;
-            width: 100vw; /* Default, overridden by GFX Engine sizing */
+            width: 100dvw; /* Default, overridden by GFX Engine sizing */
             height: calc(100vh - var(--bar-height)); 
             background-color: var(--bg-color, #000);
             transition: height 0.4s cubic-bezier(0.22, 1, 0.36, 1), filter 0.4s ease;
@@ -76,7 +76,7 @@
 
         /* When KB opens, JS recalculates sizing, but CSS acts as fallback */
         body.kb-open #screen-wrapper {
-            height: calc(100vh - var(--bar-height) - var(--kb-height));
+            height: calc(100dvh - var(--bar-height) - var(--kb-height));
         }
         
         /* --- APP LAYERS --- */
@@ -121,7 +121,7 @@
            the keyboard opens or closes. */
         .page-frame {
             width: 100%;
-            height: calc(100vh - var(--bar-height));
+            height: calc(100dvh - var(--bar-height));
             border: none;
             background: var(--bg-color, #000);
             display: none;
@@ -233,7 +233,7 @@
         /* --- BOTTOM BROWSER BAR --- */
         #browser-bar {
             position: absolute;
-            top: calc(100vh - var(--bar-height)); /* Default at bottom */
+            top: calc(100dvh - var(--bar-height)); /* Default at bottom */
             left: 0; right: 0; height: var(--bar-height);
             background: #080808; border-top: 1px solid #0a0; border-bottom: 1px solid transparent;
             display: flex; align-items: center; padding: 0 10px; gap: 10px;

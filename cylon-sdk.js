@@ -159,6 +159,36 @@ document.addEventListener('keydown', function(e) {
     }
 });
 
+(function bindFirstParentGesture() {
+    if (!window.parent || window.parent === window) return;
+    const events = ['pointerup', 'touchend', 'click', 'keydown'];
+
+    function removeSelf() {
+        events.forEach(evt => document.removeEventListener(evt, notifyParent, true));
+    }
+
+    function notifyParent() {
+        try {
+            if (window.parent._qandyFirstGestureDone) {
+                removeSelf();
+                return;
+            }
+            if (typeof window.parent._qandyFirstGesture === 'function') {
+                window.parent._qandyFirstGesture();
+            }
+            if (window.parent._qandyFirstGestureDone) {
+                removeSelf();
+            }
+        } catch (err) {
+            removeSelf();
+        }
+    }
+
+    events.forEach(evt => {
+        document.addEventListener(evt, notifyParent, { capture: true, passive: true });
+    });
+})();
+
 // 5. Terminal Command Execution
 window.CylonCommand = async function(cmdStr) {
     let trimmed = cmdStr.trim();

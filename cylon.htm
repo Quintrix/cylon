@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Qandy Pocket Computer</title>
     <link rel="stylesheet" href="cylon.css">
     <style>
@@ -1388,6 +1388,102 @@ window.onload = function() {
 
 function loadNext() {
     if (typeof keyboard === 'function') keyboard();
+
+    (function setupFirstGestureActivation() {
+        var soundUnlocked = false;
+        var fullscreenDone = false;
+        var fsPending = false;
+
+        var isAndroidMobile = /Android/i.test(navigator.userAgent || '') &&
+            (!window.matchMedia || window.matchMedia('(pointer: coarse)').matches);
+
+        function isAlreadyFullscreenOrPWA() {
+            if (document.fullscreenElement || document.webkitFullscreenElement) return true;
+            if (window.matchMedia && (
+                window.matchMedia('(display-mode: fullscreen)').matches ||
+                window.matchMedia('(display-mode: standalone)').matches
+            )) return true;
+            return false;
+        }
+
+        function unlockAudio() {
+            if (soundUnlocked) return;
+            soundUnlocked = true;
+            if (typeof window.unlockCylonSound === 'function') {
+                try { window.unlockCylonSound(); } catch (err) {}
+            }
+        }
+
+        function tryFullscreen() {
+            if (fullscreenDone || fsPending) return;
+            if (!isAndroidMobile || isAlreadyFullscreenOrPWA()) {
+                fullscreenDone = true;
+                return;
+            }
+
+            var el = document.documentElement;
+            var req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (typeof req !== 'function') {
+                fullscreenDone = true;
+                return;
+            }
+
+            fsPending = true;
+            try {
+                var p = req.call(el, { navigationUI: 'hide' });
+                if (p && typeof p.then === 'function') {
+                    p.then(function() {
+                        fsPending = false;
+                        fullscreenDone = true;
+                        finishIfDone();
+                        if (typeof window.fitScreenToGrid === 'function') {
+                            setTimeout(window.fitScreenToGrid, 50);
+                        }
+                    }).catch(function() {
+                        // Gesture was rejected (e.g., a scroll drag rather than a tap);
+                        // leave fullscreenDone = false so the next real tap retries.
+                        fsPending = false;
+                    });
+                } else {
+                    fsPending = false;
+                    fullscreenDone = true;
+                }
+            } catch (err) {
+                fsPending = false;
+            }
+        }
+
+        var events = ['pointerup', 'touchend', 'click', 'keydown'];
+
+        function finishIfDone() {
+            if (soundUnlocked && fullscreenDone) {
+                window._qandyFirstGestureDone = true;
+                events.forEach(function(evt) {
+                    document.removeEventListener(evt, onGesture, true);
+                });
+            }
+        }
+
+        window._qandyFirstGesture = function() {
+            unlockAudio();
+            tryFullscreen();
+            finishIfDone();
+        };
+
+        function onGesture() {
+            window._qandyFirstGesture();
+        }
+
+        events.forEach(function(evt) {
+            document.addEventListener(evt, onGesture, { capture: true, passive: true });
+        });
+
+        document.addEventListener('fullscreenchange', function() {
+            if (typeof window.fitScreenToGrid === 'function') {
+                setTimeout(window.fitScreenToGrid, 50);
+            }
+        });
+    })();
 
     if (window.CylonAuth) { window.CylonAuth.getUser(false); }
 
